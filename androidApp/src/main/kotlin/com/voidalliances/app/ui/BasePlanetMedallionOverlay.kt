@@ -629,9 +629,12 @@ fun PlanetBaseMedallionOverlay(
                             )
                         }
                         VisorText(
-                            slot.type?.displayName?.uppercase(Locale.US) ?: "ПУСТОЙ СЛОТ",
+                            // [V65d-1] Короткое имя пина: не вылезает за край сферы.
+                            slot.type?.let { shortName(it) } ?: "ПУСТОЙ СЛОТ",
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                     }

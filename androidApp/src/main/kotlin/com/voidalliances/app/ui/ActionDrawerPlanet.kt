@@ -2,6 +2,8 @@ package com.voidalliances.app.ui
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SpeedupKind
+import com.voidalliances.core.combat.CombatOddsRules
+import com.voidalliances.core.combat.CombatOddsEstimate
 import com.voidalliances.core.economy.BuildingEffects
 import com.voidalliances.core.economy.CaptureDamage
 import com.voidalliances.core.fleet.FleetLoadout
@@ -142,6 +144,8 @@ fun PlanetActionContent(
     onOpenBase: (() -> Unit)? = null,
     /** Открыть раздел «Флот и десант». */
     onOpenFleetTroops: (() -> Unit)? = null,
+    /** [V65d-1] Быстрый запрос транспорта на эту колонию (ФЛОТ → ТРАНСПОРТ с целью). */
+    onRequestTransport: (() -> Unit)? = null,
     /** Массовый ремонт всех повреждённых построек планеты со склада этой планеты. */
     onRepairAll: (() -> Unit)? = null,
     /** Точечный ремонт выбранного слота со склада этой планеты. */
@@ -481,13 +485,30 @@ fun PlanetActionContent(
             }
         }
     }
-    if (onOpenBase != null) {
-        VisorButton(
-            label = "УПРАВЛЯТЬ / БАЗА",
-            accent = accent,
-            onClick = onOpenBase,
-            modifier = Modifier.fillMaxWidth().height(28.dp),
-        )
+    // [V65d-1] Одна кнопка управления базой и компактный запрос транспорта.
+    if (onOpenBase != null || onRequestTransport != null) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onOpenBase != null) {
+                VisorButton(
+                    label = "УПРАВЛЯТЬ БАЗОЙ",
+                    accent = accent,
+                    onClick = onOpenBase,
+                    modifier = Modifier.weight(1f).height(26.dp),
+                )
+            }
+            if (onRequestTransport != null) {
+                VisorButton(
+                    label = "ЗАПРОСИТЬ ТРАНСПОРТ",
+                    accent = VisorColors.VesperaSecondary,
+                    onClick = onRequestTransport,
+                    modifier = Modifier.weight(1f).height(26.dp),
+                )
+            }
+        }
     }
     // [17a] Переброска флота и транспорта больше не дублируются в карточке
     // колонии: обе отправки живут строго во вкладке «ФЛОТ» панели БАЗЫ.
@@ -611,6 +632,8 @@ fun RemotePlanetActionContent(
     onOpenFleet: (() -> Unit)? = null,
     /** [V63k] Быстрое перебазирование носителя на тыловую колонию с десантом (через DEPLOY). */
     onRelocateCarrier: ((originPlanetId: String, targetPlanetId: String, flagship: ShipType) -> Unit)? = null,
+    /** [V65d-1] Перелистывание планет текущей системы стрелками `<` / `>` в шапке. */
+    onSwitchTarget: ((Planet) -> Unit)? = null,
 ) {
     // [DR-04] Одна колонка с вкладками вместо тесной двухколоночной сетки:
     // чипы колоний, кнопки MAX и правый край больше не обрезаются.
@@ -768,6 +791,9 @@ fun RemotePlanetActionContent(
         }
     }
     val selectedFleet = selectedShips.filterValues { it > 0 }
+    val systemPlanets = remember(state.planets, liveTargetPlanet.systemId) {
+        state.planets.filter { it.systemId == liveTargetPlanet.systemId }.sortedBy { it.orbit }
+    }
     val combatAvailable = FleetLoadout.combatShips(availableShips)
     val transportAvailable = FleetLoadout.transportShips(availableShips)
     val transportsInTransit = state.fleets
@@ -775,6 +801,31 @@ fun RemotePlanetActionContent(
         .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
     val combatSelectedFleet = FleetLoadout.combatShips(selectedFleet)
     val transportSelectedFleet = FleetLoadout.transportShips(selectedFleet)
+    // [V65d-1] Живая оценка шансов боя (`V65e CombatOddsRules`): пересчёт на лету.
+    val defenderFaction = owner?.faction ?: Faction.PIRATES
+    val defenderTurretLevel = liveTargetPlanet.slots
+        .filter { it.type == BuildingType.ORBITAL_DEFENSE }
+        .maxOfOrNull { it.level } ?: 0
+    val planetCombatOdds: CombatOddsEstimate? = when {
+        isOwnTarget || isColonizeTarget || combatSelectedFleet.isEmpty() -> null
+        isGasGiantTarget -> CombatOddsRules.estimateSpaceBattle(
+            attackerShips = combatSelectedFleet,
+            defenderShips = liveTargetPlanet.stationedFleet,
+            attackerFaction = state.player.faction,
+            defenderFaction = defenderFaction,
+            defenderTurretLevel = defenderTurretLevel,
+            attackerTech = state.techTree,
+            orbitalCapture = true,
+        )
+        else -> CombatOddsRules.estimatePlanetAssault(
+            planet = liveTargetPlanet,
+            attackerShips = combatSelectedFleet,
+            attackerTroops = selectedTroops,
+            attackerFaction = state.player.faction,
+            defenderFaction = defenderFaction,
+            attackerTech = state.techTree,
+        )
+    }
     // [QA-02] Носитель не участвует в выборе счётчиков `− / + / MAX` ни в одном
     // режиме вылета: он закреплён в шапке ядра флота (штурм, аномалия, переброска).
     val escortAvailable = combatAvailable.filterKeys { it.hull != ShipClass.CARRIER }
@@ -1159,15 +1210,27 @@ fun RemotePlanetActionContent(
         VisorText(
             when {
                 isGasGiantTarget ->
-                    "Газовый гигант: контроль берётся космическим боем на орбите. Наземный десант не высаживается."
+                    "Газовый гигант: контроль берётся космическим боем на орбите. Десант не высаживается."
                 isColonizeTarget ->
-                    "Для колонизации нужен носитель или транспорт. После прибытия планета станет вашей колонией."
-                else -> "При поражении флагман уйдёт в аварийный варп на ремонт и не погибнет"
+                    "Колонизация: нужен носитель или транспорт · время полёта ${formatDuration(eta)}"
+                else -> "ⓘ Поражение: флагман уходит в аварийный варп на ремонт"
             },
             style = VisorType.micro,
             color = VisorColors.TextSecondary,
-            maxLines = 2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (isColonizeTarget) {
+            val ownedColonies = state.planets.count { it.ownerId == state.player.id }
+            VisorStatWell(Modifier.fillMaxWidth()) {
+                VisorText(
+                    "Колонизация: цена 0 ресурсов · колоний в империи: $ownedColonies · расчётное время ${formatDuration(eta)}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 2,
+                )
+            }
+        }
         if (availableShips.isEmpty()) {
             VisorText(
                 "НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}",
@@ -1481,41 +1544,80 @@ fun RemotePlanetActionContent(
         else -> null
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        // Компактная закреплённая шапка цели: метаданные и владелец в 2 строки без пустой полосы.
-        Column(
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // [V65d-1] Компактная шапка цели: стрелки < / > текущей системы и 2 строки метаданных.
+        val targetIndex = systemPlanets.indexOfFirst { it.id == liveTargetPlanet.id }
+        val prevTarget = if (systemPlanets.size > 1 && targetIndex >= 0) {
+            systemPlanets[(targetIndex - 1 + systemPlanets.size) % systemPlanets.size]
+        } else null
+        val nextTarget = if (systemPlanets.size > 1 && targetIndex >= 0) {
+            systemPlanets[(targetIndex + 1) % systemPlanets.size]
+        } else null
+        Row(
             Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            VisorText(
-                "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
-                    (if (isGasGiantTarget) "ОРБИТАЛЬНАЯ ПЛАТФОРМА"
-                    else "ШТАБ УР. ${liveTargetPlanet.hqLevel}"),
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            if (onSwitchTarget != null && prevTarget != null) {
+                VisorPressableBox(
+                    onClick = { onSwitchTarget(prevTarget) },
+                    accent = VisorColors.ActionBorder,
+                    shape = CutCornerShape(4.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.width(22.dp).height(26.dp),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        VisorText("<", style = VisorType.label, color = VisorColors.TextPrimary)
+                    }
+                }
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                VisorIcon(
-                    imageVector = VisorIcons.factionEmblem(owner?.faction ?: state.player.faction),
-                    tint = if (owner == null) VisorColors.TextDim else VisorColors.RivalAccent,
-                    size = 13.dp,
-                )
                 VisorText(
-                    "ВЛАДЕЛЕЦ: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "НЕЙТРАЛ")}",
+                    "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
+                        (if (isGasGiantTarget) "ОРБИТАЛЬНАЯ ПЛАТФОРМА"
+                        else "ШТАБ УР. ${liveTargetPlanet.hqLevel}"),
                     style = VisorType.micro,
-                    color = if (owner == null || isOwnTarget) VisorColors.TextSecondary else VisorColors.RivalAccent,
+                    color = VisorColors.TextDim,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (underProtectorate) {
-                    VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorIcon(
+                        imageVector = VisorIcons.factionEmblem(owner?.faction ?: state.player.faction),
+                        tint = if (owner == null) VisorColors.TextDim else VisorColors.RivalAccent,
+                        size = 12.dp,
+                    )
+                    VisorText(
+                        "Владелец: ${if (isOwnTarget) state.player.nickname else localizedCommanderName(owner?.nickname ?: "нейтрал")}",
+                        style = VisorType.micro,
+                        color = if (owner == null || isOwnTarget) VisorColors.TextSecondary else VisorColors.RivalAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (underProtectorate) {
+                        VisorBadge(text = "ЩИТ НОВИЧКА", color = VisorColors.VesperaSecondary)
+                    }
+                }
+            }
+            if (onSwitchTarget != null && nextTarget != null) {
+                VisorPressableBox(
+                    onClick = { onSwitchTarget(nextTarget) },
+                    accent = VisorColors.ActionBorder,
+                    shape = CutCornerShape(4.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.width(22.dp).height(26.dp),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        VisorText(">", style = VisorType.label, color = VisorColors.TextPrimary)
+                    }
                 }
             }
         }
@@ -1524,8 +1626,8 @@ fun RemotePlanetActionContent(
                 .fillMaxWidth()
                 .background(VisorColors.Void.copy(alpha = 0.65f), RoundedCornerShape(drawerCardRadius()))
                 .border(1.dp, VisorColors.Hairline, RoundedCornerShape(drawerCardRadius()))
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             PlanetRatingBlock(
                 planet = liveTargetPlanet,
@@ -1551,7 +1653,7 @@ fun RemotePlanetActionContent(
             selectedIndex = tabIndex.coerceAtMost(if (isOwnTarget) 1 else 2),
             accent = accent,
             onSelect = { tabIndex = it },
-            height = 24.dp,
+            height = 20.dp,
             modifier = Modifier.fillMaxWidth(),
         )
         Column(
@@ -1580,6 +1682,29 @@ fun RemotePlanetActionContent(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            // [V65d-1] Живой вердикт боя над кнопкой отправки (пересчёт при + / −).
+            if (!isOwnTarget && tabIndex == 0 && planetCombatOdds != null) {
+                val verdictColor = combatVerdictColor(planetCombatOdds.verdict)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(verdictColor.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
+                        .border(0.8.dp, verdictColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorBadge(text = planetCombatOdds.verdict.label, color = verdictColor)
+                    VisorText(
+                        planetCombatOdds.advice,
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             if (blockReason != null) {
                 VisorText(blockReason, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
             }
@@ -2013,26 +2138,7 @@ fun PlanetBaseSplitPanel(
                                 VisorText("+${formatAmount(production.crystals * hour)}", style = metricStyle, color = VisorColors.Crystals, maxLines = 1, softWrap = false)
                             }
                         }
-                        Row(
-                            modifier = Modifier.weight(1f).then(cellBaseModifier),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            HudGlyph(HudIcons.Box, 9.dp, cyanFrame)
-                            VisorText("СКЛАД", style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
-                            Row(
-                                Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                HudGlyph(HudIcons.Metal, 8.dp, VisorColors.Metal)
-                                VisorText(formatAmount(planet.resources.metal), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
-                                HudGlyph(HudIcons.Fuel, 8.dp, VisorColors.Gas)
-                                VisorText(formatAmount(planet.resources.gas), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
-                                HudGlyph(HudIcons.Crystal, 8.dp, VisorColors.Crystals)
-                                VisorText(formatAmount(planet.resources.crystals), style = metricStyle, color = Color(0xFFEAF2F8), maxLines = 1, softWrap = false)
-                            }
-                        }
+
                     }
                 }
                 when (selectedTab) {
@@ -2110,31 +2216,25 @@ fun PlanetBaseSplitPanel(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(14.dp)
+                                                .height(16.dp)
                                                 .background(
                                                     Brush.verticalGradient(
                                                         colors = listOf(
                                                             Color.Transparent,
-                                                            Color(0xFF0A1622).copy(alpha = 0.85f),
+                                                            Color(0xFF0A1622).copy(alpha = 0.92f),
                                                         ),
                                                     ),
                                                 ),
-                                        )
-                                    }
-                                }
-                                if (slotDetailScroll.canScrollForward) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 2.dp, bottom = 2.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        VisorText(
-                                            "▾ ПРОКРУТКА",
-                                            style = VisorType.micro.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
-                                            color = VisorColors.AccentPrimary.copy(alpha = 0.86f),
-                                            maxLines = 1,
-                                        )
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            // [V65d-1] Плашка живёт в зарезервированной нижней полосе и не перекрывает текст.
+                                            VisorText(
+                                                "▾ ПРОКРУТКА",
+                                                style = VisorType.micro.copy(fontSize = 8.sp, lineHeight = 9.sp),
+                                                color = VisorColors.AccentPrimary.copy(alpha = 0.86f),
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2596,10 +2696,11 @@ private fun BaseSlotRow(
     val tunerRow = com.voidalliances.app.ui.hud.LocalHudTuner.current.drawerRowHeightDp
     // [V62e-6b] Строка слота по концепту: 40–44 dp, в панель БАЗЫ
     // одновременно помещается 5 слотов.
+    // [V65d-1] Компактные слоты 36–38 dp: в панель влезает больше строк.
     val rowHeightDp = (if (tunerRow == com.voidalliances.app.ui.hud.HudTunerConfig.DEFAULT.drawerRowHeightDp) {
-        40f
+        36f
     } else {
-        tunerRow.coerceIn(36f, 44f)
+        tunerRow.coerceIn(34f, 40f)
     }).dp
 
     HudPressSurface(
@@ -2619,27 +2720,33 @@ private fun BaseSlotRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             // [V62d-4] Сканер, Лаборатория и Торговый пост — собственные
             // векторные иконки; остальные типы остаются на PNG `ic_bldg_*`.
             // [V62e-6b] Иконка здания в аккуратной стеклянной рамке.
             val vectorIcon = VisorIcons.buildingVectorIconOrNull(type)
+            // [V65d-1] Тонкое цветовое кодирование иконок по ролям зданий.
+            val roleColor = buildingRoleColor(type)
             Box(
                 Modifier
-                    .width(26.dp)
-                    .height(26.dp)
+                    .width(24.dp)
+                    .height(24.dp)
                     .background(VisorColors.ActionFillBottom.copy(alpha = 0.90f), CutCornerShape(4.dp))
-                    .border(1.dp, steelBorder.copy(alpha = 0.75f), CutCornerShape(4.dp)),
+                    .border(
+                        1.dp,
+                        if (needsRepair) VisorColors.Warning else roleColor.copy(alpha = 0.60f),
+                        CutCornerShape(4.dp),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (vectorIcon != null) {
                     VisorIcon(
                         imageVector = vectorIcon,
-                        tint = if (needsRepair) VisorColors.Warning else VisorColors.IceCyan,
-                        size = 16.dp,
+                        tint = if (needsRepair) VisorColors.Warning else roleColor,
+                        size = 15.dp,
                     )
                 } else {
                     Image(

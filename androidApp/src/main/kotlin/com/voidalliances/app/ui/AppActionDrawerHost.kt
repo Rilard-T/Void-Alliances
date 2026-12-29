@@ -90,6 +90,8 @@ internal class AppActionDrawerCallbacks(
     val onCollectMission: (String) -> Unit,
     val onRequestRenameFlagship: (Pair<String, String>) -> Unit,
     val onOpenFleetTroops: () -> Unit,
+    val onRequestTransportFor: (String) -> Unit,
+    val onSwitchPlanet: (Planet) -> Unit,
     val onOpenStationedPlanet: (Planet) -> Unit,
     val onTroopPlanChange: (String, Map<TroopType, Int>) -> Unit,
     val onFlagshipPlanChange: (String, ShipType) -> Unit,
@@ -115,10 +117,18 @@ internal fun AppActionDrawerHost(
     val balanceConfig = drawerState.balanceConfig
     var pendingBusyStart by remember { mutableStateOf<PendingBusyStart?>(null) }
     var busyQueueNotice by remember { mutableStateOf<String?>(null) }
+    // [V65d-1] Мгновенный VisorToast после заказа партии кораблей.
+    var shipyardToast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(busyQueueNotice) {
         if (busyQueueNotice != null) {
             delay(2_500L)
             busyQueueNotice = null
+        }
+    }
+    LaunchedEffect(shipyardToast) {
+        if (shipyardToast != null) {
+            delay(2_200L)
+            shipyardToast = null
         }
     }
     fun requestStartUpgrade(planet: Planet, slotId: Int, type: BuildingType) {
@@ -375,9 +385,10 @@ internal fun AppActionDrawerHost(
                         onSpeedUp = {
                             callbacks.runAction(null) { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
                         },
-                        onBuildShip = { shipType ->
-                            callbacks.runAction(null) { game.buildShips(ownPlanet.id, shipType, count = 1) }
+                        onBuildShip = { shipType, count ->
+                            callbacks.runAction(null) { game.buildShips(ownPlanet.id, shipType, count = count) }
                         },
+                        onShipQueued = { message -> shipyardToast = message },
                         onSpeedUpShipOrder = { orderId ->
                             callbacks.runAction(null) { game.speedUpShipBuild(ownPlanet.id, orderId) }
                         },
@@ -665,6 +676,7 @@ internal fun AppActionDrawerHost(
                         initialTabIndex = drawerState.remoteStartTab,
                         onOpenShipyard = callbacks.onOpenShipyardFor,
                         onOpenFleet = callbacks.onOpenFleetTroops,
+                        onSwitchTarget = callbacks.onSwitchPlanet,
                         onRelocateCarrier = { originId, targetId, carrier ->
                             val load = state.flagshipLoads.firstOrNull {
                                 it.planetId == originId && it.flagship.id == carrier.id
@@ -802,6 +814,7 @@ internal fun AppActionDrawerHost(
                             null
                         },
                         onOpenFleetTroops = callbacks.onOpenFleetTroops,
+                        onRequestTransport = { callbacks.onRequestTransportFor(ownPlanet.id) },
                         onRepairAll = {
                             callbacks.runAction(null) { game.repairAllBuildings(ownPlanet.id) }
                         },
@@ -833,5 +846,16 @@ internal fun AppActionDrawerHost(
             onConfirm = { confirmBusyStart(it) },
             notice = busyQueueNotice,
         )
+        shipyardToast?.let { message ->
+            VisorToast(
+                message = message,
+                tone = VisorColors.AccentHighlight,
+                prefix = "ВЕРФЬ",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
+                    .zIndex(22f),
+            )
+        }
     }
 }

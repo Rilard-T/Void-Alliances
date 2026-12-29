@@ -178,7 +178,8 @@ internal fun BaseHudSection(
             userScale = HudScalePrefs.factor(hudState.hudScalePercent),
             topCenter = {
                 V41HudTopBar(
-                    contextLabel = hudState.scaleHeaderLabel,
+                    // [V65d-1] Явный контекст: верхняя полоса БАЗЫ показывает локальный склад планеты, а не Σ империи.
+                    contextLabel = "СКЛАД ПЛАНЕТЫ · ${basePlanet.name.uppercase(Locale.US)}",
                     playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
                     resources = listOf(
                         HudChromeResource(HudAssets.ResMetal, formatAmount(basePlanet.resources.metal), "MTL", untinted = true),
@@ -294,7 +295,8 @@ internal fun BaseHudSection(
                     },
                     empireAlertLevel = hudState.empireAlertLevel,
                     hideFleetCard = true,
-                    hideRightWing = hudState.drawerOpen || hudState.basePanelVisible,
+                    // [V65d-1] Крыло ИМПЕРИЯ остаётся доступным на БАЗЕ; прячем только под открытой шторкой.
+                    hideRightWing = hudState.drawerOpen,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             },
@@ -886,6 +888,7 @@ internal fun BaseSplitPanelOverlay(
                                 },
                                 localResources = ownPlanet.resources,
                                 onOpenFleetTroops = callbacks.onOpenFleetTroops,
+                                onRequestTransport = { callbacks.onOpenFleetTransport() },
                                 onRepairAll = {
                                     callbacks.runAction(null) { game.repairAllBuildings(ownPlanet.id) }
                                 },
@@ -926,8 +929,8 @@ internal fun BaseSplitPanelOverlay(
                         onSpeedUp = {
                             callbacks.runAction(null) { game.speedUpWithCores(ownPlanet.id, slot.slotId) }
                         },
-                        onBuildShip = { shipType ->
-                            callbacks.runAction(TacticalSound.BUILD_START) { game.buildShips(ownPlanet.id, shipType, count = 1) }
+                        onBuildShip = { shipType, count ->
+                            callbacks.runAction(TacticalSound.BUILD_START) { game.buildShips(ownPlanet.id, shipType, count = count) }
                         },
                         onSpeedUpShipOrder = { orderId ->
                             callbacks.runAction(null) { game.speedUpShipBuild(ownPlanet.id, orderId) }

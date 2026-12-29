@@ -29,6 +29,7 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipyardRules
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.summarizeShipyardQueue
 import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
@@ -81,8 +82,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.voidalliances.app.ui.hud.HudPressSurface
 import java.util.Locale
 
 @Composable
@@ -94,7 +98,9 @@ fun SlotActionContent(
     accent: Color,
     onStartUpgrade: (BuildingType) -> Unit,
     onSpeedUp: () -> Unit,
-    onBuildShip: (ShipType) -> Unit = {},
+    onBuildShip: (ShipType, Int) -> Unit = { _, _ -> },
+    /** [V65d-1] Мгновенный VisorToast после успешного заказа партии кораблей. */
+    onShipQueued: (String) -> Unit = {},
     onSpeedUpShipOrder: (String) -> Unit = {},
     onBuildTroop: (TroopType, Int) -> Unit = { _, _ -> },
     onSpeedUpTroopOrder: (String) -> Unit = {},
@@ -132,11 +138,76 @@ fun SlotActionContent(
     // Две дублирующие строки убраны — предпросмотр и кнопка ПОСТРОИТЬ влезают
     // на 800×360 без прокрутки.
     Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+    // [V65d-1] Верфь и торговля: основное действие сверху, метаданные улучшения — сворачиваемая плашка.
+    val isProductionSlot = slot.type == BuildingType.SHIPYARD || slot.type == BuildingType.TRADE_HUB
+    var upgradeMetaExpanded by remember(slot.slotId, planet.id) { mutableStateOf(!isProductionSlot) }
     // Лаборатория и потолки уровней одинаковы для стройки и апгрейда этого слота.
     val slotTechLabLevel = planet.slots
         .filter { it.type == BuildingType.TECH_LAB }
         .maxOfOrNull { it.effectiveLevel } ?: 0
     val planetProduction = Economy.productionPerSecond(planet, faction, balanceConfig, techTree)
+    if (slot.type == BuildingType.SHIPYARD && slot.level >= 1) {
+        ShipyardProductionContent(
+            planet = planet,
+            slot = slot,
+            now = now,
+            voidCores = voidCores,
+            accent = accent,
+            localResources = localResources,
+            empireFlagshipCount = empireFlagshipCount,
+            flagshipLimit = flagshipLimit,
+            balanceConfig = balanceConfig,
+            techTree = techTree,
+            onBuildShip = onBuildShip,
+            onSpeedUpShipOrder = onSpeedUpShipOrder,
+            onClearError = onClearError,
+            onShipQueued = onShipQueued,
+        )
+    }
+    if (slot.type == BuildingType.TRADE_HUB && slot.level >= 1) {
+        TradeHubExchangeContent(
+            planet = planet,
+            slot = slot,
+            accent = accent,
+            balanceConfig = balanceConfig,
+        )
+    }
+    if (isProductionSlot) {
+        val metaCap = PlanetBuildingRules.levelCap(planet, slot.type!!, balanceConfig)
+        val metaShape = RoundedCornerShape(4.dp)
+        HudPressSurface(
+            onClick = { upgradeMetaExpanded = !upgradeMetaExpanded },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 28.dp)
+                .clip(metaShape)
+                .background(VisorColors.SurfaceElevated.copy(alpha = 0.85f), metaShape)
+                .border(1.dp, VisorColors.BorderSubtle, metaShape),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(VisorIcons.buildingIcon(slot.type!!), tint = accent, size = 12.dp)
+                VisorText(
+                    "Улучшение · Ур. ${slot.level} / $metaCap",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorText(
+                    if (upgradeMetaExpanded) "▴ Свернуть" else "▾ Показать",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+    if (!isProductionSlot || upgradeMetaExpanded) {
     if (slot.isUpgrading) {
         val upgradeTargetLevel = slot.level + 1
         val upgradeTotalMs = Economy.upgradeDurationSeconds(
@@ -437,28 +508,78 @@ fun SlotActionContent(
         // Свободный слот принимает только разрешённые планетой постройки:
         // лимит слотов, уникальность зданий, лимит шахт и орбитальная платформа газового гиганта.
         val types = PlanetBuildingRules.allowedBuildTypes(planet, balanceConfig)
-        // [V9-08] Компактные низкие чипы выбора построек (26 dp), чтобы
-        // карточка предпросмотра и кнопка ПОСТРОИТЬ помещались без скролла.
+        // [V65d-1] Компактная 2-колоночная вертикальная сетка карточек выбора постройки.
         var selectedBuildType by remember(slot.slotId, planet.id) {
             mutableStateOf<BuildingType?>(types.firstOrNull())
         }
-        VisorText("ВЫБЕРИТЕ ПОСТРОЙКУ", style = VisorType.micro, color = accent)
-        // [V62e-3] Горизонтальный скролл чипов: названия («КРИСТАЛЛЫ»,
-        // «ЛАБОРАТОРИЯ») идут в натуральную ширину и не режутся многоточием.
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        VisorText("Выберите постройку", style = VisorType.micro, color = accent)
+        Column(
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            types.forEach { type ->
-                VisorChip(
-                    label = shortName(type),
-                    selected = type == selectedBuildType,
-                    accent = accent,
-                    onClick = { selectedBuildType = type },
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 1.dp),
-                    modifier = Modifier.height(24.dp),
-                )
+            types.chunked(2).forEach { rowTypes ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    rowTypes.forEach { type ->
+                        val selected = type == selectedBuildType
+                        val cardCost = Economy.upgradeCost(type, 0)
+                        val cardShape = RoundedCornerShape(4.dp)
+                        HudPressSurface(
+                            onClick = { selectedBuildType = type },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .clip(cardShape)
+                                .background(
+                                    if (selected) VisorColors.AccentSoftFill.copy(alpha = 0.90f)
+                                    else VisorColors.Surface.copy(alpha = 0.80f),
+                                    cardShape,
+                                )
+                                .border(
+                                    if (selected) 1.2.dp else 1.dp,
+                                    if (selected) VisorColors.BorderActive else VisorColors.BorderSubtle,
+                                    cardShape,
+                                ),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.buildingIcon(type),
+                                    tint = buildingRoleColor(type),
+                                    size = 13.dp,
+                                )
+                                Column(
+                                    Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    VisorText(
+                                        shortName(type),
+                                        style = VisorType.micro,
+                                        color = if (selected) VisorColors.TextPrimary else VisorColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    VisorText(
+                                        "${formatAmount(cardCost.metal)}/${formatAmount(cardCost.gas)}/${formatAmount(cardCost.crystals)}",
+                                        style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
+                                        color = VisorColors.TextDim,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (rowTypes.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
         val previewType = selectedBuildType
@@ -549,252 +670,7 @@ fun SlotActionContent(
         }
     }
 
-    // Верфь: производство боевых и транспортных кораблей + очередь с таймером.
-    if (slot.type == BuildingType.SHIPYARD && slot.level >= 1) {
-        val maxYardLevel = planet.slots
-            .filter { it.type == BuildingType.SHIPYARD }
-            .maxOfOrNull { it.level } ?: slot.level
-        // Лаборатория этой планеты: MK2 открывается с уровня 1, MK3 — с уровня 3.
-        val techLabLevel = planet.slots
-            .filter { it.type == BuildingType.TECH_LAB }
-            .maxOfOrNull { it.level } ?: 0
-        var selectedTier by remember { mutableStateOf(ShipTier.MK1) }
-
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
-        VisorText("ВЕРФЬ · ПРОИЗВОДСТВО КОРАБЛЕЙ", style = VisorType.label, color = accent)
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ShipTier.entries.forEach { tier ->
-                val active = tier == selectedTier
-                val reqLevel = ShipyardRules.shipyardLevelRequired(tier)
-                val reqLab = ShipyardRules.techLabLevelRequired(tier)
-                VisorChip(
-                    label = "${tier.name}${
-                        when {
-                            maxYardLevel < reqLevel -> " · В$reqLevel"
-                            techLabLevel < reqLab -> " · Л$reqLab"
-                            else -> ""
-                        }
-                    }",
-                    selected = active,
-                    accent = accent,
-                    onClick = {
-                        selectedTier = tier
-                        // Ошибка прошлой вкладки не должна висеть на новой.
-                        onClearError()
-                    },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
-                )
-            }
-        }
-
-        val reqYardLevel = ShipyardRules.shipyardLevelRequired(selectedTier)
-        val reqLabLevel = ShipyardRules.techLabLevelRequired(selectedTier)
-        // Тир открыт только когда хватает и верфи, и лаборатории: иначе сервер
-        // отклонит заказ, а игрок увидит ошибку уже после нажатия.
-        val tierUnlocked = maxYardLevel >= reqYardLevel && techLabLevel >= reqLabLevel
-        val flagshipCapReached = empireFlagshipCount >= flagshipLimit
-        // [V33-01] Один и тот же счётчик для заголовка, блокировки кнопки и текста
-        // причины: `empireFlagshipCount` уже включает орбиты, очереди верфей и
-        // миссии. Разбивка рядом объясняет, откуда взялось число.
-        val flagshipsOnOrbit = planet.stationedFleet.entries.sumOf { (ship, count) ->
-            if (ship.hull == ShipClass.CARRIER && count > 0) count else 0
-        }
-        val flagshipsQueuedHere = planet.shipBuildQueue.sumOf { order ->
-            if (order.shipType.hull == ShipClass.CARRIER && order.remainingCount > 0) {
-                order.remainingCount
-            } else {
-                0
-            }
-        }
-        VisorText(
-            "ФЛАГМАНЫ: $empireFlagshipCount / $flagshipLimit" +
-                if (flagshipCapReached) " · ЛИМИТ ДОСТИГНУТ" else "",
-            style = VisorType.micro,
-            color = if (flagshipCapReached) VisorColors.VesperaSecondary else VisorColors.TextDim,
-        )
-        VisorText(
-            "ЗДЕСЬ: НА ОРБИТЕ $flagshipsOnOrbit · СТРОИТСЯ $flagshipsQueuedHere · ЛИМИТ СЧИТАЕТ ВСЕ КОЛОНИИ",
-            style = VisorType.micro,
-            color = VisorColors.TextDim,
-            maxLines = 2,
-        )
-        val buildableClasses = listOf(
-            ShipClass.INTERCEPTOR,
-            ShipClass.FIGHTER,
-            ShipClass.BOMBER,
-            ShipClass.CARRIER,
-            ShipClass.CARGO,
-        )
-        buildableClasses.forEach { hull ->
-            val shipType = ShipType(hull, selectedTier)
-            val cost = Economy.shipCost(shipType, 1)
-            val buildSec = Economy.shipBuildSeconds(shipType, techLabLevel)
-            // Стоимость списывается со склада этой планеты — по нему и проверяем.
-            val canAfford = localResources.covers(cost)
-            val blockedByFlagshipCap = hull == ShipClass.CARRIER && flagshipCapReached
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Color.White.copy(alpha = 0.03f), RoundedCornerShape(2.dp))
-                    .border(1.dp, VisorColors.Hairline, RoundedCornerShape(2.dp))
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        VisorIcon(
-                            imageVector = VisorIcons.shipSilhouette(hull),
-                            tint = if (hull == ShipClass.CARRIER) VisorColors.VoidCores else accent,
-                            size = 14.dp,
-                        )
-                        VisorText(
-                            "${hull.displayName.uppercase(Locale.US)} ${selectedTier.name}",
-                            style = VisorType.micro,
-                            color = VisorColors.TextPrimary,
-                        )
-                    }
-                    VisorSecondaryButton(
-                        label = when {
-                            maxYardLevel < reqYardLevel -> "ВЕРФЬ УР. $reqYardLevel"
-                            techLabLevel < reqLabLevel -> "ЛАБ УР. $reqLabLevel"
-                            blockedByFlagshipCap -> "ЛИМИТ"
-                            else -> "СТРОИТЬ"
-                        },
-                        accent = accent,
-                        enabled = tierUnlocked && canAfford && !blockedByFlagshipCap,
-                        onClick = {
-                            // Выбор доступного корабля снимает прошлую ошибку верфи.
-                            onClearError()
-                            onBuildShip(shipType)
-                        },
-                        modifier = Modifier.widthIn(min = 84.dp).heightIn(min = 22.dp),
-                    )
-                }
-                // [V64a-04] Тактическая роль и реальный контрпик из `CombatRules.counterMatrix` (`core`).
-                val tacticalRoleHint = when (hull) {
-                    ShipClass.INTERCEPTOR -> "Быстрый разведчик · ×1.6 по истребителям"
-                    ShipClass.FIGHTER -> "Линейный эскорт · ×1.6 по бомбардировщикам"
-                    ShipClass.BOMBER -> "Тяжёлый удар · ×1.8 по носителям и ПВО"
-                    ShipClass.CARRIER -> "Флагман, ангар и десант · ×1.5 по перехватчикам"
-                    ShipClass.CARGO -> "Перевозка ресурсов · не участвует в бою"
-                }
-                VisorText(
-                    tacticalRoleHint,
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val shipBlockReason = when {
-                    maxYardLevel < reqYardLevel -> "НУЖНА ВЕРФЬ УР. $reqYardLevel (ЕСТЬ $maxYardLevel)"
-                    techLabLevel < reqLabLevel -> "НУЖНА ЛАБОРАТОРИЯ УР. $reqLabLevel (ЕСТЬ $techLabLevel)"
-                    blockedByFlagshipCap -> "ДОСТИГНУТ ЛИМИТ ФЛАГМАНОВ ($empireFlagshipCount / $flagshipLimit, С УЧЁТОМ СТРОЯЩИХСЯ) — ПОДНИМИТЕ ШТАБ ИЛИ ИССЛЕДУЙТЕ ТЕХНОЛОГИЮ ФЛОТА"
-                    !canAfford -> buildString {
-                        append("НЕ ХВАТАЕТ: ")
-                        val missing = buildList {
-                            if (localResources.metal < cost.metal) add("MTL")
-                            if (localResources.gas < cost.gas) add("GAS")
-                            if (localResources.crystals < cost.crystals) add("CRY")
-                        }
-                        append(missing.joinToString(" / ").ifEmpty { "РЕСУРСОВ" })
-                    }
-                    else -> null
-                }
-                VisorText(
-                    "${formatAmount(cost.metal)} MTL · ${formatAmount(cost.gas)} GAS · ${formatAmount(cost.crystals)} CRY · ${formatDuration(buildSec * 1000L)}",
-                    style = VisorType.micro,
-                    color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
-                )
-                if (shipBlockReason != null) {
-                    VisorText(
-                        shipBlockReason,
-                        style = VisorType.micro,
-                        color = if (maxYardLevel >= reqYardLevel && techLabLevel < reqLabLevel) {
-                            VisorColors.VesperaAccent
-                        } else {
-                            VisorColors.ProgressAttack
-                        },
-                        maxLines = 2,
-                    )
-                }
-                val roleSummary = when (hull) {
-                    ShipClass.INTERCEPTOR -> "ПЕРЕХВАТ"
-                    ShipClass.FIGHTER -> "УДАР"
-                    ShipClass.BOMBER -> "УДАР ПО КРУПНЫМ"
-                    ShipClass.CARRIER -> "НОСИТЕЛЬ / ДЕСАНТ"
-                    ShipClass.CARGO -> "ТРАНСПОРТ / ГРУЗ"
-                }
-                // [QA-12] У носителя только десант: ресурсный трюм есть у транспорта.
-                val capacityText = when (hull) {
-                    ShipClass.CARRIER -> "ДЕСАНТ ${formatAmount(shipType.stats.troopCapacity)}"
-                    ShipClass.CARGO -> "ТРЮМ ${formatAmount(FleetLoadout.cargoCapacity(mapOf(shipType to 1)))}"
-                    else -> ""
-                }
-                // [QA-10] Статы — векторные иконки и целые числа.
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText(roleSummary, style = VisorType.micro, color = VisorColors.TextDim)
-                    VisorStatReadout(VisorIcons.StatHull, shipType.stats.hp)
-                    VisorStatReadout(VisorIcons.StatDamage, shipType.stats.damage)
-                    VisorStatReadout(VisorIcons.StatSpeed, shipType.stats.speed)
-                    if (capacityText.isNotEmpty()) {
-                        VisorText(capacityText, style = VisorType.micro, color = VisorColors.TextDim)
-                    }
-                }
-            }
-        }
-
-        if (planet.shipBuildQueue.isNotEmpty()) {
-            VisorText("ОЧЕРЕДЬ ВЕРФИ", style = VisorType.micro, color = VisorColors.TextPrimary)
-            planet.shipBuildQueue.forEach { order ->
-                val rem = (order.completesAt - now).coerceAtLeast(0L)
-                val coreCost = balanceConfig.speedup.costForMs(rem, SpeedupKind.STANDARD)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorText(
-                        "${order.shipType.hull.displayName} ×${order.remainingCount} · ${formatDuration(rem)}",
-                        style = VisorType.micro,
-                        color = VisorColors.VesperaAccent,
-                        maxLines = 2,
-                        modifier = Modifier.weight(1f),
-                    )
-                    VisorSecondaryButton(
-                        label = formatSpeedupLabel(coreCost, compact = true),
-                        accent = if (coreCost > 0L) VisorColors.VoidCores else accent,
-                        enabled = voidCores >= coreCost,
-                        leading = if (coreCost > 0L) {
-                            {
-                                VisorIcon(
-                                    imageVector = VisorIcons.ResourceVoidCores,
-                                    tint = VisorColors.VoidCores,
-                                    size = 10.dp,
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        onClick = { onSpeedUpShipOrder(order.orderId) },
-                        modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 22.dp),
-                    )
-                }
-            }
-        }
-    }
+    }  // close metadata gate
 
     // Казармы: найм наземных войск с выбором количества (1 / 5 / 10).
     if (slot.type == BuildingType.BARRACKS && slot.level >= 1) {
@@ -1008,6 +884,337 @@ fun SlotActionContent(
             modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
         )
     }
+}
+
+/**
+ * [V65d-1] Верфь: основное действие сверху, партия ×1/×5/×10, компактные
+ * 2-строчные карточки кораблей и схлопнутая очередь через `summarizeShipyardQueue`.
+ */
+@Composable
+private fun ShipyardProductionContent(
+    planet: Planet,
+    slot: BuildingSlot,
+    now: Long,
+    voidCores: Long,
+    accent: Color,
+    localResources: Resources,
+    empireFlagshipCount: Int,
+    flagshipLimit: Int,
+    balanceConfig: BalanceConfig,
+    techTree: TechTreeState,
+    onBuildShip: (ShipType, Int) -> Unit,
+    onSpeedUpShipOrder: (String) -> Unit,
+    onClearError: () -> Unit,
+    onShipQueued: (String) -> Unit,
+) {
+    val maxYardLevel = planet.slots
+        .filter { it.type == BuildingType.SHIPYARD }
+        .maxOfOrNull { it.level } ?: slot.level
+    val techLabLevel = planet.slots
+        .filter { it.type == BuildingType.TECH_LAB }
+        .maxOfOrNull { it.level } ?: 0
+    var selectedTier by remember { mutableStateOf(ShipTier.MK1) }
+    var batchCount by remember { mutableStateOf(1) }
+    val queuedCount = planet.shipBuildQueue.sumOf { it.remainingCount.coerceAtLeast(0) }
+
+    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(
+            "Верфь · заказ кораблей",
+            style = VisorType.label,
+            color = accent,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        if (queuedCount > 0) {
+            VisorBadge(text = "ОЧЕРЕДЬ ×$queuedCount", color = VisorColors.VesperaAccent)
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        ShipTier.entries.forEach { tier ->
+            val active = tier == selectedTier
+            val reqLevel = ShipyardRules.shipyardLevelRequired(tier)
+            val reqLab = ShipyardRules.techLabLevelRequired(tier)
+            VisorChip(
+                label = "${tier.name}${
+                    when {
+                        maxYardLevel < reqLevel -> " · В$reqLevel"
+                        techLabLevel < reqLab -> " · Л$reqLab"
+                        else -> ""
+                    }
+                }",
+                selected = active,
+                accent = accent,
+                onClick = {
+                    selectedTier = tier
+                    onClearError()
+                },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 24.dp),
+            )
+        }
+    }
+
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText("Партия", style = VisorType.micro, color = VisorColors.TextDim, maxLines = 1)
+        listOf(1, 5, 10).forEach { count ->
+            VisorChip(
+                label = "×$count",
+                selected = batchCount == count,
+                accent = accent,
+                onClick = { batchCount = count },
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 1.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 22.dp),
+            )
+        }
+    }
+
+    val reqYardLevel = ShipyardRules.shipyardLevelRequired(selectedTier)
+    val reqLabLevel = ShipyardRules.techLabLevelRequired(selectedTier)
+    val tierUnlocked = maxYardLevel >= reqYardLevel && techLabLevel >= reqLabLevel
+    val flagshipCapReached = empireFlagshipCount >= flagshipLimit
+    val flagshipsOnOrbit = planet.stationedFleet.entries.sumOf { (ship, count) ->
+        if (ship.hull == ShipClass.CARRIER && count > 0) count else 0
+    }
+    VisorText(
+        "Флагманы: $empireFlagshipCount / $flagshipLimit · на орбите $flagshipsOnOrbit" +
+            if (flagshipCapReached) " · лимит достигнут" else "",
+        style = VisorType.micro,
+        color = if (flagshipCapReached) VisorColors.VesperaSecondary else VisorColors.TextDim,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+    val buildableClasses = listOf(
+        ShipClass.INTERCEPTOR,
+        ShipClass.FIGHTER,
+        ShipClass.BOMBER,
+        ShipClass.CARRIER,
+        ShipClass.CARGO,
+    )
+    buildableClasses.forEach { hull ->
+        val shipType = ShipType(hull, selectedTier)
+        val cost = Economy.shipCost(shipType, batchCount)
+        val buildSec = Economy.shipBuildSeconds(shipType, techLabLevel)
+        val totalSec = buildSec * batchCount
+        val canAfford = localResources.covers(cost)
+        val blockedByFlagshipCap = hull == ShipClass.CARRIER && flagshipCapReached
+        val tacticalRoleHint = when (hull) {
+            ShipClass.INTERCEPTOR -> "Разведчик · ×1.6 по истребителям"
+            ShipClass.FIGHTER -> "Эскорт · ×1.6 по бомбардировщикам"
+            ShipClass.BOMBER -> "Удар · ×1.8 по носителям и ПВО"
+            ShipClass.CARRIER -> "Флагман, ангар и десант · ×1.5 по перехватчикам"
+            ShipClass.CARGO -> "Перевозка ресурсов · не участвует в бою"
+        }
+        val capacityText = when (hull) {
+            ShipClass.CARRIER -> " · десант ${formatAmount(shipType.stats.troopCapacity)}"
+            ShipClass.CARGO -> " · трюм ${formatAmount(FleetLoadout.cargoCapacity(mapOf(shipType to 1)))}"
+            else -> ""
+        }
+        val shipBlockReason = when {
+            maxYardLevel < reqYardLevel -> "Нужна верфь ур. $reqYardLevel (есть $maxYardLevel)"
+            techLabLevel < reqLabLevel -> "Нужна лаборатория ур. $reqLabLevel (есть $techLabLevel)"
+            blockedByFlagshipCap -> "Лимит флагманов достигнут ($empireFlagshipCount / $flagshipLimit)"
+            !canAfford -> buildString {
+                append("Не хватает: ")
+                val missing = buildList {
+                    if (localResources.metal < cost.metal) add("MTL")
+                    if (localResources.gas < cost.gas) add("GAS")
+                    if (localResources.crystals < cost.crystals) add("CRY")
+                }
+                append(missing.joinToString(" / ").ifEmpty { "ресурсов" })
+            }
+            else -> null
+        }
+        val cardShape = RoundedCornerShape(3.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White.copy(alpha = 0.03f), cardShape)
+                .border(1.dp, VisorColors.Hairline, cardShape)
+                .padding(horizontal = 5.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorIcon(
+                    imageVector = VisorIcons.shipSilhouette(hull),
+                    tint = if (hull == ShipClass.CARRIER) VisorColors.VoidCores else accent,
+                    size = 13.dp,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    VisorText(
+                        "${hull.displayName} ${selectedTier.name}",
+                        style = VisorType.micro,
+                        color = VisorColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    VisorText(
+                        tacticalRoleHint,
+                        style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
+                        color = VisorColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                VisorSecondaryButton(
+                    label = when {
+                        maxYardLevel < reqYardLevel -> "ВЕРФЬ УР. $reqYardLevel"
+                        techLabLevel < reqLabLevel -> "ЛАБ УР. $reqLabLevel"
+                        blockedByFlagshipCap -> "ЛИМИТ"
+                        else -> "СТРОИТЬ"
+                    },
+                    accent = accent,
+                    enabled = tierUnlocked && canAfford && !blockedByFlagshipCap,
+                    onClick = {
+                        onClearError()
+                        onBuildShip(shipType, batchCount)
+                        onShipQueued("В очередь: ${shipType.hull.displayName} ×$batchCount")
+                    },
+                    modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 22.dp),
+                )
+            }
+            VisorText(
+                "${formatAmount(cost.metal)} MTL · ${formatAmount(cost.gas)} GAS · " +
+                    "${formatAmount(cost.crystals)} CRY · ${formatDuration(totalSec * 1000L)} · " +
+                    "HP ${shipType.stats.hp} / УРОН ${shipType.stats.damage} / СК ${shipType.stats.speed}$capacityText",
+                style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
+                color = if (canAfford) VisorColors.TextDim else VisorColors.ProgressAttack,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (shipBlockReason != null) {
+                VisorText(
+                    shipBlockReason,
+                    style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
+                    color = if (maxYardLevel >= reqYardLevel && techLabLevel < reqLabLevel) {
+                        VisorColors.VesperaAccent
+                    } else {
+                        VisorColors.ProgressAttack
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    if (planet.shipBuildQueue.isNotEmpty()) {
+        val groups = summarizeShipyardQueue(planet.shipBuildQueue, now)
+        val sortedOrders = planet.shipBuildQueue.sortedBy { it.completesAt }
+        VisorText("Очередь верфи", style = VisorType.micro, color = VisorColors.TextPrimary)
+        groups.forEach { group ->
+            val order = sortedOrders.firstOrNull { it.shipType.blueprint == group.shipType.blueprint }
+            val remMs = (order?.completesAt?.minus(now) ?: 0L).coerceAtLeast(0L)
+            val coreCost = balanceConfig.speedup.costForMs(remMs, SpeedupKind.STANDARD)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisorText(
+                    "${group.shipType.hull.displayName} ×${group.count} · ${formatQueueMmSs(group.nextRemainingSec)}",
+                    style = VisorType.micro,
+                    color = VisorColors.VesperaAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                VisorSecondaryButton(
+                    label = formatSpeedupLabel(coreCost, compact = true),
+                    accent = if (coreCost > 0L) VisorColors.VoidCores else accent,
+                    enabled = order != null && voidCores >= coreCost,
+                    leading = if (coreCost > 0L) {
+                        {
+                            VisorIcon(
+                                imageVector = VisorIcons.ResourceVoidCores,
+                                tint = VisorColors.VoidCores,
+                                size = 10.dp,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = { order?.let { onSpeedUpShipOrder(it.orderId) } },
+                    modifier = Modifier.widthIn(min = 80.dp).heightIn(min = 22.dp),
+                )
+            }
+        }
+    }
+}
+
+/** [V65d-1] Торговля: сводка автообмена ресурсами сверху, метаданные улучшения ниже. */
+@Composable
+private fun TradeHubExchangeContent(
+    planet: Planet,
+    slot: BuildingSlot,
+    accent: Color,
+    balanceConfig: BalanceConfig,
+) {
+    val tradeLevel = planet.slots
+        .filter { it.type == BuildingType.TRADE_HUB }
+        .sumOf { it.effectiveLevel }
+        .coerceAtLeast(slot.effectiveLevel.coerceAtLeast(1))
+    val effect = BuildingEffects.describe(
+        type = BuildingType.TRADE_HUB,
+        level = slot.effectiveLevel.coerceAtLeast(1),
+        hqLevel = planet.hqLevel,
+        techLabLevel = planet.techLabLevel,
+        tradeHubLevel = tradeLevel,
+        config = balanceConfig,
+    )
+    Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(VisorColors.Surface.copy(alpha = 0.80f), RoundedCornerShape(4.dp))
+            .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorIcon(VisorIcons.BuildingTradeHub, tint = buildingRoleColor(BuildingType.TRADE_HUB), size = 13.dp)
+            VisorText(
+                "Торговля · автообмен ресурсов",
+                style = VisorType.label,
+                color = accent,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            VisorBadge(text = "УР. ${slot.level}", color = accent)
+        }
+        VisorText(effect.current, style = VisorType.micro, color = VisorColors.TextPrimary, maxLines = 2)
+        VisorText(
+            sentenceCase(effect.description),
+            style = VisorType.micro,
+            color = VisorColors.TextDim,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** [V65d-1] Секунды очереди в формате `MM:SS`. */
+private fun formatQueueMmSs(totalSec: Long): String {
+    val sec = totalSec.coerceAtLeast(0L)
+    val m = sec / 60L
+    val s = sec % 60L
+    return String.format(Locale.US, "%02d:%02d", m, s)
 }
 
 private data class ResourceWaitHint(

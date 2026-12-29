@@ -128,6 +128,23 @@ fun localizedMissionTargetName(state: GameState?, mission: FleetMission): String
 }
 
 /** Короткое русское название постройки для чипов и строк списка. */
+/** Цвет иконки здания по роли: ресурсы, экономика/наука, военка/оборона. */
+fun buildingRoleColor(type: BuildingType): Color = when (type) {
+    BuildingType.METAL_MINE -> VisorColors.Metal
+    BuildingType.GAS_EXTRACTOR -> VisorColors.Gas
+    BuildingType.CRYSTAL_SYNTHESIZER -> VisorColors.Crystals
+    BuildingType.HQ, BuildingType.STORAGE, BuildingType.TECH_LAB, BuildingType.TRADE_HUB -> VisorColors.AccentHighlight
+    BuildingType.SHIPYARD, BuildingType.BARRACKS, BuildingType.ORBITAL_DEFENSE, BuildingType.SCANNER -> VisorColors.RivalAccent
+}
+
+/** Цвет бейджа вердикта боя из [com.voidalliances.core.combat.CombatOddsVerdict]. */
+fun combatVerdictColor(verdict: com.voidalliances.core.combat.CombatOddsVerdict): Color = when (verdict) {
+    com.voidalliances.core.combat.CombatOddsVerdict.OVERWHELMING -> VisorColors.Gas
+    com.voidalliances.core.combat.CombatOddsVerdict.ADVANTAGE -> VisorColors.AccentHighlight
+    com.voidalliances.core.combat.CombatOddsVerdict.EVEN -> VisorColors.Warning
+    com.voidalliances.core.combat.CombatOddsVerdict.RISKY, com.voidalliances.core.combat.CombatOddsVerdict.CRITICAL -> VisorColors.Danger
+}
+
 fun shortName(type: BuildingType): String = when (type) {
     BuildingType.HQ -> "ШТАБ"
     BuildingType.METAL_MINE -> "МЕТАЛЛ"

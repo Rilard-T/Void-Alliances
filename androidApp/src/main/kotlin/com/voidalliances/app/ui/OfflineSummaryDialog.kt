@@ -79,8 +79,9 @@ fun OfflineSummaryDialog(
         val hasRaids = summary != null && summary.raids > 0
         val hasExtraSections = hasProduction || hasMissions || hasRaids || hasLosses
 
-        val targetWidth = (if (hasExtraSections) 400.dp else 356.dp)
-            .coerceIn(340.dp, 400.dp)
+        // [V65d-1] Компактная модалка ~52–56% ширины ландшафта (800×360 -> ~432 dp).
+        val targetWidth = (maxWidth * 0.54f)
+            .coerceIn(280.dp, 440.dp)
             .coerceAtMost((maxWidth - 24.dp).coerceAtLeast(280.dp))
 
         VisorPanel(

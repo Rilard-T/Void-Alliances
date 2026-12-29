@@ -306,11 +306,11 @@ fun MissionFocusContent(
                 modifier = Modifier.weight(1f).heightIn(min = 26.dp),
             )
         }
-        VisorButton(
+        VisorSecondaryButton(
             label = "ОБЗОР СИСТЕМЫ",
-            accent = accent,
+            accent = VisorColors.AccentPrimary,
             onClick = onReturnToSystem,
-            modifier = Modifier.weight(1f).height(26.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 26.dp),
         )
     }
 }
@@ -956,24 +956,24 @@ internal fun FleetShipSelectorRow(
                 accent = accent,
                 enabled = controlsEnabled && selectedCount > 0,
                 onClick = { onUpdateCount((selectedCount - 1).coerceAtLeast(0)) },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp),
+                modifier = Modifier.widthIn(min = 34.dp).heightIn(min = 28.dp),
             )
             VisorSecondaryButton(
                 label = "+",
                 accent = accent,
                 enabled = controlsEnabled && selectedCount < maxCount,
                 onClick = { onUpdateCount((selectedCount + 1).coerceAtMost(maxCount)) },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp),
+                modifier = Modifier.widthIn(min = 34.dp).heightIn(min = 28.dp),
             )
             VisorSecondaryButton(
                 label = "ВСЕ",
                 accent = accent,
                 enabled = controlsEnabled && selectedCount < maxCount,
                 onClick = { onUpdateCount(maxCount) },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 1.dp),
+                modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 28.dp),
             )
         }
     }

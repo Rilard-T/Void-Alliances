@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SpeedupKind
+import com.voidalliances.core.combat.CombatOddsRules
 import com.voidalliances.core.economy.BiomeEfficiencyTier
 import com.voidalliances.core.economy.BuildingEffects
 import com.voidalliances.core.economy.BusyQueueIntercept
@@ -253,6 +254,16 @@ fun AnomalyActionContent(
     }
 
     val selectedFleet = selectedShips.filterValues { it > 0 }
+    val combatOdds = if (!peaceful && selectedFleet.isNotEmpty()) {
+        CombatOddsRules.estimateAnomalyBattle(
+            anomaly = anomaly,
+            attackerShips = selectedFleet,
+            attackerFaction = state.player.faction,
+            attackerTech = state.techTree,
+        )
+    } else {
+        null
+    }
     val canLaunch = displayShips.isNotEmpty() && selectedFleet.isNotEmpty()
     val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }
     val hasFlagship = MissionRules.hasFlagship(selectedFleet)
@@ -483,11 +494,6 @@ fun AnomalyActionContent(
             } else {
                 VisorText("НАГРАДА: ??? (СКАНЕР УР.2 ДЛЯ ТОЧНЫХ ДАННЫХ)", style = VisorType.micro, color = VisorColors.TextDim)
             }
-            VisorText(
-                "РАДИУС ОБНАРУЖЕНИЯ: ${formatAmount(selectedOrigin.detectionRadius)} ЕД.",
-                style = VisorType.micro,
-                color = VisorColors.TextDim,
-            )
             if (peaceful) {
                 VisorText(
                     "БЕЗ НОСИТЕЛЯ ЛЕТЯТ ТОЛЬКО ПЕРЕХВАТЧИКИ — ЭТОГО ДЛЯ СБОРА ДОСТАТОЧНО",
@@ -754,6 +760,32 @@ fun AnomalyActionContent(
                 !peaceful && !hasFlagship -> "ЗАБЛОКИРОВАНО: НУЖЕН НОСИТЕЛЬ-ФЛАГМАН В СОСТАВЕ"
                 !peaceful && !hasCombatShip -> "ЗАБЛОКИРОВАНО: НУЖЕН БОЕВОЙ КОРАБЛЬ"
                 else -> null
+            }
+            combatOdds?.let { odds ->
+                val verdictColor = combatVerdictColor(odds.verdict)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(verdictColor.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
+                        .border(0.8.dp, verdictColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorBadge(text = odds.verdict.label, color = verdictColor)
+                        VisorText(
+                            odds.advice,
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
             if (anomalyHint != null) {
                 VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
@@ -1246,7 +1278,8 @@ fun BusyQueueConfirmOverlay(
         compact = true
     ) {
         VisorModalSurface(
-            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 380.dp),
+            // [V65d-1] Компактная модалка ~52–56% ширины ландшафта (800×360 -> ~432 dp).
+            modifier = Modifier.fillMaxWidth(0.54f).widthIn(max = 440.dp),
             compact = true,
             accent = if (intercept.speedupCost > 0L) VisorColors.VoidCores else VisorColors.AccentPrimary,
             contentPadding = PaddingValues(8.dp)

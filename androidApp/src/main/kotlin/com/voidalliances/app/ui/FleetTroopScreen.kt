@@ -285,9 +285,9 @@ fun FleetTroopScreen(
                             selectedIndex = FleetTab.entries.indexOf(tab).coerceAtLeast(0),
                             accent = accent,
                             onSelect = { idx -> tab = FleetTab.entries[idx] },
-                            height = 26.dp,
+                            height = 30.dp,
                             fillWidth = false,
-                            segmentPadding = 11.dp,
+                            segmentPadding = 18.dp,
                         )
                     },
                 )

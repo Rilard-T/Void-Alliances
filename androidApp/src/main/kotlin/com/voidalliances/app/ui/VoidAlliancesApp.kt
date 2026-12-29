@@ -1641,6 +1641,13 @@ fun VoidAlliancesApp(
                             clearSelection()
                             showFleetTroops = true
                         },
+                        onRequestTransportFor = { planetId ->
+                            clearSelection()
+                            cargoRunTargetId = planetId
+                            fleetTabRequest = 1
+                            showFleetTroops = true
+                        },
+                        onSwitchPlanet = { planet -> onPlanetFromMap(planet) },
                         onOpenStationedPlanet = { planet ->
                             clearSelection()
                             selectedPlanetId = planet.id
