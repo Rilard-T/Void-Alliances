@@ -122,14 +122,13 @@ class CombatEngine {
             .sumOf { it.unitCount }
 
         // --- Фаза 2: наземный штурм ------------------------------------------------
-        // Газовый гигант не имеет твёрдой поверхности: контроль переходит по
-        // итогам космического боя на орбите, фазы наземного десанта нет.
-        val isGasGiant = setup.planet.biome == Biome.GAS_GIANT
+        // [V66a-1] GOFA-модель: единый монолитный цикл захвата действует только
+        // для твёрдых планет. Газовый гигант не захватывается.
         var groundRounds = 0
-        var groundWonByAttacker = isGasGiant && spaceWonByAttacker
+        var groundWonByAttacker = false
         var attackerGround: List<MutableSquad> = emptyList()
         var defenderGround: List<MutableSquad> = emptyList()
-        val landed = !isGasGiant && spaceWonByAttacker && attackerTroops.isNotEmpty()
+        val landed = setup.planet.isCapturable && spaceWonByAttacker && attackerTroops.isNotEmpty()
         val groundStart = combatStart + spaceRounds * CombatRules.ROUND_DURATION_MS + 400L
 
         if (landed) {
@@ -198,21 +197,19 @@ class CombatEngine {
             }
         }
 
-        val isPlanetCaptured = if (isGasGiant) spaceWonByAttacker else landed && groundWonByAttacker
+        val isPlanetCaptured = setup.planet.isCapturable && landed && groundWonByAttacker
         val defenderShipSurvivors = if (isPlanetCaptured) {
             defenderCombatSurvivors
         } else {
             mergeShipMaps(defenderCombatSurvivors, defenderCargoShips)
         }
         val winnerId = when {
-            isGasGiant -> if (spaceWonByAttacker) setup.attacker.playerId else setup.defender.playerId
             !spaceWonByAttacker -> setup.defender.playerId
             landed && !groundWonByAttacker -> setup.defender.playerId
             else -> setup.attacker.playerId
         }
 
         val attackerTroopSurvivors = when {
-            isGasGiant -> attackerTroops
             !landed -> if (spaceWonByAttacker) attackerTroops else emptyMap()
             else -> troopSurvivors(attackerGround)
         }
@@ -241,12 +238,12 @@ class CombatEngine {
             groundOutcome.planet.copy(
                 ownerId = setup.attacker.playerId,
                 resources = (setup.planet.resources - lootedResources).nonNegative(),
-                garrison = if (isGasGiant) emptyMap() else attackerTroopSurvivors,
+                garrison = attackerTroopSurvivors,
                 stationedFleet = attackerShipSurvivors
             )
         } else {
             groundOutcome.planet.copy(
-                garrison = if (isGasGiant) emptyMap() else defenderTroopSurvivors,
+                garrison = defenderTroopSurvivors,
                 stationedFleet = defenderShipSurvivors
             )
         }
@@ -286,7 +283,7 @@ class CombatEngine {
             operationKind = setup.operationKind,
             groundSectors = groundOutcome.sectors,
             buildingDamage = groundOutcome.buildingDamage,
-            orbitalCapture = isGasGiant,
+            orbitalCapture = false,
             flagshipShipType = attackerFlagshipSquadId?.let { id ->
                 attackerSpace.firstOrNull { it.squadId == id }?.shipType
             }

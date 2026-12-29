@@ -1,5 +1,6 @@
 package com.voidalliances.core.economy
 
+import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Planet
@@ -504,4 +505,26 @@ object EventSpawnRules {
         seed = seed,
         minDistance = minDistance,
     )
+
+    /**
+     * [V66a-1] Детерминированный выбор типа аномалии по [StarClass] системы
+     * и числу газовых гигантов в ней (Вариант A + GOFA-модель).
+     */
+    fun rollAnomalyType(
+        starClass: com.voidalliances.core.model.StarClass,
+        gasGiantsInSystem: Int,
+        roll: Int,
+    ): AnomalyType = com.voidalliances.core.model.GalaxyRules.pickAnomalyType(
+        starClass = starClass,
+        gasGiantsInSystem = gasGiantsInSystem,
+        roll = roll
+    )
+
+    /** Повышен ли детерминированно шанс газовой аномалии в системе с гигантами. */
+    fun gasAnomalyChance(starClass: com.voidalliances.core.model.StarClass, gasGiantsInSystem: Int): Double =
+        com.voidalliances.core.model.GalaxyRules.gasAnomalyChance(starClass, gasGiantsInSystem)
+
+    /** Награда газовой аномалии: разовый пакет GAS без складов и перевозок. */
+    fun gasAnomalyReward(): com.voidalliances.core.model.Resources =
+        com.voidalliances.core.model.Resources(metal = 0.0, gas = 2_400.0, crystals = 0.0)
 }

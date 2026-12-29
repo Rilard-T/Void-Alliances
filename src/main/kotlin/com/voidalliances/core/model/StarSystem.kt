@@ -18,7 +18,13 @@ data class StarSystem(
     val id: String,
     val name: String,
     val x: Double,
-    val y: Double
+    val y: Double,
+    /** [V66a-1] Спектральный класс звезды; дефолт G для старых сейвов. */
+    val starClass: StarClass = StarClass.G,
+    /** [V66a-1] Координатная метка сетки A1..P24 (пустая у старых сейвов). */
+    val gridCode: String = "",
+    /** [V66a-1] Стратегический узел гиперсети (варп-реле / пиратская цитадель). */
+    val checkpoint: HyperCheckpoint = HyperCheckpoint.NONE
 )
 
 /** Тип PvE-активности в системе. Влияет только на состав охраны и награду. */
@@ -34,7 +40,14 @@ enum class AnomalyType(val displayName: String) {
     DERELICT_CRUISER("Брошенный крейсер"),
 
     /** Астероидный тайник: без охраны, только ресурсы и voidCores. */
-    ASTEROID_CACHE("Астероидный тайник")
+    ASTEROID_CACHE("Астероидный тайник"),
+
+    /**
+     * [V66a-1] Богатая газовая аномалия рядом с газовым гигантом (GOFA).
+     * Мирный сигнал: разовый пакет GAS на склад планеты-источника за вылет
+     * флота, без складов и перевозок.
+     */
+    GAS_ANOMALY("Газовая аномалия")
 }
 
 /**

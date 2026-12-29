@@ -83,7 +83,7 @@ object CombatOddsRules {
         )
     }
 
-    /** Оценка космического боя: аномалия, орбита планеты или газовый гигант. */
+    /** Оценка космического боя: аномалия или орбита твёрдой планеты. */
     fun estimateSpaceBattle(
         attackerShips: Map<ShipType, Int>,
         defenderShips: Map<ShipType, Int>,
@@ -100,11 +100,7 @@ object CombatOddsRules {
             turretPower(defenderTurretLevel, defenderFaction, defenderTech, defenderDefenseMultiplier)
         val ratio = ratioOf(attackerPower, defenderPower)
         val verdict = verdictFor(ratio)
-        val advice = when {
-            orbitalCapture && verdict in setOf(CombatOddsVerdict.OVERWHELMING, CombatOddsVerdict.ADVANTAGE) ->
-                "Газовый гигант: достаточно разбить орбитальный флот — десант не требуется."
-            else -> adviceFor(verdict)
-        }
+        val advice = adviceFor(verdict)
         return CombatOddsEstimate(
             attackerPower = attackerPower,
             defenderPower = defenderPower,
@@ -115,9 +111,11 @@ object CombatOddsRules {
     }
 
     /**
-     * Оценка штурма планеты: орбитальные силы и оборона против флота, турелей
-     * и гарнизона. Для газового гиганта наземная фаза не нужна: захват решает
-     * только космический бой на орбите.
+     * Оценка штурма твёрдой планеты: орбитальные силы и оборона против флота,
+     * турелей и гарнизона, затем 4-секторный наземный штурм.
+     *
+     * [V66a-1] Газовый гигант (GOFA) не захватывается: единый монолитный цикл
+     * действует только для твёрдых планет.
      */
     fun estimatePlanetAssault(
         planet: Planet,
@@ -129,7 +127,15 @@ object CombatOddsRules {
         defenderTech: TechTreeState = TechTreeState(),
         defenderDefenseMultiplier: Double = 1.0
     ): CombatOddsEstimate {
-        val isGasGiant = planet.biome == Biome.GAS_GIANT
+        if (!planet.isCapturable) {
+            return CombatOddsEstimate(
+                attackerPower = shipPower(attackerShips, attackerFaction, attackerTech, 1.0),
+                defenderPower = 0.0,
+                ratio = 0.0,
+                verdict = CombatOddsVerdict.CRITICAL,
+                advice = "Газовый гигант нельзя захватить (GOFA-модель): это ориентир системы и источник газовых аномалий."
+            )
+        }
         val attackerOrbital = shipPower(attackerShips, attackerFaction, attackerTech, 1.0)
         val defenderOrbital = shipPower(
             planet.stationedFleet,
@@ -138,29 +144,8 @@ object CombatOddsRules {
             defenderDefenseMultiplier
         ) + turretPower(turretLevel(planet), defenderFaction, defenderTech, defenderDefenseMultiplier)
         val attackerGround = troopPower(attackerTroops, attackerFaction, attackerTech, 1.0)
-        val defenderGround = if (isGasGiant) {
-            0.0
-        } else {
-            troopPower(planet.garrison, defenderFaction, defenderTech, defenderDefenseMultiplier)
-        }
+        val defenderGround = troopPower(planet.garrison, defenderFaction, defenderTech, defenderDefenseMultiplier)
         val hasTroops = attackerTroops.values.any { it > 0 }
-
-        if (isGasGiant) {
-            val ratio = ratioOf(attackerOrbital, defenderOrbital)
-            val verdict = verdictFor(ratio)
-            val advice = if (verdict == CombatOddsVerdict.CRITICAL || verdict == CombatOddsVerdict.RISKY) {
-                "Газовый гигант: десант не требуется, но орбитальный флот слабее защиты."
-            } else {
-                "Газовый гигант: захват решит орбитальный бой, десант не требуется."
-            }
-            return CombatOddsEstimate(
-                attackerPower = attackerOrbital,
-                defenderPower = defenderOrbital,
-                ratio = ratio,
-                verdict = verdict,
-                advice = advice
-            )
-        }
 
         val attackerPower = attackerOrbital + if (hasTroops) attackerGround else 0.0
         val defenderPower = defenderOrbital + defenderGround

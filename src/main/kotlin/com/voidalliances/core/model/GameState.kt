@@ -123,6 +123,16 @@ data class GameState(
      * Пустая доска у старых сейвов — сервер достраивает её при загрузке/тике.
      */
     val dailyContractBoard: DailyContractBoard = DailyContractBoard(),
+    /** [V66a-1] Ребра гиперсети между системами; пустой список у старых сейвов. */
+    val hyperlanes: List<Hyperlane> = emptyList(),
+    /**
+     * [V66a-1] Версия схемы сохранения. Старые 4-системные сейвы без поля
+     * читаются как 1 и при загрузке чисто сбрасываются в новую 24-системную
+     * Галактику (см. [CURRENT_SAVE_SCHEMA_VERSION]).
+     */
+    val saveSchemaVersion: Int = LEGACY_SAVE_SCHEMA_VERSION,
+    /** Момент последнего детерминированного ИИ-тика расширения. */
+    val lastAiEmpireTickAt: Long = 0L,
     /**
      * Дерево технологий: завершённые исследования, текущее исследование и seed.
      * Пустое состояние у старых сейвов — сервер достраивает его первым тиком.
@@ -261,6 +271,29 @@ data class GameState(
         ownedPlanets().fold(Resources()) { total, planet ->
             total + com.voidalliances.core.economy.Economy.productionPerSecond(planet, player.faction, config, techTree)
         }
+
+    /** Все корабли игрока: на планетах + в полёте. */
+    companion object {
+        /** Версия старой 4-системной схемы (значение по умолчанию для старых JSON). */
+        const val LEGACY_SAVE_SCHEMA_VERSION: Int = 1
+
+        /** [V66a-1] Текущая версия схемы сохранения (24-системная Галактика). */
+        const val CURRENT_SAVE_SCHEMA_VERSION: Int = 2
+    }
+
+    /** Есть ли гиперлиния между системами [a] и [b]. */
+    fun hasHyperlane(a: String, b: String): Boolean =
+        hyperlanes.any { (it.fromSystemId == a && it.toSystemId == b) || (it.fromSystemId == b && it.toSystemId == a) }
+
+    /** Соседи системы по гиперсети. */
+    fun hyperNeighbors(systemId: String): List<String> =
+        hyperlanes.mapNotNull { lane ->
+            when {
+                lane.fromSystemId == systemId -> lane.toSystemId
+                lane.toSystemId == systemId -> lane.fromSystemId
+                else -> null
+            }
+        }.distinct()
 
     /** Все корабли игрока: на планетах + в полёте. */
     fun totalShips(): Map<ShipType, Int> {

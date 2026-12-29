@@ -1500,6 +1500,7 @@ fun SystemAnomalyLayer(
                 AnomalyType.PIRATE_AMBUSH -> VisorIcons.FactionPirates
                 AnomalyType.DERELICT_CRUISER -> VisorIcons.Radar
                 AnomalyType.ASTEROID_CACHE -> VisorIcons.BuildingScanner
+                AnomalyType.GAS_ANOMALY -> VisorIcons.ResourceGas
             }
             val currentAnomaly by rememberUpdatedState(a)
             val currentOnAnomaly by rememberUpdatedState(onAnomaly)

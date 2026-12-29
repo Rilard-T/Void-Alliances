@@ -120,7 +120,15 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
             seed = seed,
             minDistance = ctx.balance().events.minDistance
         ) ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Свободных точек в системе нет")
-        val type = AnomalyType.entries[Random(seed).nextInt(AnomalyType.entries.size)]
+        val system = current.system(systemId)
+        val gasGiants = current.planets.count {
+            it.systemId == systemId && it.biome == com.voidalliances.core.model.Biome.GAS_GIANT
+        }
+        val type = EventSpawnRules.rollAnomalyType(
+            starClass = system?.starClass ?: com.voidalliances.core.model.StarClass.G,
+            gasGiantsInSystem = gasGiants,
+            roll = Random(seed).nextInt(10_000)
+        )
         val anomaly = buildAnomaly(
             type = type,
             systemId = systemId,

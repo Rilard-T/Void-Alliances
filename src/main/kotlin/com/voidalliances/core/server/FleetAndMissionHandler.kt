@@ -652,11 +652,12 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 }
                 when (request.missionType) {
                     MissionType.COLONIZE -> {
-                        if (targetPlanet.biome == Biome.GAS_GIANT) {
+                        // [V66a-1] GOFA-модель: газовый гигант не колонизируется.
+                        if (!targetPlanet.isColonizable) {
                             throw GameException(
                                 GameErrorCode.INVALID_REQUEST,
-                                "Газовый гигант не имеет твёрдой поверхности: наземная колонизация невозможна — " +
-                                    "захватите его боевым флотом и разверните орбитальную платформу"
+                                "Газовый гигант неколонизируем (GOFA-модель): это ориентир системы, " +
+                                    "а не колония — рядом с ним ищут газовые аномалии"
                             )
                         }
                         if (targetPlanet.ownerId != null) {
@@ -672,11 +673,12 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                         if (targetPlanet.ownerId == current.player.id) {
                             throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную колонию")
                         }
-                        if (targetPlanet.biome == Biome.GAS_GIANT && request.troops.values.any { it > 0 }) {
+                        // [V66a-1] GOFA-модель: газовый гигант нельзя захватить.
+                        if (!targetPlanet.isCapturable) {
                             throw GameException(
                                 GameErrorCode.INVALID_REQUEST,
-                                "Газовый гигант не имеет твёрдой поверхности: наземный десант не высаживается — " +
-                                    "захват идёт космическим боем на орбите"
+                                "Газовый гигант нельзя захватить (GOFA-модель): это ориентир системы " +
+                                    "и источник богатых газовых аномалий"
                             )
                         }
                         current.ensureAttackAllowed(targetPlanet, balanceConfig)
@@ -911,8 +913,17 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             toSystemId = targetSystemId,
             rules = balanceConfig.warpBeacons
         )
-        val travelSeconds = if (beaconFactor < 1.0) {
-            (veteranSeconds * beaconFactor).toLong()
+        // [V66a-1] Древнее варп-реле в узле гиперсети даёт пассивный бонус
+        // владельцу/альянсу без складов и перевозок.
+        val relayFactor = com.voidalliances.core.model.GalaxyGraph.warpRelayTimeFactor(
+            state = current,
+            fromSystemId = origin.systemId,
+            toSystemId = targetSystemId,
+            playerId = current.player.id
+        )
+        val speedFactor = minOf(beaconFactor, relayFactor)
+        val travelSeconds = if (speedFactor < 1.0) {
+            (veteranSeconds * speedFactor).toLong()
                 .coerceAtLeast(balanceConfig.missions.minTravelSeconds.coerceAtLeast(1L))
         } else {
             veteranSeconds

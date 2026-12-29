@@ -38,10 +38,21 @@ internal fun loadOrSeed(
 ): GameState {
     val file = storageFile
     var loadedFromDisk = false
-    val loaded = if (file != null && file.exists()) {
+    val rawLoaded = if (file != null && file.exists()) {
         runCatching {
-            json.decodeFromString<GameState>(file.readText()).also { loadedFromDisk = true }
-        }.getOrElse { seed } // повреждённый сейв не должен блокировать запуск локальной песочницы
+            json.decodeFromString<GameState>(file.readText())
+        }.getOrNull()
+    } else {
+        null
+    }
+    // [V66a-1] Чистый старт: старая схема (4-системный сейв, включая старые
+    // базы на газовых гигантах V65c) не мигрирует, а сбрасывается в новую
+    // 24-системную Галактику из seed без миграционных костылей.
+    val schemaIsCurrent = rawLoaded != null &&
+        rawLoaded.saveSchemaVersion >= GameState.CURRENT_SAVE_SCHEMA_VERSION
+    val loaded = if (rawLoaded != null && schemaIsCurrent) {
+        loadedFromDisk = true
+        rawLoaded
     } else {
         seed
     }

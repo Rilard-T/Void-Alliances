@@ -104,5 +104,7 @@ data class PlayerProfile(
      * отправке любой миссии. Нужен прологу: шаг «разведка» остаётся выполненным
      * и после возврата флота на базу. `false` — безопасный дефолт старых сейвов.
      */
-    val hasDispatchedFleet: Boolean = false
+    val hasDispatchedFleet: Boolean = false,
+    /** [V66a-1] Профиль управляется лёгким ИИ-тиком (бот-командующий). */
+    val isAi: Boolean = false
 )

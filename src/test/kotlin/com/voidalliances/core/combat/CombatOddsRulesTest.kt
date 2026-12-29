@@ -108,7 +108,7 @@ class CombatOddsRulesTest {
     }
 
     @Test
-    fun `gas giant capture needs no troops`() {
+    fun `gas giant is not capturable and solid planet still needs ground assault`() {
         val solid = planet(
             biome = Biome.TERRAN,
             fleet = emptyMap(),
@@ -124,16 +124,15 @@ class CombatOddsRulesTest {
         val gasEstimate = CombatOddsRules.estimatePlanetAssault(
             planet = gasGiant,
             attackerShips = attackerShips,
-            attackerTroops = emptyMap(),
+            attackerTroops = mapOf(TroopType.INFANTRY to 20),
             attackerFaction = Faction.AEGIS,
             defenderFaction = Faction.XYLAR
         )
-        assertEquals(CombatOddsVerdict.OVERWHELMING, gasEstimate.verdict)
+        assertEquals(CombatOddsVerdict.CRITICAL, gasEstimate.verdict)
         assertTrue(
-            gasEstimate.advice.contains("десант не требуется"),
-            "Для газового гиганта десант не требуется: ${gasEstimate.advice}"
+            gasEstimate.advice.contains("нельзя захватить") && gasEstimate.advice.contains("GOFA"),
+            "Газовый гигант по GOFA не захватывается: ${gasEstimate.advice}"
         )
-        assertEquals(0.0, gasEstimate.defenderPower, "Гарнизон газового гиганта не участвует в захвате орбиты")
 
         val solidEstimate = CombatOddsRules.estimatePlanetAssault(
             planet = solid,

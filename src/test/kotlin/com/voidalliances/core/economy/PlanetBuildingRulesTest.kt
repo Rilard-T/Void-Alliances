@@ -52,8 +52,10 @@ class PlanetBuildingRulesTest {
     )
 
     @Test
-    fun `gas giant has zero metal and crystals, five-star gas and three orbital slots`() {
-        val giant = gasGiant()
+    fun `gas giant follows GOFA model and has no building grid`() {
+        val giant = gasGiant().copy(planetSize = PlanetSize.MEDIUM)
+        assertFalse(giant.isColonizable)
+        assertFalse(giant.isCapturable)
         val multiplier = Economy.biomeProductionMultiplier(Biome.GAS_GIANT, BalanceConfig.default())
         assertEquals(0.0, multiplier.first, 1e-9)
         assertEquals(0.0, multiplier.third, 1e-9)
@@ -64,15 +66,19 @@ class PlanetBuildingRulesTest {
         assertEquals(0, rating.stars.crystals)
         assertEquals(5, rating.stars.gas)
 
-        assertEquals(3, PlanetBuildingRules.slotLimit(giant))
-        val ready = giant.ensureBuildingSlots()
-        assertEquals(listOf(10, 11, 12), ready.slots.map { it.slotId })
+        assertEquals(0, PlanetBuildingRules.maxGroundSlots(giant))
+        assertTrue(PlanetBuildingRules.visibleSlotIds(giant).isEmpty())
+        assertTrue(PlanetBuildingRules.slotIds(giant).isEmpty())
+        assertTrue(PlanetBuildingRules.allowedBuildTypes(giant).isEmpty())
+        assertTrue(giant.ensureBuildingSlots().slots.isEmpty())
     }
 
     @Test
-    fun `gas giant forbids ground buildings and allows only orbital platform modules`() = runTest {
+    fun `gas giant forbids any construction including gas extractor`() = runTest {
         val base = GameStateSeed.newGame(now)
-        val giant = gasGiant(ownerId = base.player.id).ensureBuildingSlots()
+        val giant = gasGiant(ownerId = base.player.id).copy(
+            slots = listOf(BuildingSlot(slotId = 10, type = BuildingType.GAS_EXTRACTOR, level = 1))
+        )
         val game = LocalAuthoritativeServer(
             clock = { now },
             seed = base.copy(planets = base.planets + giant)
@@ -83,63 +89,27 @@ class PlanetBuildingRulesTest {
             BuildingType.BARRACKS,
             BuildingType.METAL_MINE,
             BuildingType.CRYSTAL_SYNTHESIZER,
-            BuildingType.SHIPYARD
+            BuildingType.SHIPYARD,
+            BuildingType.GAS_EXTRACTOR,
+            BuildingType.STORAGE,
+            BuildingType.ORBITAL_DEFENSE
         )
         forbidden.forEach { type ->
             val error = assertFailsWith<Exception> {
                 game.startUpgrade(giant.id, slotId = 10, buildingType = type)
             }
             assertTrue(
-                error.message.orEmpty().contains("газовом гиганте"),
+                error.message.orEmpty().contains("газовом гиганте") ||
+                    error.message.orEmpty().contains("неколонизируем"),
                 "Причина должна быть понятной: ${error.message}"
             )
         }
-
-        val gas = game.startUpgrade(giant.id, slotId = 10, buildingType = BuildingType.GAS_EXTRACTOR)
-        assertEquals(BuildingType.GAS_EXTRACTOR, gas.planet(giant.id)!!.slot(10)!!.type)
-        // Достраиваем и проверяем последовательно: очередь на планету одна.
-        now += 24L * 3_600_000L
-        game.getPlayerState()
-
-        // Второй газовый экстрактор на гиганте запрещён.
-        val duplicateExtractor = assertFailsWith<Exception> {
-            game.startUpgrade(giant.id, slotId = 11, buildingType = BuildingType.GAS_EXTRACTOR)
-        }
-        assertTrue(
-            duplicateExtractor.message.orEmpty().contains("лимит", ignoreCase = true) ||
-                duplicateExtractor.message.orEmpty().contains("экстрактор", ignoreCase = true),
-            "Причина лимита: ${duplicateExtractor.message}"
-        )
-
-        // Склад и оборона на орбитальной платформе разрешены.
-        val storage = game.startUpgrade(giant.id, slotId = 11, buildingType = BuildingType.STORAGE)
-        assertEquals(BuildingType.STORAGE, storage.planet(giant.id)!!.slot(11)!!.type)
-        now += 24L * 3_600_000L
-        game.getPlayerState()
-        val defense = game.startUpgrade(giant.id, slotId = 12, buildingType = BuildingType.ORBITAL_DEFENSE)
-        assertEquals(BuildingType.ORBITAL_DEFENSE, defense.planet(giant.id)!!.slot(12)!!.type)
     }
 
     @Test
-    fun `orbital platform develops without hq up to its own cap`() = runTest {
+    fun `gas giant rejects both colonize and attack missions`() = runTest {
         val base = GameStateSeed.newGame(now)
-        val giant = gasGiant(
-            ownerId = base.player.id,
-            slots = listOf(BuildingSlot(slotId = 10, type = BuildingType.GAS_EXTRACTOR, level = 1))
-        )
-        val game = LocalAuthoritativeServer(
-            clock = { now },
-            seed = base.copy(planets = base.planets + giant)
-        )
-        val upgraded = game.startUpgrade(giant.id, slotId = 10, buildingType = BuildingType.GAS_EXTRACTOR)
-        assertNotNull(upgraded.planet(giant.id)!!.slot(10)!!.upgradeCompletesAt)
-        assertEquals(0, upgraded.planet(giant.id)!!.hqLevel)
-    }
-
-    @Test
-    fun `gas giant rejects colonize and captures by orbital battle without ground assault or hq`() = runTest {
-        val base = GameStateSeed.newGame(now)
-        val giant = gasGiant(ownerId = "npc_giant").ensureBuildingSlots()
+        val giant = gasGiant(ownerId = "npc_giant")
         val game = LocalAuthoritativeServer(
             clock = { now },
             seed = base.copy(planets = base.planets + giant)
@@ -155,43 +125,30 @@ class PlanetBuildingRulesTest {
                 )
             )
         }
-        assertTrue(colonizeError.message.orEmpty().contains("твёрдой поверхности"))
+        assertTrue(colonizeError.message.orEmpty().contains("неколонизируем"))
 
-        val launch = game.launchFleet(
-            LaunchFleetRequest(
-                originPlanetId = "planet_helios",
-                targetPlanetId = giant.id,
-                missionType = MissionType.ATTACK,
-                ships = mapOf(
-                    ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
-                    ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2
+        val attackError = assertFailsWith<Exception> {
+            game.launchFleet(
+                LaunchFleetRequest(
+                    originPlanetId = "planet_helios",
+                    targetPlanetId = giant.id,
+                    missionType = MissionType.ATTACK,
+                    ships = mapOf(
+                        ShipType(ShipClass.CARRIER, ShipTier.MK1) to 1,
+                        ShipType(ShipClass.FIGHTER, ShipTier.MK1) to 2
+                    )
                 )
             )
-        )
-        val mission = launch.fleets.last()
-        now = mission.arrivalTime
-        val arrived = game.getPlayerState().mission(mission.missionId)!!
-        assertEquals(MissionStatus.ARRIVED, arrived.status)
-        now = arrived.orbitEndsAt
-        val captured = game.getPlayerState().planet(giant.id)!!
-        assertEquals(base.player.id, captured.ownerId)
-        assertEquals(0, captured.hqLevel, "На газовом гиганте нет Штаба")
-        assertTrue(captured.garrison.isEmpty(), "Наземного гарнизона на гиганте нет")
-        assertEquals(listOf(10, 11, 12), captured.slots.map { it.slotId })
-        val report = game.getPlayerState().battleReports.last { it.planetId == giant.id }
-        assertEquals(0, report.groundRounds, "Наземная фаза для газового гиганта не проводится")
-        assertTrue(report.orbitalCapture)
+        }
+        assertTrue(attackError.message.orEmpty().contains("нельзя захватить"))
     }
 
     @Test
-    fun `combat engine captures gas giant after orbital victory only`() {
+    fun `combat engine never captures a gas giant`() {
         val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
         val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
         val defenderFighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
-        val giant = gasGiant(
-            ownerId = "npc_giant",
-            slots = listOf(BuildingSlot(slotId = 10, type = BuildingType.ORBITAL_DEFENSE, level = 1))
-        ).copy(
+        val giant = gasGiant(ownerId = "npc_giant").copy(
             garrison = mapOf(com.voidalliances.core.model.TroopType.INFANTRY to 50),
             stationedFleet = mapOf(defenderFighter to 1)
         )
@@ -201,17 +158,17 @@ class PlanetBuildingRulesTest {
                 attacker = BattleForce(
                     playerId = "player_local",
                     faction = Faction.VESPERA,
-                    ships = mapOf(carrier to 1, fighter to 6)
+                    ships = mapOf(carrier to 1, fighter to 6),
+                    troops = mapOf(com.voidalliances.core.model.TroopType.INFANTRY to 20)
                 ),
                 defenderPlayerId = "npc_giant",
                 defenderFaction = Faction.AEGIS,
                 seed = 11L
             )
         )
-        assertTrue(resolution.report.orbitalCapture)
-        assertTrue(resolution.report.isPlanetCaptured)
-        assertEquals(0, resolution.report.groundRounds)
-        assertTrue(resolution.planet.garrison.isEmpty())
+        assertFalse(resolution.report.isPlanetCaptured)
+        assertFalse(resolution.report.orbitalCapture)
+        assertEquals("npc_giant", resolution.planet.ownerId)
     }
 
     @Test
@@ -226,7 +183,7 @@ class PlanetBuildingRulesTest {
         assertEquals(5, PlanetBuildingRules.slotLimit(base.copy(planetSize = PlanetSize.SMALL)))
         assertEquals(6, PlanetBuildingRules.slotLimit(base.copy(planetSize = PlanetSize.MEDIUM)))
         assertEquals(8, PlanetBuildingRules.slotLimit(base.copy(planetSize = PlanetSize.LARGE)))
-        assertEquals(3, PlanetBuildingRules.slotLimit(base.copy(biome = Biome.GAS_GIANT)))
+        assertEquals(0, PlanetBuildingRules.maxGroundSlots(base.copy(biome = Biome.GAS_GIANT)))
         assertEquals(8, PlanetBuildingRules.slotLimit(base.copy(id = "planet_helios")))
         // Полная сетка: 5/6/8 наземных слотов + орбитальный слот 10.
         assertEquals(
@@ -343,17 +300,22 @@ class PlanetBuildingRulesTest {
         )
 
         // Газовый гигант: HQ запрещён и в перехвате.
-        val giant = gasGiant(ownerId = "player_local").ensureBuildingSlots().copy(
+        val giant = gasGiant(ownerId = "player_local").copy(
             slots = listOf(
-                BuildingSlot(slotId = 10, type = BuildingType.GAS_EXTRACTOR, level = 1, upgradeCompletesAt = now + 180_000L),
-                BuildingSlot(slotId = 11, type = BuildingType.STORAGE, level = 1),
-                BuildingSlot(slotId = 12)
+                BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1),
+                BuildingSlot(
+                    slotId = 1,
+                    type = BuildingType.GAS_EXTRACTOR,
+                    level = 1,
+                    upgradeCompletesAt = now + 180_000L
+                ),
+                BuildingSlot(slotId = 2)
             )
         )
         val giantIntercept = BusyQueueInterceptRules.evaluate(
             planet = giant,
-            newSlotId = 12,
-            newType = BuildingType.HQ,
+            newSlotId = 2,
+            newType = BuildingType.METAL_MINE,
             voidCores = 50L,
             now = now
         )

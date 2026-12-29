@@ -60,11 +60,11 @@ class MechanicsTest {
         val homePlanets = state.planets.filter { it.systemId == "system_sol" }
         assertTrue(homePlanets.size in 3..4, "В родной системе должно быть 3–4 планеты, было ${homePlanets.size}")
 
-        assertEquals(4, state.systems.size, "Родная система + три соседних")
+        assertEquals(24, state.systems.size, "[V66a-1] Большая Галактика на 24 системы")
 
-        listOf("system_vega", "system_orion").forEach { systemId ->
-            val planets = state.planets.filter { it.systemId == systemId }
-            assertTrue(planets.size in 4..5, "$systemId должен иметь 4–5 планет, было ${planets.size}")
+        state.systems.forEach { system ->
+            val planets = state.planets.filter { it.systemId == system.id }
+            assertTrue(planets.size in 3..5, "${system.id} должен иметь 3–5 планет, было ${planets.size}")
             // Орбиты не пересекаются.
             assertEquals(planets.size, planets.map { it.orbit }.distinct().size)
             planets.forEach { planet ->

@@ -84,6 +84,15 @@ data class Alliance(
     /** Момент последней поддержки: глобальный кулдаун помощи союзников. */
     val lastSupportAt: Long = 0L
 ) {
+    init {
+        // [V66a-1] Жёсткий инвариант: пираты никогда не состоят в альянсах.
+        require(members.none { AllianceRules.isPirateFaction(it.faction) || AllianceRules.isPirateId(it.playerId) }) {
+            "Пираты не могут состоять в альянсе"
+        }
+        require(pendingApplications.none { AllianceRules.isPirateFaction(it.faction) || AllianceRules.isPirateId(it.playerId) }) {
+            "Пираты не могут подавать заявку в альянс"
+        }
+    }
     fun member(playerId: String): AllianceMember? = members.firstOrNull { it.playerId == playerId }
 
     /** Участники под управлением ИИ-симуляции. */

@@ -106,11 +106,16 @@ internal fun buildAnomaly(
             Resources(metal = 2_500.0, gas = 1_200.0, crystals = 400.0),
             8L
         )
+        AnomalyType.GAS_ANOMALY -> Triple(
+            emptyMap(),
+            com.voidalliances.core.economy.EventSpawnRules.gasAnomalyReward(),
+            6L
+        )
     }
     val defenseMult = when (type) {
         AnomalyType.PIRATE_AMBUSH -> SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
         AnomalyType.DERELICT_CRUISER -> SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
-        AnomalyType.ASTEROID_CACHE -> 1.0
+        AnomalyType.ASTEROID_CACHE, AnomalyType.GAS_ANOMALY -> 1.0
     }
     return SpaceAnomaly(
         id = entityId(idPrefix),
@@ -204,8 +209,6 @@ internal fun Planet.withPlayerHq(): Planet {
     // Сначала доводим сетку слотов до стандартной: у нейтральных и NPC-планет
     // её может не быть вовсе, и после захвата строить было негде.
     val base = ensureBuildingSlots()
-    // Газовый гигант — орбитальная платформа без твёрдой поверхности и без ШТАБА.
-    if (base.biome == com.voidalliances.core.model.Biome.GAS_GIANT) return base
     if (base.slots.any { it.type == BuildingType.HQ }) return base
     // Сначала занимаем уже существующий пустой слот (id не дублируются),
     // и только если сетка полностью занята — добавляем новый.
@@ -290,12 +293,19 @@ internal fun GameState.travelSecondsBetween(
         Economy.travelSeconds(distance, ships, player.faction, balanceConfig, techTree)
     }
     // Возврат тоже идёт коротким коридором, если маяки есть в обеих системах.
-    val factor = WarpBeaconOps.travelTimeFactor(
+    val beaconFactor = WarpBeaconOps.travelTimeFactor(
         state = this,
         fromSystemId = fromSystem?.id,
         toSystemId = toSystem?.id,
         rules = balanceConfig.warpBeacons
     )
+    val relayFactor = com.voidalliances.core.model.GalaxyGraph.warpRelayTimeFactor(
+        state = this,
+        fromSystemId = fromSystem?.id,
+        toSystemId = toSystem?.id,
+        playerId = player.id
+    )
+    val factor = minOf(beaconFactor, relayFactor)
     return if (factor < 1.0) {
         (seconds * factor).toLong().coerceAtLeast(balanceConfig.missions.minTravelSeconds.coerceAtLeast(1L))
     } else {

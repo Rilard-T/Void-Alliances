@@ -73,6 +73,9 @@ internal class ProfileAndAllianceHandler(private val ctx: ServerContext) {
         if (current.playerAlliance() != null) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже состоит в альянсе")
         }
+        if (!com.voidalliances.core.model.AllianceRules.canJoinAlliance(current.player.id, current.player.faction)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Пираты не могут состоять в альянсе")
+        }
         if (current.alliances.any { it.tag.equals(cleanTag, ignoreCase = true) }) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Тег альянса уже занят")
         }
@@ -109,6 +112,9 @@ internal class ProfileAndAllianceHandler(private val ctx: ServerContext) {
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Альянс $allianceId не найден")
         if (current.playerAlliance() != null) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже состоит в альянсе")
+        }
+        if (!com.voidalliances.core.model.AllianceRules.canJoinAlliance(current.player.id, current.player.faction)) {
+            throw GameException(GameErrorCode.INVALID_REQUEST, "Пираты не могут состоять в альянсе")
         }
         if (alliance.contains(current.player.id)) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Игрок уже в этом альянсе")

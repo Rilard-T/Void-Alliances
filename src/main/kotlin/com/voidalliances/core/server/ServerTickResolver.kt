@@ -214,11 +214,18 @@ internal class ServerTickResolver(
         // Лёгкие ИИ-альянсы: заявки, общий чат и поддержка союзников —
         // только по детерминированному расписанию, без тяжёлой симуляции.
         val withAlliances = AllianceAi.tick(withCitadels, now, balanceConfig.allianceAi)
+        // [V66a-1] Лёгкий ИИ-тик ботов: развитие баз и осторожная экспансия
+        // с соблюдением RookieShield и неприкосновенности домашней системы.
+        val withAiEmpires = com.voidalliances.core.alliance.AiEmpireExpansion.tick(
+            withAlliances,
+            now,
+            balanceConfig
+        )
         // Пролог-обучение: шаги закрываются по фактическим изменениям
         // состояния (стройка, верфь, миссия, сигнал, альянс), в любом порядке.
         return applyPrologue(
-            withAlliances,
-            Prologue.detect(state, advanced) + Prologue.detect(withCitadels, withAlliances),
+            withAiEmpires,
+            Prologue.detect(state, advanced) + Prologue.detect(withCitadels, withAiEmpires),
             now
         )
     }
@@ -397,7 +404,15 @@ internal class ServerTickResolver(
             seed = rng.nextLong(),
             minDistance = rules.minDistance
         ) ?: return now
-        val type = AnomalyType.entries[rng.nextInt(AnomalyType.entries.size)]
+        // [V66a-1] Вариант A: класс звезды и газовые гиганты системы влияют
+        // только на таблицу/редкость аномалий.
+        val starSystem = state.system(systemId)
+        val gasGiants = planets.values.count { it.systemId == systemId && it.biome == com.voidalliances.core.model.Biome.GAS_GIANT }
+        val type = EventSpawnRules.rollAnomalyType(
+            starClass = starSystem?.starClass ?: com.voidalliances.core.model.StarClass.G,
+            gasGiantsInSystem = gasGiants,
+            roll = rng.nextInt(10_000)
+        )
         val anomaly = buildAnomaly(
             type = type,
             systemId = systemId,

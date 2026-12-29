@@ -36,6 +36,13 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         buildingType: BuildingType
     ): GameState = ctx.mutate { current, now ->
         val planet = current.requireOwnedPlanet(planetId)
+        // [V66a-1] GOFA-модель: газовый гигант не застраивается вообще.
+        if (com.voidalliances.core.economy.PlanetBuildingRules.isGasGiant(planet)) {
+            val reason = com.voidalliances.core.economy.PlanetBuildingRules
+                .newBuildingBlockReason(planet, buildingType, ctx.balance())
+                ?: "Газовый гигант неколонизируем (GOFA-модель): строительство запрещено"
+            throw GameException(GameErrorCode.INVALID_REQUEST, reason)
+        }
         val slot = planet.slot(slotId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
 

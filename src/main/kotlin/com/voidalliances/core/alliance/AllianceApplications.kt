@@ -18,7 +18,8 @@ enum class AllianceApplicationRefusal(val code: GameErrorCode, val message: Stri
     NOT_FOUND(GameErrorCode.NOT_FOUND, "Заявка не найдена"),
     EXPIRED(GameErrorCode.INVALID_REQUEST, "Срок заявки истёк"),
     ALREADY_MEMBER(GameErrorCode.INVALID_REQUEST, "Кандидат уже состоит в альянсе"),
-    ALLIANCE_FULL(GameErrorCode.INVALID_REQUEST, "Состав альянса заполнен");
+    ALLIANCE_FULL(GameErrorCode.INVALID_REQUEST, "Состав альянса заполнен"),
+    PIRATES_FORBIDDEN(GameErrorCode.INVALID_REQUEST, "Пираты не могут состоять в альянсе");
 
     fun toException(): GameException = GameException(code, message)
 }
@@ -88,6 +89,9 @@ object AllianceApplications {
         }
         if (alliance.contains(application.playerId)) {
             return AllianceApplicationResult.Refused(AllianceApplicationRefusal.ALREADY_MEMBER)
+        }
+        if (!com.voidalliances.core.model.AllianceRules.canJoinAlliance(application.playerId, application.faction)) {
+            return AllianceApplicationResult.Refused(AllianceApplicationRefusal.PIRATES_FORBIDDEN)
         }
         if (!hasRoom(alliance, rules)) {
             return AllianceApplicationResult.Refused(AllianceApplicationRefusal.ALLIANCE_FULL)
