@@ -179,57 +179,59 @@ internal fun BaseHudSection(
             modifier = Modifier.fillMaxSize().zIndex(10f),
             userScale = HudScalePrefs.factor(hudState.hudScalePercent),
             topCenter = {
+                val baseMetalText = formatAmount(basePlanet.resources.metal)
+                val baseGasText = formatAmount(basePlanet.resources.gas)
+                val baseCryText = formatAmount(basePlanet.resources.crystals)
+                val topResources = remember(baseMetalText, baseGasText, baseCryText, state.player.voidCores) {
+                    listOf(
+                        HudChromeResource(HudAssets.ResMetal, baseMetalText, "MTL", untinted = true),
+                        HudChromeResource(HudAssets.ResGas, baseGasText, "GAS", untinted = true),
+                        HudChromeResource(HudAssets.ResCrystal, baseCryText, "CRY", untinted = true),
+                        HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
+                    )
+                }
+                val topActions = remember(
+                    hudState.availableContracts,
+                    hudState.availableTech,
+                    hudState.unreadEmpireEvents,
+                    hudState.hasRaidUnread,
+                    callbacks,
+                ) {
+                    listOf(
+                        HudChromeAction(
+                            icon = HudAssets.TopQuest,
+                            untinted = true,
+                            onClick = callbacks.onOpenContracts,
+                            alert = hudState.availableContracts > 0,
+                            counter = hudState.availableContracts.takeIf { it > 0 }?.toString(),
+                        ),
+                        HudChromeAction(
+                            icon = HudAssets.TopAtom,
+                            untinted = true,
+                            onClick = callbacks.onOpenTech,
+                            alert = hudState.availableTech > 0,
+                            counter = hudState.availableTech.takeIf { it > 0 }?.toString(),
+                        ),
+                        HudChromeAction(
+                            icon = HudAssets.TopLog,
+                            untinted = true,
+                            onClick = callbacks.onOpenEmpireLog,
+                            alert = hudState.unreadEmpireEvents > 0,
+                        ),
+                        HudChromeAction(
+                            icon = HudAssets.TopSettings,
+                            untinted = true,
+                            onClick = callbacks.onOpenSettings,
+                            alert = hudState.hasRaidUnread || hudState.unreadEmpireEvents > 0,
+                        ),
+                    )
+                }
                 V41HudTopBar(
                     // [V65d-1] Явный контекст: верхняя полоса БАЗЫ показывает локальный склад планеты, а не Σ империи.
                     contextLabel = "СКЛАД ПЛАНЕТЫ · ${basePlanet.name.uppercase(Locale.US)}",
                     playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                    resources = listOf(
-                        HudChromeResource(HudAssets.ResMetal, formatAmount(basePlanet.resources.metal), "MTL", untinted = true),
-                        HudChromeResource(HudAssets.ResGas, formatAmount(basePlanet.resources.gas), "GAS", untinted = true),
-                        HudChromeResource(HudAssets.ResCrystal, formatAmount(basePlanet.resources.crystals), "CRY", untinted = true),
-                        HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
-                    ),
-                    // [V43] Строгий порядок по концептам:
-                    // Контракты → Технологии → Журнал событий → Настройки.
-                    // Скорость `1x` ушла в диалог `НАСТРОЙКИ`.
-                    actions = buildList {
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopQuest,
-                                untinted = true,
-                                onClick = callbacks.onOpenContracts,
-                                alert = hudState.availableContracts > 0,
-                                counter = hudState.availableContracts.takeIf { it > 0 }?.toString(),
-                            ),
-                        )
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopAtom,
-                                untinted = true,
-                                onClick = callbacks.onOpenTech,
-                                alert = hudState.availableTech > 0,
-                                counter = hudState.availableTech.takeIf { it > 0 }?.toString(),
-                            ),
-                        )
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopLog,
-                                untinted = true,
-                                // [V43] Третья кнопка открывает игровой
-                                // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
-                                onClick = callbacks.onOpenEmpireLog,
-                                alert = hudState.unreadEmpireEvents > 0,
-                            ),
-                        )
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopSettings,
-                                untinted = true,
-                                onClick = callbacks.onOpenSettings,
-                                alert = hudState.hasRaidUnread || hudState.unreadEmpireEvents > 0,
-                            ),
-                        )
-                    },
+                    resources = topResources,
+                    actions = topActions,
                     profileAlert = hudState.pendingAllianceApps > 0,
                     onProfileClick = callbacks.onOpenProfile,
                     showSigma = false,
@@ -551,13 +553,21 @@ internal fun BaseSplitPanelOverlay(
     ) {
         HudScaleScope(HudScalePrefs.factor(panelState.hudScalePercent)) {
             val lastBattle = state.battleReports.lastOrNull()
-            val planetRaid = state.activeRaids
-                .filter { it.targetPlanetId == ownPlanet.id && it.arrivesAt > now }
-                .minByOrNull { it.arrivesAt }
-            val splitFlagship = FleetLoadout.resolveFlagship(
-                ownPlanet.stationedFleet,
-                panelState.flagshipPlans[ownPlanet.id],
-            )
+            val planetRaid = remember(state.activeRaids, ownPlanet.id, now) {
+                if (state.activeRaids.isEmpty()) null
+                else state.activeRaids
+                    .filter { it.targetPlanetId == ownPlanet.id && it.arrivesAt > now }
+                    .minByOrNull { it.arrivesAt }
+            }
+            val raidScannerLevel = remember(state.planets, state.player.id) {
+                RaidIntel.empireScannerLevel(state.planets, state.player.id)
+            }
+            val splitFlagship = remember(ownPlanet.stationedFleet, panelState.flagshipPlans[ownPlanet.id]) {
+                FleetLoadout.resolveFlagship(
+                    ownPlanet.stationedFleet,
+                    panelState.flagshipPlans[ownPlanet.id],
+                )
+            }
             val splitSystemName = state.system(ownPlanet.systemId)?.name ?: ownPlanet.systemId
             // [V62e-4b] Реальные границы панели БАЗЫ от экрана и тюнера:
             // ширина 42–46% экрана (ориентир 340–380 dp на смартфоне в
@@ -598,17 +608,28 @@ internal fun BaseSplitPanelOverlay(
                 label = "baseSplitPanelShift",
             )
             if (basePanelShift < 0.995f || panelState.basePanelVisible) {
-            val empireMaxHq = state.planets
-                .filter { it.ownerId == state.player.id }
-                .maxOfOrNull { it.hqLevel } ?: 0
-            val rookieShieldLiftsOnHqUpgrade = RookieShield.willLiftOnHqUpgrade(
-                playerCreatedAt = state.player.createdAt,
-                now = now,
-                currentEmpireMaxHq = empireMaxHq,
-                targetHqLevel = ownPlanet.hqLevel + 1,
-                disabledManually = state.player.rookieShieldDisabledManually,
-                rules = balanceConfig.rookie,
-            )
+            val empireMaxHq = remember(state.planets, state.player.id) {
+                state.planets
+                    .filter { it.ownerId == state.player.id }
+                    .maxOfOrNull { it.hqLevel } ?: 0
+            }
+            val rookieShieldLiftsOnHqUpgrade = remember(
+                state.player.createdAt,
+                state.serverTimestamp,
+                empireMaxHq,
+                ownPlanet.hqLevel,
+                state.player.rookieShieldDisabledManually,
+                balanceConfig.rookie,
+            ) {
+                RookieShield.willLiftOnHqUpgrade(
+                    playerCreatedAt = state.player.createdAt,
+                    now = now,
+                    currentEmpireMaxHq = empireMaxHq,
+                    targetHqLevel = ownPlanet.hqLevel + 1,
+                    disabledManually = state.player.rookieShieldDisabledManually,
+                    rules = balanceConfig.rookie,
+                )
+            }
             PlanetBaseSplitPanel(
                 planet = ownPlanet,
                 faction = state.player.faction,
@@ -919,7 +940,7 @@ internal fun BaseSplitPanelOverlay(
                                 },
                                 balanceConfig = balanceConfig,
                                 incomingRaid = planetRaid,
-                                raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id),
+                                raidScannerLevel = raidScannerLevel,
                                 techTree = state.techTree,
                                 warpBeacon = state.warpBeacons[ownPlanet.systemId],
                                 warpBeaconRules = balanceConfig.warpBeacons,

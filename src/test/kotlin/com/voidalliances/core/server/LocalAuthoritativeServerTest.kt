@@ -1365,5 +1365,56 @@ class LocalAuthoritativeServerTest {
         assertTrue(tail.all { it.title == tail.first().title })
         assertTrue(tail.all { it.detail.endsWith("ШТ.") })
     }
+
+    @Test
+    fun `idle resource ticks throttle disk persist while mutations and completions persist immediately`() = runTest {
+        val saveFile = Files.createTempFile("void_v67d_persist", ".json").toFile()
+        saveFile.delete()
+        try {
+            val game = server(storageFile = saveFile)
+            assertTrue(saveFile.exists(), "Initial seed must be persisted")
+            // First tick bootstraps initial NPC contracts/tech board (significant change -> persisted).
+            now += 1_000L
+            game.getPlayerState()
+            val baselineJson = saveFile.readText()
+
+            // No-op read at same timestamp does not rewrite disk.
+            game.getPlayerState()
+            assertEquals(baselineJson, saveFile.readText(), "No-op getPlayerState must not rewrite JSON")
+
+            // Pure resource tick (< 15s) updates in-memory state but throttles disk write.
+            now += 2_000L
+            val ticked = game.getPlayerState()
+            assertEquals(now, ticked.serverTimestamp)
+            assertEquals(baselineJson, saveFile.readText(), "Pure resource tick < 15s must not rewrite JSON")
+
+            // Explicit flushPersist() flushes deferred resource tick immediately (onPause/onStop path).
+            game.flushPersist()
+            val afterFlushJson = saveFile.readText()
+            assertTrue(afterFlushJson.contains("\"serverTimestamp\": $now"), "flushPersist must write latest timestamp")
+
+            // Pure resource tick >= 15s persists automatically.
+            now += LocalAuthoritativeServer.RESOURCE_TICK_PERSIST_INTERVAL_MS
+            game.getPlayerState()
+            val afterThrottleJson = saveFile.readText()
+            assertTrue(afterThrottleJson.contains("\"serverTimestamp\": $now"), "Tick >= 15s must persist automatically")
+
+            // Real player mutation (startUpgrade) persists immediately even 1s after last persist.
+            now += 1_000L
+            val upgraded = game.startUpgrade("planet_helios", slotId = 0, buildingType = BuildingType.HQ)
+            val completeAt = upgraded.planet("planet_helios")!!.slot(0)!!.upgradeCompletesAt!!
+            val afterMutationJson = saveFile.readText()
+            assertTrue(afterMutationJson.contains("\"upgradeCompletesAt\": $completeAt"), "Player mutation must persist immediately")
+
+            // Building completion on getPlayerState() persists immediately even if < 15s since last persist.
+            now = completeAt
+            val completed = game.getPlayerState()
+            assertEquals(3, completed.planet("planet_helios")!!.hqLevel)
+            val afterCompleteJson = saveFile.readText()
+            assertTrue(afterCompleteJson.contains("\"serverTimestamp\": $completeAt"), "Significant tick completion must persist immediately")
+        } finally {
+            saveFile.delete()
+        }
+    }
 }
 

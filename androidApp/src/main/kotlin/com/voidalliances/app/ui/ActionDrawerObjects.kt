@@ -276,16 +276,18 @@ fun AnomalyActionContent(
         if (clamped != selectedShips) selectedShips = clamped
     }
 
-    val selectedFleet = selectedShips.filterValues { it > 0 }
-    val combatOdds = if (!peaceful && selectedFleet.isNotEmpty()) {
-        CombatOddsRules.estimateAnomalyBattle(
-            anomaly = anomaly,
-            attackerShips = selectedFleet,
-            attackerFaction = state.player.faction,
-            attackerTech = state.techTree,
-        )
-    } else {
-        null
+    val selectedFleet = remember(selectedShips) { selectedShips.filterValues { it > 0 } }
+    val combatOdds = remember(peaceful, anomaly, selectedFleet, state.player.faction, state.techTree) {
+        if (!peaceful && selectedFleet.isNotEmpty()) {
+            CombatOddsRules.estimateAnomalyBattle(
+                anomaly = anomaly,
+                attackerShips = selectedFleet,
+                attackerFaction = state.player.faction,
+                attackerTech = state.techTree,
+            )
+        } else {
+            null
+        }
     }
     val canLaunch = displayShips.isNotEmpty() && selectedFleet.isNotEmpty()
     val hasCombatShip = selectedFleet.keys.any { it.hull != ShipClass.CARGO }

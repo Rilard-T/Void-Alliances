@@ -105,7 +105,9 @@ fun StarSystem3DView(
     // [V48] 2D/3D-пины построек: только своя планета на БАЗЕ и без ухода в СИСТЕМУ.
     basePinsVisible: Boolean = true,
 ) {
-    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
+    val ownPlanet = remember(state.planets, state.player.id) {
+        state.planets.firstOrNull { it.ownerId == state.player.id }
+    }
     val activeSystemId = systemId ?: ownPlanet?.systemId
 
     // [V24-01] Сцена и рендерер живут всё время работы экрана: смена системы
@@ -124,42 +126,41 @@ fun StarSystem3DView(
             playerFaction = state.player.faction,
         )
     }
-    // [V63e] Единый SideEffect: список планет новой системы и switchSystemToBase
-    // обновляются атомарно до первого GL-кадра, без подмены планеты и сжатых пинов.
-    val lastSyncedSystemId = remember { arrayOf<String?>(null) }
-    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
-    SideEffect {
-        val sysPlanets = state.planets.filter { it.systemId == activeSystemId }
-        val previousSystemId = lastSyncedSystemId[0]
-        val systemChanged = previousSystemId != activeSystemId
-        scene.planets = sysPlanets
-        // Фильтруем аномалии по тому же игровому времени `now`, что и SystemMapLayer,
-        // чтобы индексы проекции и хит-тест совпадали 1-в-1.
-        scene.anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
-        // Межсистемные флоты тоже входят в сцену: показываем их на вылете/подлёте.
-        scene.missions = state.missionsInSystem(activeSystemId)
-        scene.stationedFleetPlanets = state.stationedFleetPlanetsInSystem(activeSystemId)
-        scene.crossSystemLegs = state.crossSystemLegs(activeSystemId)
-        scene.hostileMissionIds = state.fleets
-            .filter { state.isHostileOwner(it.ownerId) }
-            .map { it.missionId }
-            .toSet()
-        // [V63d] Флагман-носитель определяется СТРОГО по реальному `ShipClass.CARRIER`
-        // в `stationedFleet` этой планеты (без фантомного кэша из `flagshipLoads`).
-        scene.flagshipPlanetIds = sysPlanets
+    // [V67d] Стабилизируем выборки сцены по точным ключам состояния, чтобы
+    // `SideEffect` не прогонял 7+ filter/map/toSet на каждом тике/рекомпозиции.
+    val sysPlanets = remember(state.planets, activeSystemId) {
+        state.planets.filter { it.systemId == activeSystemId }
+    }
+    val sysAnomalies = remember(state.anomalies, activeSystemId, now) {
+        if (state.anomalies.isEmpty()) emptyList()
+        else state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+    }
+    val sysMissions = remember(state.fleets, state.planets, activeSystemId) {
+        if (state.fleets.isEmpty()) emptyList() else state.missionsInSystem(activeSystemId)
+    }
+    val sysStationedFleetPlanets = remember(state.planets, activeSystemId) {
+        state.stationedFleetPlanetsInSystem(activeSystemId)
+    }
+    val sysCrossSystemLegs = remember(state.fleets, state.planets, state.systems, activeSystemId) {
+        if (state.fleets.isEmpty()) emptyMap() else state.crossSystemLegs(activeSystemId)
+    }
+    val hostileMissionIds = remember(state.fleets, state.player.id, state.alliances, state.otherPlayers) {
+        if (state.fleets.isEmpty()) emptySet()
+        else state.fleets.filter { state.isHostileOwner(it.ownerId) }.map { it.missionId }.toSet()
+    }
+    val flagshipPlanetIds = remember(sysPlanets) {
+        sysPlanets
             .filter { planet ->
                 planet.stationedFleet.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARRIER }
             }
             .map { it.id }
             .toSet()
-        scene.simTimeMs = state.serverTimestamp
-        scene.timeScale = state.timeScale
-        scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
-        // [V65f/V66c] Синхронизируем 3D-звезду и ключевой свет планет со StarClass системы.
+    }
+    val starVisualProfile = remember(state.systems, activeSystemId, ownPlanet?.systemId, state.worldSeed) {
         val activeSystem = activeSystemId?.let { state.system(it) }
         val isHomeSystem = activeSystemId != null &&
             (activeSystemId == ownPlanet?.systemId || activeSystemId == "system_sol")
-        scene.starVisualProfile = if (activeSystem != null) {
+        if (activeSystem != null) {
             StarVisualProfile.forStarClass(activeSystem.starClass)
         } else {
             StarVisualProfile.forSystem(
@@ -168,7 +169,28 @@ fun StarSystem3DView(
                 isHome = isHomeSystem,
             )
         }
-        renderer.accent = accent.toRgba()
+    }
+    val accentRgba = remember(accent) { accent.toRgba() }
+
+    // [V63e] Единый SideEffect: список планет новой системы и switchSystemToBase
+    // обновляются атомарно до первого GL-кадра, без подмены планеты и сжатых пинов.
+    val lastSyncedSystemId = remember { arrayOf<String?>(null) }
+    var glView by remember { mutableStateOf<StarSystemGlSurfaceView?>(null) }
+    SideEffect {
+        val previousSystemId = lastSyncedSystemId[0]
+        val systemChanged = previousSystemId != activeSystemId
+        scene.planets = sysPlanets
+        scene.anomalies = sysAnomalies
+        scene.missions = sysMissions
+        scene.stationedFleetPlanets = sysStationedFleetPlanets
+        scene.crossSystemLegs = sysCrossSystemLegs
+        scene.hostileMissionIds = hostileMissionIds
+        scene.flagshipPlanetIds = flagshipPlanetIds
+        scene.simTimeMs = state.serverTimestamp
+        scene.timeScale = state.timeScale
+        scene.snapshotRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        scene.starVisualProfile = starVisualProfile
+        renderer.accent = accentRgba
         renderer.playerFaction = state.player.faction
         // [V24-01] Смена системы создаёт новый буфер проекции: рендерер
         // переключается на него без пересоздания GL-контекста.
@@ -283,9 +305,6 @@ fun StarSystem3DView(
                 }
             },
             update = {
-                it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
-                it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
-                it.onAnomalyTap = { anomaly -> currentOnAnomalyTap(anomaly) }
                 val targetVisibility = if (surfaceHidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 val wasHidden = it.visibility != android.view.View.VISIBLE
                 if (it.visibility != targetVisibility) {

@@ -178,6 +178,13 @@ class LocalAuthoritativeServer(
     @Volatile
     private var lastRealNow: Long = 0L
 
+    /** [V67d] Реальное время последней записи JSON на диск и флаг несохранённого ресурсного тика. */
+    @Volatile
+    private var lastPersistedRealMs: Long = 0L
+
+    @Volatile
+    private var hasUnpersistedTickState: Boolean = false
+
     @Volatile
     override var offlineElapsedMs: Long = 0L
         private set
@@ -223,6 +230,8 @@ class LocalAuthoritativeServer(
         _state = MutableStateFlow(clientState(fresh, this.balanceConfig, timeScale))
         state = _state.asStateFlow()
         persist(storageFile, json, fresh)
+        lastPersistedRealMs = start
+        hasUnpersistedTickState = false
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -231,7 +240,21 @@ class LocalAuthoritativeServer(
 
     // Опрос состояния не считается действием игрока: счётчик налётов продолжает
     // копиться, пока идёт офлайн-догон, и сбрасывается только на действия.
-    override suspend fun getPlayerState(): GameState = mutate(resetRaidSession = false) { current, _ -> current }
+    // [V67d] Чтение/фоновый тик не пишет JSON на диск каждые 500–1000 мс вхолостую.
+    override suspend fun getPlayerState(): GameState =
+        mutate(resetRaidSession = false, isPlayerMutation = false) { current, _ -> current }
+
+    /**
+     * [V67d] Принудительно сбрасывает на диск отложенный ресурсный тик
+     * (вызывается из жизненного цикла приложения при `onPause`/`onStop`).
+     */
+    suspend fun flushPersist() = mutex.withLock {
+        if (!hasUnpersistedTickState) return@withLock
+        val current = _authoritativeState.value
+        withContext(Dispatchers.IO) { persist(storageFile, json, current) }
+        lastPersistedRealMs = clock()
+        hasUnpersistedTickState = false
+    }
 
     /** Полный сброс тестовой сессии к чистому старту (без перезапуска приложения). */
     override suspend fun resetSession(): GameState = mutex.withLock {
@@ -246,9 +269,12 @@ class LocalAuthoritativeServer(
         offlineElapsedMs = 0L
         timeScale = 1.0
         _authoritativeState.value = fresh
-        _state.value = clientState(fresh, balanceConfig, timeScale)
+        val freshClient = clientState(fresh, balanceConfig, timeScale)
+        _state.value = freshClient
         withContext(Dispatchers.IO) { persist(storageFile, json, fresh) }
-        clientState(fresh, balanceConfig, timeScale)
+        lastPersistedRealMs = now
+        hasUnpersistedTickState = false
+        freshClient
     }
 
     /**
@@ -624,16 +650,25 @@ class LocalAuthoritativeServer(
     /**
      * Выполняет команду под Mutex, предварительно догоняя время.
      * Возвращает новый снимок и сохраняет его в StateFlow + JSON.
+     *
+     * [V67d] Реальные команды игрока (`isPlayerMutation = true`) и любые
+     * значимые изменения мира (завершение строек, очередей, миссий, боёв,
+     * налётов, аномалий, исследований, контрактов, пролога) пишутся на диск
+     * немедленно. Чисто ресурсные фоновые тики (`getPlayerState`) троттлятся
+     * интервалом [RESOURCE_TICK_PERSIST_INTERVAL_MS] и сбрасываются через
+     * [flushPersist] при паузе/сворачивании приложения.
      */
     private suspend fun mutate(
         /** Сбрасывать ли счётчик налётов офлайн-сессии (игрок снова действует). */
         resetRaidSession: Boolean = true,
+        isPlayerMutation: Boolean = true,
         onPreAdvance: ((GameState) -> Unit)? = null,
         block: (GameState, Long) -> GameState
     ): GameState = mutex.withLock {
+        val prev = _authoritativeState.value
         val realNow = clock()
-        onPreAdvance?.invoke(_authoritativeState.value)
-        val advanced = advance(_authoritativeState.value, realNow)
+        onPreAdvance?.invoke(prev)
+        val advanced = advance(prev, realNow)
         // Завершённые ремонты флагманов снимаются лениво и детерминированно:
         // отметка повреждения не остаётся висеть после окончания таймера.
         val sweptPlayer = FlagshipConditions.swept(advanced.player, advanced.serverTimestamp)
@@ -653,10 +688,93 @@ class LocalAuthoritativeServer(
         } else {
             withTutorial
         }
-        _authoritativeState.value = next
-        _state.value = clientState(next, balanceConfig, timeScale)
-        withContext(Dispatchers.IO) { persist(storageFile, json, next) }
-        clientState(next, balanceConfig, timeScale)
+        val stateChanged = next != prev
+        val existingClient = _state.value
+        val metaChanged = existingClient.timeScale != timeScale || existingClient.balanceConfig != balanceConfig
+        if (!stateChanged && !isPlayerMutation && !metaChanged) {
+            return@withLock existingClient
+        }
+        if (stateChanged) {
+            _authoritativeState.value = next
+        }
+        val nextClient = clientState(next, balanceConfig, timeScale)
+        if (existingClient != nextClient) {
+            _state.value = nextClient
+        }
+        if (isPlayerMutation) {
+            withContext(Dispatchers.IO) { persist(storageFile, json, next) }
+            lastPersistedRealMs = realNow
+            hasUnpersistedTickState = false
+        } else if (stateChanged) {
+            val significant = hasSignificantStateChange(prev, next)
+            val throttleDue = (realNow - lastPersistedRealMs) >= RESOURCE_TICK_PERSIST_INTERVAL_MS
+            if (significant || throttleDue) {
+                withContext(Dispatchers.IO) { persist(storageFile, json, next) }
+                lastPersistedRealMs = realNow
+                hasUnpersistedTickState = false
+            } else {
+                hasUnpersistedTickState = true
+            }
+        }
+        nextClient
+    }
+
+    /**
+     * [V67d] Возвращает `true`, если между `prev` и `next` изменилось что-либо
+     * кроме `serverTimestamp` и накопленных ресурсов планет (т.е. завершилась
+     * стройка, верфь/казарма/ПВО, миссия, бой, налёт, исследование, контракт и т.д.).
+     */
+    private fun hasSignificantStateChange(prev: GameState, next: GameState): Boolean {
+        if (prev === next) return false
+        if (prev.player != next.player ||
+            prev.fleets != next.fleets ||
+            prev.battleReports != next.battleReports ||
+            prev.empireEvents != next.empireEvents ||
+            prev.activeRaids != next.activeRaids ||
+            prev.anomalies != next.anomalies ||
+            prev.techTree != next.techTree ||
+            prev.contracts != next.contracts ||
+            prev.dailyContractBoard != next.dailyContractBoard ||
+            prev.prologue != next.prologue ||
+            prev.alliances != next.alliances ||
+            prev.otherPlayers != next.otherPlayers ||
+            prev.flagshipLoads != next.flagshipLoads ||
+            prev.warpBeacons != next.warpBeacons ||
+            prev.pirateCitadels != next.pirateCitadels ||
+            prev.clearedCitadelIds != next.clearedCitadelIds ||
+            prev.spyReports != next.spyReports ||
+            prev.planetIntel != next.planetIntel ||
+            prev.ownedCosmetics != next.ownedCosmetics ||
+            prev.fleetPresets != next.fleetPresets ||
+            prev.eventScanCooldowns != next.eventScanCooldowns ||
+            prev.deepScanCooldowns != next.deepScanCooldowns ||
+            prev.profileInitialized != next.profileInitialized ||
+            prev.pirateRaidCount != next.pirateRaidCount ||
+            prev.planets.size != next.planets.size
+        ) {
+            return true
+        }
+        for (i in prev.planets.indices) {
+            val a = prev.planets[i]
+            val b = next.planets[i]
+            if (a === b) continue
+            if (a.id != b.id ||
+                a.ownerId != b.ownerId ||
+                a.name != b.name ||
+                a.slots != b.slots ||
+                a.garrison != b.garrison ||
+                a.stationedFleet != b.stationedFleet ||
+                a.shipBuildQueue != b.shipBuildQueue ||
+                a.troopBuildQueue != b.troopBuildQueue ||
+                a.orbitalDefenseBuildQueue != b.orbitalDefenseBuildQueue ||
+                a.raidShieldUntilMs != b.raidShieldUntilMs ||
+                a.lastRaidAtMs != b.lastRaidAtMs ||
+                a.raidsInWindow != b.raidsInWindow
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     companion object {
@@ -668,6 +786,9 @@ class LocalAuthoritativeServer(
 
         /** Сколько последних боёв хранится в GameState (иначе JSON растёт бесконечно). */
         const val MAX_BATTLE_REPORTS = 50
+
+        /** [V67d] Интервал фоновой записи JSON при чисто ресурсных тиках (15 с). */
+        const val RESOURCE_TICK_PERSIST_INTERVAL_MS = 15_000L
 
         /**
          * allowStructuredMapKeys обязателен: `Map<ShipType, Int>` сериализуется

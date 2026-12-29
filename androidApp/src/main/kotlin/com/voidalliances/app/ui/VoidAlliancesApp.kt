@@ -362,14 +362,10 @@ fun VoidAlliancesApp(
     val now = state.serverTimestamp +
         ((System.currentTimeMillis() - lastStateWallMs).coerceAtLeast(0L) * state.timeScale).toLong()
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            runCatching { game.getPlayerState() }
-            delay(500)
-        }
-    }
+    // [V67d] Дублирующий 500-мс опрос убран: единый 1000-мс источник тика
+    // `startAutoTick` работает в `MainActivity` (между `onResume` и `onPause`).
     // [V63d] Точечная синхронизация на границе прибытия / конца орбитальной
-    // процедуры флота: смена `IN_TRANSIT -> ARRIVED` проходит без 500-мс задержки.
+    // процедуры флота: смена `IN_TRANSIT -> ARRIVED` проходит без задержки.
     LaunchedEffect(state.fleets, state.serverTimestamp, state.timeScale) {
         val scaleSpeed = state.timeScale.coerceAtLeast(0.1)
         val nextBoundarySimMs = state.fleets.mapNotNull { mission ->
@@ -381,7 +377,7 @@ fun VoidAlliancesApp(
         val deltaRealMs = ((nextBoundarySimMs - state.serverTimestamp) / scaleSpeed).toLong()
         if (deltaRealMs <= 0L) {
             runCatching { game.getPlayerState() }
-        } else if (deltaRealMs in 1L..800L) {
+        } else if (deltaRealMs in 1L..1_100L) {
             delay(deltaRealMs + 16L)
             runCatching { game.getPlayerState() }
         }

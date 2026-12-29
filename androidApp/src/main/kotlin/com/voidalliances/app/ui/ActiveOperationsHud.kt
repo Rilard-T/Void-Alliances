@@ -29,7 +29,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.voidalliances.app.ui.hud.LocalHudTuner
 import com.voidalliances.core.model.MissionRules
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -154,20 +153,49 @@ fun ActiveOperationsHud(
         if (forceCollapse) setExpanded(false)
     }
 
-    val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
-    val pendingRaids = state.activeRaids.filter { it.arrivesAt > now }.sortedBy { it.arrivesAt }
-    // Ступень разведки налётов: таймер открывается со среднего сканера,
-    // сила и состав — только с высокого ([RaidIntel]).
-    val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
-    val speedupRules = state.balanceConfig.speedup
-    // [V65h-1] Единый источник настенного времени для `Готово в HH:mm`: считаем строго
-    // от `remainingMs` относительно локального `System.currentTimeMillis()`, чтобы
-    // сдвиг серверного `state.serverTimestamp` (ускорение/таймскип) не давал `+5ч`.
-    val wallNowMs = System.currentTimeMillis()
+    val isPanelVisible = expanded && !forceCollapse
+    // [V67d] В свёрнутом состоянии считаем только лёгкие счётчики и флаг угрозы
+    // без построения строк операций, `Calendar` и `RaidIntel.report`.
+    val planetOpsCount = remember(state.planets, state.player.id) {
+        var count = 0
+        state.planets.forEach { planet ->
+            if (planet.ownerId == state.player.id) {
+                count += planet.slots.count { it.isUpgrading }
+                count += planet.shipBuildQueue.size
+                if (planet.troopBuildQueue.isNotEmpty()) {
+                    count += summarizeBarracksQueue(planet.troopBuildQueue, 0L).size
+                }
+                count += planet.orbitalDefenseBuildQueue.size
+            }
+        }
+        count
+    }
+    val pendingRaidCount = remember(state.activeRaids, now) {
+        if (state.activeRaids.isEmpty()) 0 else state.activeRaids.count { it.arrivesAt > now }
+    }
+    val hasThreat = pendingRaidCount > 0
+    val totalOps = pendingRaidCount + planetOpsCount + state.fleets.size
+    val currentOnOperationCountChange by rememberUpdatedState(onOperationCountChange)
+    // [V67d] Уведомляем док строго при реальном изменении числа операций, не на каждый рекомпоз.
+    LaunchedEffect(totalOps) {
+        currentOnOperationCountChange?.invoke(totalOps)
+    }
 
-    // Единый источник строк и счётчика: число на кнопке «ОПЕРАЦИИ · N» и
-    // строки внутри раскрытой панели строятся из одного списка `operations`.
-    val operations = buildList {
+    // Полный `buildList` строим строго при раскрытой панели (`expanded && !forceCollapse`).
+    val operations = if (!isPanelVisible) {
+        emptyList()
+    } else {
+        val ownPlanets = state.planets.filter { it.ownerId == state.player.id }
+        val pendingRaids = state.activeRaids.filter { it.arrivesAt > now }.sortedBy { it.arrivesAt }
+        // Ступень разведки налётов: таймер открывается со среднего сканера,
+        // сила и состав — только с высокого ([RaidIntel]).
+        val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
+        val speedupRules = state.balanceConfig.speedup
+        // [V65h-1] Единый источник настенного времени для `Готово в HH:mm`: считаем строго
+        // от `remainingMs` относительно локального `System.currentTimeMillis()`, чтобы
+        // сдвиг серверного `state.serverTimestamp` (ускорение/таймскип) не давал `+5ч`.
+        val wallNowMs = System.currentTimeMillis()
+        buildList {
         // 0. Incoming pirate raids
         pendingRaids.forEach { raid ->
             val planetName = state.planet(raid.targetPlanetId)?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
@@ -532,19 +560,14 @@ fun ActiveOperationsHud(
                 ),
             )
         }
+        }
     }
-    val totalOps = operations.size
-    // [V41a] Счётчик для кнопки `ОПЕРАЦИИ · N` в нижнем доке.
-    // SideEffect (а не LaunchedEffect по ключу): счётчик дока всегда равен длине
-    // списка `operations`, показываемого в панели, и не залипает на устаревшем значении.
-    SideEffect { onOperationCountChange?.invoke(totalOps) }
 
     Column(
         modifier = modifier.wrapContentSize(if (anchorBottom) Alignment.BottomStart else Alignment.TopStart),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.Start,
     ) {
-        val hasThreat = pendingRaids.isNotEmpty()
         val currentExpanded by rememberUpdatedState(expanded)
 
         // [VISOR] Компактный скошенный чип `ОПЕРАЦИИ · N`.

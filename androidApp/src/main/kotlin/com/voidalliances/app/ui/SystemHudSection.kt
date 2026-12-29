@@ -238,61 +238,55 @@ internal fun SystemHudSection(
                 }
             },
             topCenter = {
-                V41HudTopBar(
-                    contextLabel = hudState.scaleHeaderLabel,
-                    playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
-                    resources = listOf(
-                        HudChromeResource(HudAssets.ResMetal, formatAmount(hudResources.metal), "MTL", untinted = true),
-                        HudChromeResource(HudAssets.ResGas, formatAmount(hudResources.gas), "GAS", untinted = true),
-                        HudChromeResource(HudAssets.ResCrystal, formatAmount(hudResources.crystals), "CRY", untinted = true),
+                val sysMetalText = formatAmount(hudResources.metal)
+                val sysGasText = formatAmount(hudResources.gas)
+                val sysCryText = formatAmount(hudResources.crystals)
+                val topResources = remember(sysMetalText, sysGasText, sysCryText, state.player.voidCores) {
+                    listOf(
+                        HudChromeResource(HudAssets.ResMetal, sysMetalText, "MTL", untinted = true),
+                        HudChromeResource(HudAssets.ResGas, sysGasText, "GAS", untinted = true),
+                        HudChromeResource(HudAssets.ResCrystal, sysCryText, "CRY", untinted = true),
                         HudChromeResource(HudAssets.ResVc, state.player.voidCores.toString(), "VC", HudTokens.BadgeAmber, untinted = true),
-                    ),
-                    // [V43] Строгий порядок по концептам:
-                    // Контракты → Технологии → Журнал событий → Настройки.
-                    // Скорость `1x` ушла в диалог `НАСТРОЙКИ`.
-                    actions = buildList {
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopQuest,
-                                untinted = true,
-                                onClick = callbacks.onOpenContracts,
-                                alert = hudState.availableContracts > 0,
-                                counter = hudState.availableContracts.takeIf { it > 0 }?.toString(),
-                            ),
-                        )
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopAtom,
-                                untinted = true,
-                                onClick = callbacks.onOpenTech,
-                                alert = hudState.availableTech > 0,
-                                counter = hudState.availableTech.takeIf { it > 0 }?.toString(),
-                            ),
-                        )
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopLog,
-                                untinted = true,
-                                // [V43] Третья кнопка открывает игровой
-                                // `ЖУРНАЛ СОБЫТИЙ`, а не технический `DEBUG LOG`.
-                                onClick = callbacks.onOpenEmpireLog,
-                                alert = hudState.unreadEmpireEvents > 0,
-                            ),
-                        )
-                        add(
-                            HudChromeAction(
-                                icon = HudAssets.TopSettings,
-                                untinted = true,
-                                onClick = callbacks.onOpenSettings,
-                                alert = hudState.hasRaidUnread || hudState.unreadEmpireEvents > 0,
-                            ),
-                        )
-                    },
-                    profileAlert = hudState.pendingAllianceApps > 0,
-                    onProfileClick = callbacks.onOpenProfile,
-                    showSigma = true,
-                    productionTooltipText = hudState.productionTooltipText,
-                    onPrevContext = if (hudState.ownedSystems.size >= 2) {
+                    )
+                }
+                val topActions = remember(
+                    hudState.availableContracts,
+                    hudState.availableTech,
+                    hudState.unreadEmpireEvents,
+                    hudState.hasRaidUnread,
+                    callbacks,
+                ) {
+                    listOf(
+                        HudChromeAction(
+                            icon = HudAssets.TopQuest,
+                            untinted = true,
+                            onClick = callbacks.onOpenContracts,
+                            alert = hudState.availableContracts > 0,
+                            counter = hudState.availableContracts.takeIf { it > 0 }?.toString(),
+                        ),
+                        HudChromeAction(
+                            icon = HudAssets.TopAtom,
+                            untinted = true,
+                            onClick = callbacks.onOpenTech,
+                            alert = hudState.availableTech > 0,
+                            counter = hudState.availableTech.takeIf { it > 0 }?.toString(),
+                        ),
+                        HudChromeAction(
+                            icon = HudAssets.TopLog,
+                            untinted = true,
+                            onClick = callbacks.onOpenEmpireLog,
+                            alert = hudState.unreadEmpireEvents > 0,
+                        ),
+                        HudChromeAction(
+                            icon = HudAssets.TopSettings,
+                            untinted = true,
+                            onClick = callbacks.onOpenSettings,
+                            alert = hudState.hasRaidUnread || hudState.unreadEmpireEvents > 0,
+                        ),
+                    )
+                }
+                val onPrevContext = remember(hudState.ownedSystems, hudState.activeSystemId, callbacks) {
+                    if (hudState.ownedSystems.size >= 2) {
                         {
                             val idx = hudState.ownedSystems.indexOfFirst { it.id == hudState.activeSystemId }.coerceAtLeast(0)
                             val prev = hudState.ownedSystems[(idx - 1 + hudState.ownedSystems.size) % hudState.ownedSystems.size]
@@ -300,8 +294,10 @@ internal fun SystemHudSection(
                         }
                     } else {
                         null
-                    },
-                    onNextContext = if (hudState.ownedSystems.size >= 2) {
+                    }
+                }
+                val onNextContext = remember(hudState.ownedSystems, hudState.activeSystemId, callbacks) {
+                    if (hudState.ownedSystems.size >= 2) {
                         {
                             val idx = hudState.ownedSystems.indexOfFirst { it.id == hudState.activeSystemId }.coerceAtLeast(0)
                             val next = hudState.ownedSystems[(idx + 1) % hudState.ownedSystems.size]
@@ -309,7 +305,19 @@ internal fun SystemHudSection(
                         }
                     } else {
                         null
-                    },
+                    }
+                }
+                V41HudTopBar(
+                    contextLabel = hudState.scaleHeaderLabel,
+                    playerTitle = "${state.player.nickname.uppercase(Locale.US)} · ${state.player.faction.shortTag()}",
+                    resources = topResources,
+                    actions = topActions,
+                    profileAlert = hudState.pendingAllianceApps > 0,
+                    onProfileClick = callbacks.onOpenProfile,
+                    showSigma = true,
+                    productionTooltipText = hudState.productionTooltipText,
+                    onPrevContext = onPrevContext,
+                    onNextContext = onNextContext,
                 )
             },
             topEnd = {

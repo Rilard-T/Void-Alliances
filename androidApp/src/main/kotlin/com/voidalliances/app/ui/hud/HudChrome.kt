@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
@@ -145,20 +146,23 @@ private fun GlassPanelBg(
     borderAlpha: Float,
     modifier: Modifier = Modifier,
 ) {
+    val clampedBg = bgAlpha.coerceIn(0f, 1f)
+    val clampedBorder = borderAlpha.coerceIn(0f, 1f)
+    val bgBrush = remember(clampedBg) {
+        Brush.verticalGradient(
+            listOf(
+                VISOR_GLASS_TOP.copy(alpha = clampedBg),
+                VISOR_GLASS_BOTTOM.copy(alpha = clampedBg),
+            ),
+        )
+    }
     Box(
         modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        VISOR_GLASS_TOP.copy(alpha = bgAlpha.coerceIn(0f, 1f)),
-                        VISOR_GLASS_BOTTOM.copy(alpha = bgAlpha.coerceIn(0f, 1f)),
-                    ),
-                ),
-            )
+            .background(bgBrush)
             .then(
-                if (borderAlpha > 0.001f) {
-                    Modifier.border(1.dp, VISOR_STEEL_EDGE.copy(alpha = borderAlpha.coerceIn(0f, 1f)), shape)
+                if (clampedBorder > 0.001f) {
+                    Modifier.border(1.dp, VISOR_STEEL_EDGE.copy(alpha = clampedBorder), shape)
                 } else {
                     Modifier
                 },
@@ -1735,6 +1739,12 @@ fun UnifiedBottomDock(
     val rightWingOffX = tuner.dockRightWingOffsetX + rightWingTune.offsetX
     val rightWingOffY = tuner.dockRightWingOffsetY + rightWingTune.offsetY
 
+    // [V67d] Поднимаем ImageBitmap из тела BoxWithConstraints в remember, чтобы не искать ресурс каждый рекомпоз.
+    val resources = LocalContext.current.resources
+    val dockBgImage = remember(resources) {
+        ImageBitmap.imageResource(resources, HudAssets.BottomDockBg)
+    }
+
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -1743,80 +1753,86 @@ fun UnifiedBottomDock(
     ) {
         val widthDp = maxWidth.value
         val cxDp = widthDp / 2f + tuner.dockOffsetX
-        val dockBgImage = ImageBitmap.imageResource(HudAssets.BottomDockBg)
-        Canvas(Modifier.matchParentSize()) {
-            val H = size.height
-            val ww = wingWidthDp.dp.toPx()
-            val wh = wingHeightDp.dp.toPx()
-            val R = innerArcRadiusDp.dp.toPx()
-            val ch = DOCK_WING_CHAMFER_DP.dp.toPx()
-            val foot = footHalfDp.dp.toPx().coerceAtMost(R * 0.9f)
-            val arcCxDefault = (cxDp + tuner.dockOrbOffsetX).dp.toPx()
-            val orbScreenY = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY
-            val arcCyDefault = orbScreenY.dp.toPx()
-            // [V60a] Спокойная стальная кромка крыльев вместо кислотного циана.
-            // [V60b] При `useAsset = true` рисуется PNG `hud_bottom_dock_bg`,
-            // параметрические крылья остаются для `useAsset = false`.
-            fun wingFill(tune: HudElementTune): Brush {
-                val wingAlpha = tune.bgAlpha.coerceIn(0f, 1f)
-                return Brush.verticalGradient(
-                    listOf(
-                        VISOR_GLASS_TOP.copy(alpha = (wingAlpha + 0.04f).coerceAtMost(0.96f)),
-                        VISOR_GLASS_BOTTOM.copy(alpha = (wingAlpha + 0.08f).coerceAtMost(0.98f)),
-                    ),
-                )
-            }
-            fun wingBorder(tune: HudElementTune): Color =
-                VISOR_STEEL_EDGE.copy(alpha = maxOf(tune.borderAlpha, 0.62f).coerceIn(0f, 1f))
-            val stroke = Stroke(width = 1.dp.toPx())
-            fun leftWingPath(): Path {
-                val leftX = arcCxDefault + leftWingOffX.dp.toPx()
-                val leftY = arcCyDefault + leftWingOffY.dp.toPx()
-                return dockWingPath(true, leftX, leftY, H, ww, wh, R, foot, ch)
-            }
-            fun rightWingPath(): Path {
-                val rightX = arcCxDefault + rightWingOffX.dp.toPx()
-                val rightY = arcCyDefault + rightWingOffY.dp.toPx()
-                return dockWingPath(false, rightX, rightY, H, ww, wh, R, foot, ch)
-            }
-            if (!leftWingTune.useAsset || !rightWingTune.useAsset) {
-                run {
-                    val path = leftWingPath()
-                    val leftGlowFactor = leftWingTune.glowAlpha.coerceIn(0f, 1f)
-                    val leftGlow = if (galaxyActive) leftGlowFactor else leftGlowFactor * 0.65f
-                    if (leftGlow > 0.01f) {
-                        drawPath(
-                            path,
-                            color = HudTokens.CyanGlow.copy(alpha = 0.28f * leftGlow),
-                            style = Stroke(width = 9.dp.toPx()),
+        if (!leftWingTune.useAsset || !rightWingTune.useAsset) {
+            Spacer(
+                Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val H = size.height
+                        val ww = wingWidthDp.dp.toPx()
+                        val wh = wingHeightDp.dp.toPx()
+                        val R = innerArcRadiusDp.dp.toPx()
+                        val ch = DOCK_WING_CHAMFER_DP.dp.toPx()
+                        val foot = footHalfDp.dp.toPx().coerceAtMost(R * 0.9f)
+                        val arcCxDefault = (cxDp + tuner.dockOrbOffsetX).dp.toPx()
+                        val orbScreenY = dockHeightDp - orbCenterFromBottom + tuner.dockOrbOffsetY
+                        val arcCyDefault = orbScreenY.dp.toPx()
+                        fun wingFill(tune: HudElementTune): Brush {
+                            val wingAlpha = tune.bgAlpha.coerceIn(0f, 1f)
+                            return Brush.verticalGradient(
+                                listOf(
+                                    VISOR_GLASS_TOP.copy(alpha = (wingAlpha + 0.04f).coerceAtMost(0.96f)),
+                                    VISOR_GLASS_BOTTOM.copy(alpha = (wingAlpha + 0.08f).coerceAtMost(0.98f)),
+                                ),
+                            )
+                        }
+                        fun wingBorder(tune: HudElementTune): Color =
+                            VISOR_STEEL_EDGE.copy(alpha = maxOf(tune.borderAlpha, 0.62f).coerceIn(0f, 1f))
+                        val stroke = Stroke(width = 1.dp.toPx())
+                        val glowStroke = Stroke(width = 9.dp.toPx())
+                        val leftPath = dockWingPath(
+                            true,
+                            arcCxDefault + leftWingOffX.dp.toPx(),
+                            arcCyDefault + leftWingOffY.dp.toPx(),
+                            H,
+                            ww,
+                            wh,
+                            R,
+                            foot,
+                            ch,
                         )
-                    }
-                    drawPath(path, brush = wingFill(leftWingTune))
-                    drawPath(
-                        path,
-                        color = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.65f) else wingBorder(leftWingTune),
-                        style = stroke,
-                    )
-                }
-                run {
-                    val path = rightWingPath()
-                    val rightGlowFactor = rightWingTune.glowAlpha.coerceIn(0f, 1f)
-                    val rightGlow = if (empireActive) rightGlowFactor else rightGlowFactor * 0.65f
-                    if (rightGlow > 0.01f) {
-                        drawPath(
-                            path,
-                            color = HudTokens.CyanGlow.copy(alpha = 0.28f * rightGlow),
-                            style = Stroke(width = 9.dp.toPx()),
+                        val rightPath = dockWingPath(
+                            false,
+                            arcCxDefault + rightWingOffX.dp.toPx(),
+                            arcCyDefault + rightWingOffY.dp.toPx(),
+                            H,
+                            ww,
+                            wh,
+                            R,
+                            foot,
+                            ch,
                         )
-                    }
-                    drawPath(path, brush = wingFill(rightWingTune))
-                    drawPath(
-                        path,
-                        color = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.65f) else wingBorder(rightWingTune),
-                        style = stroke,
-                    )
-                }
-            }
+                        val leftBrush = wingFill(leftWingTune)
+                        val rightBrush = wingFill(rightWingTune)
+                        val leftBorderColor = if (galaxyActive) HudTokens.BorderActive.copy(alpha = 0.65f) else wingBorder(leftWingTune)
+                        val rightBorderColor = if (empireActive) HudTokens.BorderActive.copy(alpha = 0.65f) else wingBorder(rightWingTune)
+                        val leftGlowFactor = leftWingTune.glowAlpha.coerceIn(0f, 1f)
+                        val leftGlow = if (galaxyActive) leftGlowFactor else leftGlowFactor * 0.65f
+                        val rightGlowFactor = rightWingTune.glowAlpha.coerceIn(0f, 1f)
+                        val rightGlow = if (empireActive) rightGlowFactor else rightGlowFactor * 0.65f
+                        onDrawBehind {
+                            if (leftGlow > 0.01f) {
+                                drawPath(
+                                    leftPath,
+                                    color = HudTokens.CyanGlow.copy(alpha = 0.28f * leftGlow),
+                                    style = glowStroke,
+                                )
+                            }
+                            drawPath(leftPath, brush = leftBrush)
+                            drawPath(leftPath, color = leftBorderColor, style = stroke)
+
+                            if (rightGlow > 0.01f) {
+                                drawPath(
+                                    rightPath,
+                                    color = HudTokens.CyanGlow.copy(alpha = 0.28f * rightGlow),
+                                    style = glowStroke,
+                                )
+                            }
+                            drawPath(rightPath, brush = rightBrush)
+                            drawPath(rightPath, color = rightBorderColor, style = stroke)
+                        }
+                    },
+            )
         }
         Box(Modifier.matchParentSize()) {
             // Крылья рисуются первыми, круг — поверх их внутренних кромок.
@@ -2398,7 +2414,7 @@ fun VisorEdges(
             }
         } else {
         Box(
-            Modifier.matchParentSize().drawBehind {
+            Modifier.matchParentSize().drawWithCache {
                 val t = tuner.visorStrokeDp.dp.toPx()
                 val w = size.width
                 val h = size.height
@@ -2414,112 +2430,63 @@ fun VisorEdges(
                     alpha = (0.34f * visorAlpha / 0.65f * glowFactor).coerceIn(0f, 1f),
                 )
 
-                if (t > 0f) {
-                    val stroke = Stroke(width = t)
-                    val glowStroke = Stroke(width = t * 3.2f)
-                    // 1. Верхний рельс: одна чистая тонкая циановая линия из верхних углов
-                    // прямо в стык со скосами трапеции ресурсов (без двойных линий и ступенек).
-                    val trapLeftX = (half + resOffsetXDp.dp.toPx() - resHalfWidthDp.dp.toPx()).coerceAtLeast(c)
-                    val trapRightX = (half + resOffsetXDp.dp.toPx() + resHalfWidthDp.dp.toPx()).coerceAtMost(w - c)
-                    val cornerTail = 28.dp.toPx()
-
-                    val topLeftPath = Path().apply {
-                        moveTo(e, c)
-                        lineTo(c, e)
-                        lineTo(trapLeftX, e)
-                    }
-                    drawPath(topLeftPath, color = glowColor, style = glowStroke)
-                    drawPath(topLeftPath, color = lineColor, style = stroke)
-                    drawLine(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(lineColor, Color.Transparent),
-                            startY = c,
-                            endY = c + cornerTail,
-                        ),
-                        start = Offset(e, c),
-                        end = Offset(e, c + cornerTail),
-                        strokeWidth = t,
-                    )
-
-                    val topRightPath = Path().apply {
-                        moveTo(trapRightX, e)
-                        lineTo(w - c, e)
-                        lineTo(w - e, c)
-                    }
-                    drawPath(topRightPath, color = glowColor, style = glowStroke)
-                    drawPath(topRightPath, color = lineColor, style = stroke)
-                    drawLine(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(lineColor, Color.Transparent),
-                            startY = c,
-                            endY = c + cornerTail,
-                        ),
-                        start = Offset(w - e, c),
-                        end = Offset(w - e, c + cornerTail),
-                        strokeWidth = t,
-                    )
-
-                    // 2. Нижний тонкий светящийся рельс к внешним скосам крыльев дока:
-                    // мягко затухает по краям без резких обрывов и без наезда на шторку БАЗЫ и кнопки.
-                    val gap = dockHalfWidthDp.dp.toPx()
-                    val leftDockX = (half - gap).coerceAtLeast(c)
-                    val rightDockX = (half + gap).coerceAtMost(w - c)
-                    val bottomOuterSpan = if (hideBottomRight) {
-                        minOf(leftDockX - c, 128.dp.toPx()).coerceAtLeast(36.dp.toPx())
-                    } else {
-                        minOf(leftDockX - c, 172.dp.toPx()).coerceAtLeast(36.dp.toPx())
-                    }
-                    val leftStart = (leftDockX - bottomOuterSpan).coerceAtLeast(e)
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, glowColor, glowColor),
-                            startX = leftStart,
-                            endX = leftDockX,
-                        ),
-                        start = Offset(leftStart, h - e),
-                        end = Offset(leftDockX, h - e),
-                        strokeWidth = t * 3.2f,
-                    )
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, lineColor.copy(alpha = lineColor.alpha * 0.65f), lineColor),
-                            startX = leftStart,
-                            endX = leftDockX,
-                        ),
-                        start = Offset(leftStart, h - e),
-                        end = Offset(leftDockX, h - e),
-                        strokeWidth = t,
-                    )
-                    val rightSpan = if (hideBottomRight) {
-                        minOf((w - c) - rightDockX, 64.dp.toPx()).coerceAtLeast(24.dp.toPx())
-                    } else {
-                        minOf((w - c) - rightDockX, 172.dp.toPx()).coerceAtLeast(36.dp.toPx())
-                    }
-                    val rightEnd = (rightDockX + rightSpan).coerceAtMost(w - e)
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(glowColor, glowColor, Color.Transparent),
-                            startX = rightDockX,
-                            endX = rightEnd,
-                        ),
-                        start = Offset(rightDockX, h - e),
-                        end = Offset(rightEnd, h - e),
-                        strokeWidth = t * 3.2f,
-                    )
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(lineColor, lineColor.copy(alpha = lineColor.alpha * 0.65f), Color.Transparent),
-                            startX = rightDockX,
-                            endX = rightEnd,
-                        ),
-                        start = Offset(rightDockX, h - e),
-                        end = Offset(rightEnd, h - e),
-                        strokeWidth = t,
-                    )
+                val stroke = if (t > 0f) Stroke(width = t) else null
+                val glowStroke = if (t > 0f) Stroke(width = t * 3.2f) else null
+                val trapLeftX = (half + resOffsetXDp.dp.toPx() - resHalfWidthDp.dp.toPx()).coerceAtLeast(c)
+                val trapRightX = (half + resOffsetXDp.dp.toPx() + resHalfWidthDp.dp.toPx()).coerceAtMost(w - c)
+                val cornerTail = 28.dp.toPx()
+                val topLeftPath = Path().apply {
+                    moveTo(e, c)
+                    lineTo(c, e)
+                    lineTo(trapLeftX, e)
                 }
+                val topRightPath = Path().apply {
+                    moveTo(trapRightX, e)
+                    lineTo(w - c, e)
+                    lineTo(w - e, c)
+                }
+                val cornerTailBrush = Brush.verticalGradient(
+                    colors = listOf(lineColor, Color.Transparent),
+                    startY = c,
+                    endY = c + cornerTail,
+                )
 
-                // 3. Скошенные боковые ниши визора по центру левой и правой кромок (~33% высоты)
-                // со светящимся вертикальным циановым световым баром (ядро 4 dp + мягкий glow 15 dp).
+                val gap = dockHalfWidthDp.dp.toPx()
+                val leftDockX = (half - gap).coerceAtLeast(c)
+                val rightDockX = (half + gap).coerceAtMost(w - c)
+                val bottomOuterSpan = if (hideBottomRight) {
+                    minOf(leftDockX - c, 128.dp.toPx()).coerceAtLeast(36.dp.toPx())
+                } else {
+                    minOf(leftDockX - c, 172.dp.toPx()).coerceAtLeast(36.dp.toPx())
+                }
+                val leftStart = (leftDockX - bottomOuterSpan).coerceAtLeast(e)
+                val bottomLeftGlowBrush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, glowColor, glowColor),
+                    startX = leftStart,
+                    endX = leftDockX,
+                )
+                val bottomLeftLineBrush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, lineColor.copy(alpha = lineColor.alpha * 0.65f), lineColor),
+                    startX = leftStart,
+                    endX = leftDockX,
+                )
+                val rightSpan = if (hideBottomRight) {
+                    minOf((w - c) - rightDockX, 64.dp.toPx()).coerceAtLeast(24.dp.toPx())
+                } else {
+                    minOf((w - c) - rightDockX, 172.dp.toPx()).coerceAtLeast(36.dp.toPx())
+                }
+                val rightEnd = (rightDockX + rightSpan).coerceAtMost(w - e)
+                val bottomRightGlowBrush = Brush.horizontalGradient(
+                    colors = listOf(glowColor, glowColor, Color.Transparent),
+                    startX = rightDockX,
+                    endX = rightEnd,
+                )
+                val bottomRightLineBrush = Brush.horizontalGradient(
+                    colors = listOf(lineColor, lineColor.copy(alpha = lineColor.alpha * 0.65f), Color.Transparent),
+                    startX = rightDockX,
+                    endX = rightEnd,
+                )
+
                 val nicheHeight = if (visorTune.height > 0f) {
                     visorTune.height.dp.toPx()
                 } else {
@@ -2530,168 +2497,207 @@ fun VisorEdges(
                 val nicheInset = 10.dp.toPx()
                 val nicheChamfer = 14.dp.toPx()
                 val nicheTail = 22.dp.toPx()
+                val nicheGlassTop = Color(0xFF0C1E30)
+                val nicheGlassBottom = Color(0xFF071320)
+                val nicheSteel = Color(0xFF2F5B78)
+                val nicheFillAlpha = (
+                    0.86f * visorAlpha / 0.65f *
+                        (visorTune.bgAlpha / 0.85f).coerceIn(0f, 2f)
+                    ).coerceIn(0f, 0.92f)
+                val nicheCyan = Color(0xFF56D4EE)
+                val nicheFillBrush = Brush.verticalGradient(
+                    listOf(
+                        nicheGlassTop.copy(alpha = nicheFillAlpha),
+                        nicheGlassBottom.copy(alpha = nicheFillAlpha),
+                    ),
+                    startY = nicheTop,
+                    endY = nicheBottom,
+                )
+                val nicheTopTailStart = (nicheTop - nicheTail).coerceAtLeast(c)
+                val nicheTopTailBrush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, lineColor),
+                    startY = nicheTopTailStart,
+                    endY = nicheTop,
+                )
+                val nicheBottomTailEnd = (nicheBottom + nicheTail).coerceAtMost(h - c)
+                val nicheBottomTailBrush = Brush.verticalGradient(
+                    colors = listOf(lineColor, Color.Transparent),
+                    startY = nicheBottom,
+                    endY = nicheBottomTailEnd,
+                )
+                val nicheGlowStroke = Stroke(width = t * 2.8f)
+                val nicheSteelStroke = Stroke(width = t * 1.15f)
+                val nicheInnerStroke = Stroke(width = t * 0.8f)
+                val nicheSteelColor = nicheSteel.copy(alpha = (0.95f * visorAlpha / 0.65f).coerceIn(0f, 1f))
+                val nicheCyanColor = nicheCyan.copy(alpha = (0.75f * railAlpha).coerceIn(0f, 1f))
+                val nicheHighlightColor = Color(0xFFDFF2FC).copy(alpha = (0.35f * visorAlpha / 0.65f).coerceIn(0f, 1f))
 
-                if (t > 0f) {
-                    val nicheStroke = Stroke(width = t)
-                    // [V62e-6b] Боковые крылья визора по концептам: холодное
-                    // синее стекло #0C1E30 -> #071320 (alpha ~0.86), стальная
-                    // кромка #2F5B78 и тонкая ледяная линия по внутреннему краю.
-                    val nicheGlassTop = Color(0xFF0C1E30)
-                    val nicheGlassBottom = Color(0xFF071320)
-                    val nicheSteel = Color(0xFF2F5B78)
-                    val nicheFillAlpha = (
-                        0.86f * visorAlpha / 0.65f *
-                            (visorTune.bgAlpha / 0.85f).coerceIn(0f, 2f)
-                        ).coerceIn(0f, 0.92f)
-                    val nicheCyan = Color(0xFF56D4EE)
-
-                    fun drawSideNiche(isLeft: Boolean) {
-                        val edgeX = if (isLeft) e else w - e
-                        val innerX = if (isLeft) e + nicheInset else w - e - nicheInset
-                        val fillPath = Path().apply {
-                            moveTo(edgeX, nicheTop)
-                            lineTo(innerX, nicheTop + nicheChamfer)
-                            lineTo(innerX, nicheBottom - nicheChamfer)
-                            lineTo(edgeX, nicheBottom)
-                            close()
-                        }
-                        drawPath(
-                            fillPath,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    nicheGlassTop.copy(alpha = nicheFillAlpha),
-                                    nicheGlassBottom.copy(alpha = nicheFillAlpha),
-                                ),
-                                startY = nicheTop,
-                                endY = nicheBottom,
-                            ),
-                        )
-
-                        val contourPath = Path().apply {
-                            moveTo(edgeX, nicheTop)
-                            lineTo(innerX, nicheTop + nicheChamfer)
-                            lineTo(innerX, nicheBottom - nicheChamfer)
-                            lineTo(edgeX, nicheBottom)
-                        }
-                        drawPath(contourPath, color = glowColor, style = Stroke(width = t * 2.8f))
-                        drawPath(
-                            contourPath,
-                            color = nicheSteel.copy(alpha = (0.95f * visorAlpha / 0.65f).coerceIn(0f, 1f)),
-                            style = Stroke(width = t * 1.15f),
-                        )
-                        // Ледяная линия по внутренней кромке крыла (без обводки краёв экрана).
-                        val innerPath = Path().apply {
-                            moveTo(innerX, nicheTop + nicheChamfer)
-                            lineTo(innerX, nicheBottom - nicheChamfer)
-                        }
-                        drawPath(innerPath, color = nicheCyan.copy(alpha = (0.75f * railAlpha).coerceIn(0f, 1f)), style = Stroke(width = t * 0.8f))
-                        // Мягкий светлый блик по верхнему скосу ниши.
-                        drawLine(
-                            Color(0xFFDFF2FC).copy(alpha = (0.35f * visorAlpha / 0.65f).coerceIn(0f, 1f)),
-                            Offset(edgeX, nicheTop),
-                            Offset(innerX, nicheTop + nicheChamfer),
-                            strokeWidth = t * 0.7f,
-                        )
-
-                        // Мягкие затухающие хвосты сверху и снизу ниши (без сплошной проволоки по высоте).
-                        drawLine(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, lineColor),
-                                startY = (nicheTop - nicheTail).coerceAtLeast(c),
-                                endY = nicheTop,
-                            ),
-                            start = Offset(edgeX, (nicheTop - nicheTail).coerceAtLeast(c)),
-                            end = Offset(edgeX, nicheTop),
-                            strokeWidth = t,
-                        )
-                        drawLine(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(lineColor, Color.Transparent),
-                                startY = nicheBottom,
-                                endY = (nicheBottom + nicheTail).coerceAtMost(h - c),
-                            ),
-                            start = Offset(edgeX, nicheBottom),
-                            end = Offset(edgeX, (nicheBottom + nicheTail).coerceAtMost(h - c)),
-                            strokeWidth = t,
-                        )
+                fun buildNichePaths(isLeft: Boolean): Triple<Path, Path, Path> {
+                    val edgeX = if (isLeft) e else w - e
+                    val innerX = if (isLeft) e + nicheInset else w - e - nicheInset
+                    val fillPath = Path().apply {
+                        moveTo(edgeX, nicheTop)
+                        lineTo(innerX, nicheTop + nicheChamfer)
+                        lineTo(innerX, nicheBottom - nicheChamfer)
+                        lineTo(edgeX, nicheBottom)
+                        close()
                     }
-
-                    drawSideNiche(isLeft = true)
-                    if (!hideBottomRight) drawSideNiche(isLeft = false)
+                    val contourPath = Path().apply {
+                        moveTo(edgeX, nicheTop)
+                        lineTo(innerX, nicheTop + nicheChamfer)
+                        lineTo(innerX, nicheBottom - nicheChamfer)
+                        lineTo(edgeX, nicheBottom)
+                    }
+                    val innerPath = Path().apply {
+                        moveTo(innerX, nicheTop + nicheChamfer)
+                        lineTo(innerX, nicheBottom - nicheChamfer)
+                    }
+                    return Triple(fillPath, contourPath, innerPath)
                 }
+                val leftNiche = if (t > 0f) buildNichePaths(true) else null
+                val rightNiche = if (t > 0f && !hideBottomRight) buildNichePaths(false) else null
 
-                if (railAlpha > 0.01f) {
-                    val barTop = nicheTop + nicheChamfer * 0.72f
-                    val barHeight = (nicheHeight - nicheChamfer * 1.44f).coerceAtLeast(48.dp.toPx())
-                    val barFactor = if (visorTune.width > 0f) {
-                        (visorTune.width / tuner.visorRailWidthDp.coerceAtLeast(1f)).coerceIn(0.2f, 6f)
-                    } else 1f
-                    val glowW = 15.dp.toPx() * barFactor
-                    val midW = 8.dp.toPx() * barFactor
-                    val coreW = 4.dp.toPx() * barFactor
-                    val coreInset = 1.5.dp.toPx() * barFactor
+                val barTop = nicheTop + nicheChamfer * 0.72f
+                val barHeight = (nicheHeight - nicheChamfer * 1.44f).coerceAtLeast(48.dp.toPx())
+                val barFactor = if (visorTune.width > 0f) {
+                    (visorTune.width / tuner.visorRailWidthDp.coerceAtLeast(1f)).coerceIn(0.2f, 6f)
+                } else 1f
+                val glowW = 15.dp.toPx() * barFactor
+                val midW = 8.dp.toPx() * barFactor
+                val coreW = 4.dp.toPx() * barFactor
+                val coreInset = 1.5.dp.toPx() * barFactor
+                val midOffsetPx = 0.5.dp.toPx()
+                val midTop = barTop + barHeight * 0.04f
+                val midH = barHeight * 0.92f
+                val coreTop = barTop + barHeight * 0.07f
+                val coreH = barHeight * 0.86f
+                val barGlowBrush = if (railAlpha > 0.01f) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.Transparent,
+                            0.18f to HudTokens.CyanGlow.copy(alpha = 0.24f * railAlpha),
+                            0.50f to HudTokens.CyanGlow.copy(alpha = 0.44f * railAlpha),
+                            0.82f to HudTokens.CyanGlow.copy(alpha = 0.24f * railAlpha),
+                            1.00f to Color.Transparent,
+                        ),
+                        startY = barTop,
+                        endY = barTop + barHeight,
+                    )
+                } else null
+                val barMidBrush = if (railAlpha > 0.01f) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.Transparent,
+                            0.16f to HudTokens.BorderActive.copy(alpha = 0.42f * railAlpha),
+                            0.50f to HudTokens.BorderActive.copy(alpha = 0.64f * railAlpha),
+                            0.84f to HudTokens.BorderActive.copy(alpha = 0.42f * railAlpha),
+                            1.00f to Color.Transparent,
+                        ),
+                        startY = midTop,
+                        endY = midTop + midH,
+                    )
+                } else null
+                val barCoreBrush = if (railAlpha > 0.01f) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.Transparent,
+                            0.14f to HudTokens.BorderActive.copy(alpha = 0.96f * railAlpha),
+                            0.50f to Color.White.copy(alpha = 0.96f * railAlpha),
+                            0.86f to HudTokens.BorderActive.copy(alpha = 0.96f * railAlpha),
+                            1.00f to Color.Transparent,
+                        ),
+                        startY = coreTop,
+                        endY = coreTop + coreH,
+                    )
+                } else null
 
-                    fun drawLightBar(isLeft: Boolean) {
-                        val glowX = if (isLeft) e else w - e - glowW
-                        val midX = if (isLeft) e + 0.5.dp.toPx() else w - e - 0.5.dp.toPx() - midW
-                        val coreX = if (isLeft) e + coreInset else w - e - coreInset - coreW
+                onDrawBehind {
+                    if (t > 0f && stroke != null && glowStroke != null) {
+                        drawPath(topLeftPath, color = glowColor, style = glowStroke)
+                        drawPath(topLeftPath, color = lineColor, style = stroke)
+                        drawLine(
+                            brush = cornerTailBrush,
+                            start = Offset(e, c),
+                            end = Offset(e, c + cornerTail),
+                            strokeWidth = t,
+                        )
 
-                        // Мягкий внешний вертикальный glow 15 dp.
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to Color.Transparent,
-                                    0.18f to HudTokens.CyanGlow.copy(alpha = 0.24f * railAlpha),
-                                    0.50f to HudTokens.CyanGlow.copy(alpha = 0.44f * railAlpha),
-                                    0.82f to HudTokens.CyanGlow.copy(alpha = 0.24f * railAlpha),
-                                    1.00f to Color.Transparent,
-                                ),
-                                startY = barTop,
-                                endY = barTop + barHeight,
-                            ),
-                            topLeft = Offset(glowX, barTop),
-                            size = Size(glowW, barHeight),
+                        drawPath(topRightPath, color = glowColor, style = glowStroke)
+                        drawPath(topRightPath, color = lineColor, style = stroke)
+                        drawLine(
+                            brush = cornerTailBrush,
+                            start = Offset(w - e, c),
+                            end = Offset(w - e, c + cornerTail),
+                            strokeWidth = t,
                         )
-                        // Средний циановый ореол 8 dp.
-                        val midTop = barTop + barHeight * 0.04f
-                        val midH = barHeight * 0.92f
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to Color.Transparent,
-                                    0.16f to HudTokens.BorderActive.copy(alpha = 0.42f * railAlpha),
-                                    0.50f to HudTokens.BorderActive.copy(alpha = 0.64f * railAlpha),
-                                    0.84f to HudTokens.BorderActive.copy(alpha = 0.42f * railAlpha),
-                                    1.00f to Color.Transparent,
-                                ),
-                                startY = midTop,
-                                endY = midTop + midH,
-                            ),
-                            topLeft = Offset(midX, midTop),
-                            size = Size(midW, midH),
+
+                        drawLine(
+                            brush = bottomLeftGlowBrush,
+                            start = Offset(leftStart, h - e),
+                            end = Offset(leftDockX, h - e),
+                            strokeWidth = t * 3.2f,
                         )
-                        // Яркая сердцевина 4 dp.
-                        val coreTop = barTop + barHeight * 0.07f
-                        val coreH = barHeight * 0.86f
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to Color.Transparent,
-                                    0.14f to HudTokens.BorderActive.copy(alpha = 0.96f * railAlpha),
-                                    0.50f to Color.White.copy(alpha = 0.96f * railAlpha),
-                                    0.86f to HudTokens.BorderActive.copy(alpha = 0.96f * railAlpha),
-                                    1.00f to Color.Transparent,
-                                ),
-                                startY = coreTop,
-                                endY = coreTop + coreH,
-                            ),
-                            topLeft = Offset(coreX, coreTop),
-                            size = Size(coreW, coreH),
+                        drawLine(
+                            brush = bottomLeftLineBrush,
+                            start = Offset(leftStart, h - e),
+                            end = Offset(leftDockX, h - e),
+                            strokeWidth = t,
                         )
+                        drawLine(
+                            brush = bottomRightGlowBrush,
+                            start = Offset(rightDockX, h - e),
+                            end = Offset(rightEnd, h - e),
+                            strokeWidth = t * 3.2f,
+                        )
+                        drawLine(
+                            brush = bottomRightLineBrush,
+                            start = Offset(rightDockX, h - e),
+                            end = Offset(rightEnd, h - e),
+                            strokeWidth = t,
+                        )
+
+                        fun drawCachedNiche(isLeft: Boolean, paths: Triple<Path, Path, Path>) {
+                            val edgeX = if (isLeft) e else w - e
+                            val innerX = if (isLeft) e + nicheInset else w - e - nicheInset
+                            drawPath(paths.first, brush = nicheFillBrush)
+                            drawPath(paths.second, color = glowColor, style = nicheGlowStroke)
+                            drawPath(paths.second, color = nicheSteelColor, style = nicheSteelStroke)
+                            drawPath(paths.third, color = nicheCyanColor, style = nicheInnerStroke)
+                            drawLine(
+                                nicheHighlightColor,
+                                Offset(edgeX, nicheTop),
+                                Offset(innerX, nicheTop + nicheChamfer),
+                                strokeWidth = t * 0.7f,
+                            )
+                            drawLine(
+                                brush = nicheTopTailBrush,
+                                start = Offset(edgeX, nicheTopTailStart),
+                                end = Offset(edgeX, nicheTop),
+                                strokeWidth = t,
+                            )
+                            drawLine(
+                                brush = nicheBottomTailBrush,
+                                start = Offset(edgeX, nicheBottom),
+                                end = Offset(edgeX, nicheBottomTailEnd),
+                                strokeWidth = t,
+                            )
+                        }
+                        leftNiche?.let { drawCachedNiche(true, it) }
+                        rightNiche?.let { drawCachedNiche(false, it) }
                     }
 
-                    drawLightBar(isLeft = true)
-                    if (!hideBottomRight) drawLightBar(isLeft = false)
+                    if (barGlowBrush != null && barMidBrush != null && barCoreBrush != null) {
+                        fun drawLightBar(isLeft: Boolean) {
+                            val glowX = if (isLeft) e else w - e - glowW
+                            val midX = if (isLeft) e + midOffsetPx else w - e - midOffsetPx - midW
+                            val coreX = if (isLeft) e + coreInset else w - e - coreInset - coreW
+                            drawRect(brush = barGlowBrush, topLeft = Offset(glowX, barTop), size = Size(glowW, barHeight))
+                            drawRect(brush = barMidBrush, topLeft = Offset(midX, midTop), size = Size(midW, midH))
+                            drawRect(brush = barCoreBrush, topLeft = Offset(coreX, coreTop), size = Size(coreW, coreH))
+                        }
+                        drawLightBar(isLeft = true)
+                        if (!hideBottomRight) drawLightBar(isLeft = false)
+                    }
                 }
             },
         )
@@ -3004,16 +3010,28 @@ fun HudCalmChip(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     target: TunerTarget? = null,
+    /** [V67d] Ленивый провайдер пульсации: читается строго в фазах отрисовки/слоя без 120 Гц рекомпозиции. */
+    pulseAlpha: (() -> Float)? = null,
 ) {
-    val shape = ChamferedPanelShape(
-        topLeft = 11.dp,
-        topRight = 2.dp,
-        bottomRight = 11.dp,
-        bottomLeft = 2.dp,
-    )
+    val shape = remember {
+        ChamferedPanelShape(
+            topLeft = 11.dp,
+            topRight = 2.dp,
+            bottomRight = 11.dp,
+            bottomLeft = 2.dp,
+        )
+    }
     val effectiveBg = maxOf(tune.bgAlpha.coerceIn(0f, 1f), 0.90f)
     val effectiveBorder = maxOf(tune.borderAlpha.coerceIn(0f, 1f), 0.72f)
     val accentTone = forceBorderColor ?: indicatorColor ?: VISOR_STEEL_EDGE
+    val bgBrush = remember(effectiveBg) {
+        Brush.verticalGradient(
+            listOf(
+                VISOR_GLASS_TOP.copy(alpha = effectiveBg),
+                VISOR_GLASS_BOTTOM.copy(alpha = (effectiveBg + 0.04f).coerceAtMost(0.98f)),
+            ),
+        )
+    }
     var m = modifier
         .offset(x = tune.offsetX.dp, y = tune.offsetY.dp)
         .then(if (tune.width > 0f) Modifier.width(tune.width.dp) else Modifier)
@@ -3036,21 +3054,53 @@ fun HudCalmChip(
         Box(
             Modifier
                 .matchParentSize()
-                .tunerGlow(maxOf(tune.glowAlpha, 0.14f), 4f, 6f)
+                .then(
+                    if (pulseAlpha != null) {
+                        Modifier.drawBehind {
+                            val p = pulseAlpha().coerceIn(0f, 1f)
+                            val g = maxOf(tune.glowAlpha, 0.45f * p).coerceIn(0f, 1f)
+                            if (g > 0.01f) {
+                                val spread = 4.dp.toPx()
+                                val r = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx() + spread * 0.25f)
+                                for (i in 3 downTo 1) {
+                                    val e = spread * (i / 3f)
+                                    drawRoundRect(
+                                        color = HudTokens.CyanGlow.copy(alpha = (g * 0.28f / i).coerceIn(0f, 1f)),
+                                        topLeft = Offset(-e, -e),
+                                        size = Size(size.width + e * 2f, size.height + e * 2f),
+                                        cornerRadius = r,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier.tunerGlow(maxOf(tune.glowAlpha, 0.14f), 4f, 6f)
+                    },
+                )
                 .bgScaled(tune)
                 .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            VISOR_GLASS_TOP.copy(alpha = effectiveBg),
-                            VISOR_GLASS_BOTTOM.copy(alpha = (effectiveBg + 0.04f).coerceAtMost(0.98f)),
-                        ),
-                    ),
-                )
-                .border(
-                    width = 1.2.dp,
-                    color = accentTone.copy(alpha = if (forceBorderColor != null) 0.85f else effectiveBorder),
-                    shape = shape,
+                .background(bgBrush)
+                .then(
+                    if (pulseAlpha != null) {
+                        Modifier.drawWithContent {
+                            drawContent()
+                            val p = pulseAlpha().coerceIn(0f, 1f)
+                            val outline = shape.createOutline(size, layoutDirection, this)
+                            if (outline is Outline.Generic) {
+                                drawPath(
+                                    outline.path,
+                                    color = accentTone.copy(alpha = (0.85f * p).coerceIn(0f, 1f)),
+                                    style = Stroke(width = 1.2.dp.toPx()),
+                                )
+                            }
+                        }
+                    } else {
+                        Modifier.border(
+                            width = 1.2.dp,
+                            color = accentTone.copy(alpha = if (forceBorderColor != null) 0.85f else effectiveBorder),
+                            shape = shape,
+                        )
+                    },
                 )
                 .drawBehind {
                     val stroke = 1.dp.toPx()
@@ -3086,10 +3136,17 @@ fun HudCalmChip(
                 Modifier
                     .width(3.dp)
                     .height(16.dp)
+                    .then(
+                        if (pulseAlpha != null) {
+                            Modifier.graphicsLayer { alpha = pulseAlpha().coerceIn(0f, 1f) }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .background(accentTone.copy(alpha = 0.90f), RoundedCornerShape(1.5.dp)),
             )
             if (leadingVector != null) {
-                val iconBoxShape = CutCornerShape(4.dp)
+                val iconBoxShape = remember { CutCornerShape(4.dp) }
                 Box(
                     Modifier
                         .size((20f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp)
@@ -3108,6 +3165,13 @@ fun HudCalmChip(
                 Box(
                     Modifier
                         .size((8f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp)
+                        .then(
+                            if (pulseAlpha != null) {
+                                Modifier.graphicsLayer { alpha = pulseAlpha().coerceIn(0f, 1f) }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .background(indicatorColor, CircleShape),
                 )
             }
@@ -3147,9 +3211,11 @@ fun PrologueHudChip(
     compact: Boolean = false,
     animatePulse: Boolean = true,
 ) {
-    val pulse = if (hasClaimable && animatePulse) {
+    // [V67d] Не читаем animated Float в теле композиции: передаём state-провайдер
+    // в `drawBehind` / `graphicsLayer`, чтобы исключить 120 Гц рекомпозицию чипа.
+    val pulseState = if (hasClaimable && animatePulse) {
         val transition = rememberInfiniteTransition(label = "prologueClaimPulse")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.58f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
@@ -3158,9 +3224,8 @@ fun PrologueHudChip(
             ),
             label = "prologuePulseAlpha",
         )
-        value
     } else {
-        1f
+        null
     }
     val baseTune = if (compact) {
         tune.copy(
@@ -3172,10 +3237,12 @@ fun PrologueHudChip(
     } else {
         tune
     }
-    val effectiveTune = if (hasClaimable) {
-        baseTune.copy(glowAlpha = maxOf(baseTune.glowAlpha, 0.45f * pulse))
-    } else {
+    val effectiveTune = if (hasClaimable && pulseState == null) {
+        baseTune.copy(glowAlpha = maxOf(baseTune.glowAlpha, 0.45f))
+    } else if (!hasClaimable) {
         baseTune.copy(glowAlpha = maxOf(baseTune.glowAlpha, 0.20f))
+    } else {
+        baseTune
     }
     HudCalmChip(
         text = when {
@@ -3187,17 +3254,10 @@ fun PrologueHudChip(
         tune = effectiveTune,
         modifier = modifier,
         badge = if (hasClaimable) HudTokens.BadgeAmber else null,
-        indicatorColor = if (hasClaimable) {
-            HudTokens.BadgeAmber.copy(alpha = pulse)
-        } else {
-            HudTokens.BorderActive
-        },
-        forceBorderColor = if (hasClaimable) {
-            HudTokens.BadgeAmber.copy(alpha = pulse)
-        } else {
-            HudTokens.BorderActive
-        },
+        indicatorColor = if (hasClaimable) HudTokens.BadgeAmber else HudTokens.BorderActive,
+        forceBorderColor = if (hasClaimable) HudTokens.BadgeAmber else HudTokens.BorderActive,
         onClick = onClick,
         target = target,
+        pulseAlpha = pulseState?.let { s -> { s.value } },
     )
 }

@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var storageFile: File
     private var authoritativeServer: LocalAuthoritativeServer? = null
     private var gameTransport: LocalServerTransport? = null
+    // [V67d] Единый 1000-мс источник серверного тика (живёт строго между onResume и onPause).
+    private var autoTickScope: CoroutineScope? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -113,22 +115,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        startAutoTickLoop()
+    }
+
     override fun onPause() {
+        stopAutoTickLoop()
         flushSaveSync()
         super.onPause()
     }
 
     override fun onStop() {
+        stopAutoTickLoop()
         flushSaveSync()
         super.onStop()
     }
 
     override fun onDestroy() {
+        stopAutoTickLoop()
         flushSaveSync()
         TacticalAudioEngine.release()
         preloadScope.cancel()
         saveScope.cancel()
         super.onDestroy()
+    }
+
+    private fun startAutoTickLoop() {
+        val authoritative = authoritativeServer ?: return
+        if (autoTickScope != null) return
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        autoTickScope = scope
+        authoritative.startAutoTick(scope, intervalMs = 1_000L)
+    }
+
+    private fun stopAutoTickLoop() {
+        autoTickScope?.cancel()
+        autoTickScope = null
     }
 
     /**
@@ -142,6 +165,7 @@ class MainActivity : ComponentActivity() {
             runBlocking(Dispatchers.IO) {
                 withTimeoutOrNull(750L) {
                     authoritative.getPlayerState()
+                    authoritative.flushPersist()
                 }
             }
         }.onFailure { err ->
