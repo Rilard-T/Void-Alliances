@@ -301,9 +301,11 @@ internal class GalaxyAtmosphereCache(
     val membraneOuterGlowOwn: Brush,
     val membraneOuterGlowAlly: Brush,
     val membraneOuterGlowRival: Brush,
+    val membraneOuterGlowAi: List<Brush>,
     val membraneFillOwn: Brush,
     val membraneFillAlly: Brush,
     val membraneFillRival: Brush,
+    val membraneFillAi: List<Brush>,
     val membraneOuterGlowStroke: Stroke,
     val membraneMidGlowStroke: Stroke,
     val membraneRimStroke: Stroke,
@@ -315,10 +317,16 @@ internal class GalaxyAtmosphereCache(
     val hyperlaneTerminalAllyBrush: Brush,
     val hyperlaneTerminalRivalBrush: Brush,
     val hyperlaneTerminalNeutralBrush: Brush,
-    // Звёздные узлы (единичные радиальные кисти + лучи + штрихи орбит)
+    // Звёздные узлы по спектральным классам `StarClass` (единичные радиальные кисти, 0 аллокаций)
     val starWarmWideBrush: Brush,
     val starWarmMidBrush: Brush,
     val starWarmInnerBrush: Brush,
+    val starOrangeWideBrush: Brush,
+    val starOrangeMidBrush: Brush,
+    val starRedWideBrush: Brush,
+    val starRedMidBrush: Brush,
+    val starYellowWhiteWideBrush: Brush,
+    val starYellowWhiteMidBrush: Brush,
     val starCoolWideBrush: Brush,
     val starCoolMidBrush: Brush,
     val starCoolInnerBrush: Brush,
@@ -333,6 +341,10 @@ internal class GalaxyAtmosphereCache(
     val starHomeRingStroke: Stroke,
     val starSelectedRingStroke: Stroke,
     val starBlackHoleRingStroke: Stroke,
+    // Чокпоинты и пиратский фронтир
+    val checkpointRelayStroke: Stroke,
+    val checkpointCitadelStroke: Stroke,
+    val pirateFrontierDashStroke: Stroke,
     // Штрихи маршрутов, телеметрии, событий и цитаделей
     val raidAlertStroke: Stroke,
     val raidAlertActiveStroke: Stroke,
@@ -345,6 +357,7 @@ internal class GalaxyAtmosphereCache(
     val missionChevronOutlineNearStroke: Stroke,
     val cargoGlowStroke: Stroke,
     val cargoDashStrokes: List<Stroke>,
+    val cargoPausedDashStroke: Stroke,
     val citadelPulseStroke: Stroke,
     val citadelRingStroke: Stroke,
     val sectorLabelTable: Array<Array<String>>,
@@ -821,6 +834,13 @@ private fun buildGalaxyAtmosphereCache(
 
     val allyCol = VisorColors.VesperaAccent
     val rivalCol = VisorColors.RivalAccent
+    val aiPalette = listOf(
+        GalaxyAlliancePalette.VESPERA_COMPACT,
+        GalaxyAlliancePalette.AEGIS_ACCORD,
+        GalaxyAlliancePalette.XYLAR_VANGUARD,
+    )
+    val membraneOuterGlowAi = aiPalette.map { buildMembraneOuterGlow(it) }
+    val membraneFillAi = aiPalette.map { buildMembraneFill(it) }
 
     // --- Изящные гиперлинии: мягкий световой акцент у звёзд и деликатный центр ---
     val neutralLaneCol = Color(0xFF72C2EC)
@@ -881,6 +901,43 @@ private fun buildGalaxyAtmosphereCache(
         0.00f to Color.White,
         0.34f to warmTint.copy(alpha = 0.74f),
         0.72f to warmOuter.copy(alpha = 0.20f),
+        1.00f to Color.Transparent,
+    )
+    // Спектральные классы K (оранжевый), M (красный карлик), F (яркий жёлто-белый).
+    val starOrangeWideBrush = unitRadialBrush(
+        0.00f to Color(0xFFF97316).copy(alpha = 0.44f),
+        0.40f to Color(0xFFEA580C).copy(alpha = 0.18f),
+        0.74f to Color(0xFF9A3412).copy(alpha = 0.045f),
+        1.00f to Color.Transparent,
+    )
+    val starOrangeMidBrush = unitRadialBrush(
+        0.00f to Color(0xFFFFF7ED).copy(alpha = 0.94f),
+        0.24f to Color(0xFFFDBA74).copy(alpha = 0.72f),
+        0.58f to Color(0xFFF97316).copy(alpha = 0.30f),
+        1.00f to Color.Transparent,
+    )
+    val starRedWideBrush = unitRadialBrush(
+        0.00f to Color(0xFFEF4444).copy(alpha = 0.46f),
+        0.40f to Color(0xFFDC2626).copy(alpha = 0.19f),
+        0.74f to Color(0xFF7F1D1D).copy(alpha = 0.05f),
+        1.00f to Color.Transparent,
+    )
+    val starRedMidBrush = unitRadialBrush(
+        0.00f to Color(0xFFFFE4E6).copy(alpha = 0.92f),
+        0.24f to Color(0xFFFCA5A5).copy(alpha = 0.72f),
+        0.58f to Color(0xFFEF4444).copy(alpha = 0.32f),
+        1.00f to Color.Transparent,
+    )
+    val starYellowWhiteWideBrush = unitRadialBrush(
+        0.00f to Color(0xFFFEF08A).copy(alpha = 0.42f),
+        0.40f to Color(0xFFFDE047).copy(alpha = 0.16f),
+        0.74f to Color(0xFFEAB308).copy(alpha = 0.04f),
+        1.00f to Color.Transparent,
+    )
+    val starYellowWhiteMidBrush = unitRadialBrush(
+        0.00f to Color.White.copy(alpha = 0.98f),
+        0.26f to Color(0xFFFEF9C3).copy(alpha = 0.78f),
+        0.60f to Color(0xFFFEF08A).copy(alpha = 0.26f),
         1.00f to Color.Transparent,
     )
 
@@ -950,6 +1007,14 @@ private fun buildGalaxyAtmosphereCache(
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(cargoDashOn, cargoDashOff), phase),
         )
     }
+    val cargoPausedDashStroke = Stroke(
+        width = cargoDashStrokeW,
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()), 0f),
+    )
+    val pirateFrontierDashStroke = Stroke(
+        width = 1.15.dp.toPx(),
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f),
+    )
     val sectorLabelTable = Array(GALAXY_SECTOR_GRID_ROWS) { row ->
         Array(GALAXY_SECTOR_GRID_COLS) { col ->
             galaxySectorLabel(col, row)
@@ -976,9 +1041,11 @@ private fun buildGalaxyAtmosphereCache(
         membraneOuterGlowOwn = buildMembraneOuterGlow(accent),
         membraneOuterGlowAlly = buildMembraneOuterGlow(allyCol),
         membraneOuterGlowRival = buildMembraneOuterGlow(rivalCol),
+        membraneOuterGlowAi = membraneOuterGlowAi,
         membraneFillOwn = buildMembraneFill(accent),
         membraneFillAlly = buildMembraneFill(allyCol),
         membraneFillRival = buildMembraneFill(rivalCol),
+        membraneFillAi = membraneFillAi,
         membraneOuterGlowStroke = Stroke(width = 5.4.dp.toPx(), join = StrokeJoin.Round),
         membraneMidGlowStroke = Stroke(width = 2.6.dp.toPx(), join = StrokeJoin.Round),
         membraneRimStroke = Stroke(width = 1.12.dp.toPx(), join = StrokeJoin.Round),
@@ -992,6 +1059,12 @@ private fun buildGalaxyAtmosphereCache(
         starWarmWideBrush = starWarmWideBrush,
         starWarmMidBrush = starWarmMidBrush,
         starWarmInnerBrush = starWarmInnerBrush,
+        starOrangeWideBrush = starOrangeWideBrush,
+        starOrangeMidBrush = starOrangeMidBrush,
+        starRedWideBrush = starRedWideBrush,
+        starRedMidBrush = starRedMidBrush,
+        starYellowWhiteWideBrush = starYellowWhiteWideBrush,
+        starYellowWhiteMidBrush = starYellowWhiteMidBrush,
         starCoolWideBrush = starCoolWideBrush,
         starCoolMidBrush = starCoolMidBrush,
         starCoolInnerBrush = starCoolInnerBrush,
@@ -1006,6 +1079,9 @@ private fun buildGalaxyAtmosphereCache(
         starHomeRingStroke = Stroke(width = 1.15.dp.toPx()),
         starSelectedRingStroke = Stroke(width = 1.30.dp.toPx()),
         starBlackHoleRingStroke = Stroke(width = 1.45.dp.toPx()),
+        checkpointRelayStroke = Stroke(width = 1.35.dp.toPx(), join = StrokeJoin.Miter),
+        checkpointCitadelStroke = Stroke(width = 1.45.dp.toPx(), join = StrokeJoin.Miter),
+        pirateFrontierDashStroke = pirateFrontierDashStroke,
         raidAlertStroke = Stroke(width = 1.5.dp.toPx()),
         raidAlertActiveStroke = Stroke(width = 1.9.dp.toPx()),
         anomalyRingStroke = Stroke(width = 1.3.dp.toPx()),
@@ -1026,6 +1102,7 @@ private fun buildGalaxyAtmosphereCache(
         ),
         cargoGlowStroke = Stroke(width = 3.2.dp.toPx()),
         cargoDashStrokes = cargoDashStrokes,
+        cargoPausedDashStroke = cargoPausedDashStroke,
         citadelPulseStroke = Stroke(width = 1.2.dp.toPx()),
         citadelRingStroke = Stroke(width = 1.3.dp.toPx()),
         sectorLabelTable = sectorLabelTable,

@@ -8,6 +8,7 @@ import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.app.render.rememberProjectionSnapshotState
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.model.AllianceRules
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -15,6 +16,7 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.HyperCheckpoint
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
@@ -24,6 +26,7 @@ import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.SpaceAnomaly
+import com.voidalliances.core.model.StarClass
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.model.WarpBeaconState
 import com.voidalliances.core.model.WarpJumpWindow
@@ -1573,44 +1576,7 @@ fun SystemAnomalyLayer(
 // отсечение за пределами экрана, слои карты и навигация (ДОМ, поиск, закладки).
 // ==========================================================================
 
-/** Уровень детализации карты галактики по масштабу камеры. */
-private enum class GalaxyLod { FAR, MID, NEAR }
-
-/** Вкладка компактной панели навигации карты. */
-private enum class GalaxyNavTab { SEARCH, BOOKMARKS, COLONIES }
-
-/**
- * Спектральный класс звезды.
- *
- * [core] / [halo] задают цвет ядра и ореола, [coreRadius] / [haloRadius] —
- * базовый размер в пикселях до умножения на коэффициент LOD.
- */
-private enum class GalaxyStarClass(
-    val label: String,
-    val core: Color,
-    val halo: Color,
-    val coreRadius: Float,
-    val haloRadius: Float,
-) {
-    O("O", Color(0xFFCFE4FF), Color(0xFF3B82F6), 5.2f, 15f),
-    B("B", Color(0xFFE2EDFF), Color(0xFF60A5FA), 4.8f, 14f),
-    A("A", Color(0xFFF5FAFF), Color(0xFF93C5FD), 4.4f, 13f),
-    F("F", Color(0xFFFFFFFF), Color(0xFFE0F2FE), 4.0f, 12f),
-    G("G", Color(0xFFFFF1BF), Color(0xFFFBBF24), 4.0f, 12f),
-    K("K", Color(0xFFFFD6A0), Color(0xFFFB923C), 3.6f, 11f),
-    M("M", Color(0xFFFFB0A0), Color(0xFFF87171), 3.2f, 10f),
-
-    /** Нейтронная звезда: пульсар с крестом лучей. */
-    PULSAR("ПУЛЬСАР", Color(0xFFE6FEFF), Color(0xFF22D3EE), 3.4f, 21f),
-
-    /** Двойная система: два ядра рядом. */
-    BINARY("ДВОЙНАЯ", Color(0xFFFFFFFF), Color(0xFFC4B5FD), 3.8f, 16f),
-
-    /** Чёрная дыра: тёмное ядро в аккреционном кольце. */
-    BLACK_HOLE("ЧЁРНАЯ ДЫРА", Color(0xFF050A12), Color(0xFF818CF8), 3.6f, 19f),
-}
-
-/** [V64e/V65a] Предвычисленная мини-телеметрия и подписи звёздной системы (0 аллокаций в кадре). */
+/** [V64e/V65a/V66b-1] Предвычисленная мини-телеметрия и подписи звёздной системы (0 аллокаций в кадре). */
 private data class GalaxySystemTelemetry(
     val totalPlanets: Int,
     val ownPlanets: Int,
@@ -1621,19 +1587,24 @@ private data class GalaxySystemTelemetry(
     val hasIncomingRaid: Boolean,
     val hasRealFaction: Boolean,
     val isAlly: Boolean,
+    val isPirate: Boolean,
+    val aiAllianceSlot: Int,
+    val checkpoint: HyperCheckpoint,
     val isOuterStar: Boolean,
     val upperName: String,
     val subLabelMid: String,
     val subLabelNear: String,
 )
 
-/** Зона влияния альянса (центр и радиус в координатах галактики). */
+/** Зона влияния альянса (центр, радиус и палитра в координатах галактики). */
 private data class GalaxyAllianceZone(
     val tag: String,
     val gx: Double,
     val gy: Double,
     val radius: Double,
     val own: Boolean,
+    val color: Color,
+    val paletteSlot: Int,
 )
 
 /** [V62e-4c] Маршрут летящего флота игрока на карте Галактика (включая цитадели). */
@@ -1644,13 +1615,6 @@ private data class GalaxyMissionRoute(
     val endGx: Double,
     val endGy: Double,
     val citadelTarget: Boolean,
-)
-
-/** [V63k] Активный межзвёздный авто-маршрут снабжения (`CargoAutoRoute`). */
-private data class GalaxyCargoRouteEdge(
-    val fromSystem: StarSystem,
-    val toSystem: StarSystem,
-    val routeCount: Int,
 )
 
 /** Подпись фона (сектор, зона альянса): ставится последней и только на свободное место. */
@@ -1724,49 +1688,20 @@ private fun Offset.isOnScreen(w: Float, h: Float, margin: Float): Boolean =
     x >= -margin && y >= -margin && x <= w + margin && y <= h + margin
 
 /**
- * Детерминированный спектральный класс системы: одинаковый при каждом кадре
- * и для одного и того же мира (`worldSeed`). Без `Math.random()`.
- */
-private fun galaxyStarClass(system: StarSystem, seed: Long): GalaxyStarClass {
-    val mix = system.id.hashCode().toLong() * 6364136223846793005L + seed * 1442695040888963407L
-    val roll = (((mix ushr 19) and 0x3FFL).toInt()) % 100
-    return when {
-        roll < 2 -> GalaxyStarClass.BLACK_HOLE
-        roll < 5 -> GalaxyStarClass.PULSAR
-        roll < 9 -> GalaxyStarClass.BINARY
-        roll < 13 -> GalaxyStarClass.O
-        roll < 22 -> GalaxyStarClass.B
-        roll < 36 -> GalaxyStarClass.A
-        roll < 48 -> GalaxyStarClass.F
-        roll < 64 -> GalaxyStarClass.G
-        roll < 78 -> GalaxyStarClass.K
-        else -> GalaxyStarClass.M
-    }
-}
-
-/** Разбор запроса координат вида `12.4, -8.1`. */
-private fun parseGalaxyCoords(raw: String): Pair<Double, Double>? {
-    val match = galaxyCoordRegex.matchEntire(raw) ?: return null
-    val gx = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
-    val gy = match.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
-    return gx to gy
-}
-
-/**
- * [V65a] Светящийся звёздный узел галактики уровня Visor HUD Concept:
- * многослойный мягкий ореол из предвычисленного кэша (0 аллокаций Brush в кадре),
- * оптические затухающие лучи, горячее спектральное ядро и наклонные тонкие
- * эллиптические кольца-орбиты, уложенные строго внутри радиальной телеметрии.
+ * [V65a/V66b-1] Светящийся звёздный узел галактики уровня Visor HUD Concept:
+ * многослойный мягкий ореол по спектральному классу [StarClass] (0 аллокаций Brush в кадре),
+ * оптические затухающие лучи, горячее ядро и наклонные эллиптические кольца-орбиты.
  */
 private fun DrawScope.drawSpectralStar(
     center: Offset,
-    starClass: GalaxyStarClass,
-    lod: GalaxyLod,
+    visual: GalaxyStarVisual,
+    lod: GalaxyZoomLod,
     ownerColor: Color,
     hasOwnColony: Boolean,
     selected: Boolean,
     isHome: Boolean,
     cache: GalaxyAtmosphereCache,
+    nowMs: Long = 0L,
     /** [V44] Масштаб узлов из `HUD & 3D TUNER`. */
     nodeScale: Float = 1f,
     /** [V44] Прозрачность контуров системы из `HUD & 3D TUNER`. */
@@ -1780,33 +1715,37 @@ private fun DrawScope.drawSpectralStar(
 ) {
     val clampedNodeScale = nodeScale.coerceIn(0.4f, 2.4f)
     val scale = when (lod) {
-        GalaxyLod.FAR -> 0.86f
-        GalaxyLod.MID -> 1.04f
-        GalaxyLod.NEAR -> 1.22f
+        GalaxyZoomLod.MACRO -> 0.86f
+        GalaxyZoomLod.SECTOR -> 1.04f
+        GalaxyZoomLod.TACTICAL -> 1.22f
     } * clampedNodeScale
-    val coreR = (starClass.coreRadius.coerceIn(3.8f, 5.0f).dp.toPx()) * scale
-    val haloR = (starClass.haloRadius.coerceIn(11f, 16f) * 1.48f).dp.toPx() * scale * (1.0f + 0.14f * outerBoost)
+    val coreR = (visual.coreRadiusDp.coerceIn(3.2f, 5.0f).dp.toPx()) * scale
+    val haloR = (visual.haloRadiusDp.coerceIn(10f, 16f) * 1.46f).dp.toPx() * scale * (1.0f + 0.14f * outerBoost)
     val ringAlpha = borderAlpha.coerceIn(0f, 1f)
     val tiltDeg = -23f + ((tiltSeed % 46f) + 46f) % 46f
 
-    val isWarmStar = starClass == GalaxyStarClass.G ||
-        starClass == GalaxyStarClass.K ||
-        starClass == GalaxyStarClass.M ||
-        isHome
-
-    val wideBrush = when (starClass) {
-        GalaxyStarClass.PULSAR -> cache.starPulsarWideBrush
-        GalaxyStarClass.BLACK_HOLE -> cache.starBlackHoleWideBrush
-        else -> if (isWarmStar) cache.starWarmWideBrush else cache.starCoolWideBrush
+    val wideBrush = when (visual.starClass) {
+        StarClass.G -> cache.starWarmWideBrush
+        StarClass.K -> cache.starOrangeWideBrush
+        StarClass.M -> cache.starRedWideBrush
+        StarClass.F -> cache.starYellowWhiteWideBrush
+        StarClass.A -> cache.starCoolWideBrush
+        StarClass.PULSAR -> cache.starPulsarWideBrush
+        StarClass.BINARY -> cache.starCoolWideBrush
     }
-    val midBrush = when (starClass) {
-        GalaxyStarClass.BINARY -> cache.starBinaryMidBrush
-        else -> if (isWarmStar) cache.starWarmMidBrush else cache.starCoolMidBrush
+    val midBrush = when (visual.starClass) {
+        StarClass.G -> cache.starWarmMidBrush
+        StarClass.K -> cache.starOrangeMidBrush
+        StarClass.M -> cache.starRedMidBrush
+        StarClass.F -> cache.starYellowWhiteMidBrush
+        StarClass.A -> cache.starCoolMidBrush
+        StarClass.PULSAR -> cache.starCoolMidBrush
+        StarClass.BINARY -> cache.starBinaryMidBrush
     }
-    val innerBrush = if (isWarmStar) cache.starWarmInnerBrush else cache.starCoolInnerBrush
+    val innerBrush = if (visual.isWarm) cache.starWarmInnerBrush else cache.starCoolInnerBrush
 
     // 1) Широкий атмосферный ореол (мягко вплавляет звезду в туманность).
-    val wideCoronaR = haloR * (1.42f + 0.18f * outerBoost + if (isHome) 0.16f else 0f)
+    val wideCoronaR = haloR * (1.40f + 0.16f * outerBoost + if (isHome) 0.16f else 0f)
     val wideAlpha = (0.86f + 0.14f * outerBoost + if (isHome) 0.10f else 0f).coerceAtMost(1f)
     withTransform({
         translate(left = center.x, top = center.y)
@@ -1817,30 +1756,25 @@ private fun DrawScope.drawSpectralStar(
     }
 
     // 2) Средняя спектральная корона.
-    if (starClass != GalaxyStarClass.BLACK_HOLE) {
-        withTransform({
-            translate(left = center.x, top = center.y)
-            scale(scaleX = haloR, scaleY = haloR, pivot = Offset.Zero)
-        }) {
-            drawCircle(brush = midBrush, radius = 1f, center = Offset.Zero)
-        }
-        // 3) Внутреннее горячее свечение.
-        val innerCoronaR = haloR * (0.64f + if (isHome) 0.10f else 0f)
-        withTransform({
-            translate(left = center.x, top = center.y)
-            scale(scaleX = innerCoronaR, scaleY = innerCoronaR, pivot = Offset.Zero)
-        }) {
-            drawCircle(brush = innerBrush, radius = 1f, center = Offset.Zero)
-        }
+    withTransform({
+        translate(left = center.x, top = center.y)
+        scale(scaleX = haloR, scaleY = haloR, pivot = Offset.Zero)
+    }) {
+        drawCircle(brush = midBrush, radius = 1f, center = Offset.Zero)
+    }
+    // 3) Внутреннее горячее свечение.
+    val innerCoronaR = haloR * (0.62f + if (isHome) 0.10f else 0f)
+    withTransform({
+        translate(left = center.x, top = center.y)
+        scale(scaleX = innerCoronaR, scaleY = innerCoronaR, pivot = Offset.Zero)
+    }) {
+        drawCircle(brush = innerBrush, radius = 1f, center = Offset.Zero)
     }
 
     // 4) [V65a] Наклонные тонкие эллиптические кольца-орбиты вокруг звезды.
-    // Радиус внешней орбиты (`rx2`) ограничен так, чтобы на ближнем зуме оставаться
-    // внутри кольца радиальной телеметрии (`telR >= 23 dp * nodeScale`) и не спорить с ней.
     val orbitColor = when {
         hasOwnColony || selected -> ownerColor
-        isWarmStar -> Color(0xFFFFDFA2)
-        else -> Color(0xFF7DD3FC)
+        else -> visual.secondaryColor
     }
     if (ringAlpha > 0.02f) {
         val maxOuterOrbitRx = (18.4.dp.toPx() * clampedNodeScale).coerceAtLeast(12.dp.toPx())
@@ -1852,7 +1786,7 @@ private fun DrawScope.drawSpectralStar(
         val ry2 = rx2 * 0.38f
         val telemetryDamp = 1f - 0.24f * telemetryAlpha.coerceIn(0f, 1f)
 
-        if (lod != GalaxyLod.FAR) {
+        if (lod != GalaxyZoomLod.MACRO) {
             val rx0 = rx1 * 0.66f
             val ry0 = rx0 * 0.44f
             withTransform({ rotate(degrees = tiltDeg - 10f, pivot = center) }) {
@@ -1865,7 +1799,7 @@ private fun DrawScope.drawSpectralStar(
             }
         }
 
-        val alpha1 = ((if (lod == GalaxyLod.FAR) 0.52f else 0.76f) * ringAlpha)
+        val alpha1 = ((if (lod == GalaxyZoomLod.MACRO) 0.52f else 0.76f) * ringAlpha)
             .times(1f + 0.18f * outerBoost)
             .coerceAtMost(0.90f)
         withTransform({ rotate(degrees = tiltDeg, pivot = center) }) {
@@ -1875,7 +1809,7 @@ private fun DrawScope.drawSpectralStar(
                 size = Size(rx1 * 2f, ry1 * 2f),
                 style = cache.starOrbitPrimaryStroke,
             )
-            if (lod != GalaxyLod.FAR) {
+            if (lod != GalaxyZoomLod.MACRO) {
                 val orbAngle = (tiltSeed * 0.031f) % (2f * PI.toFloat())
                 val ox = center.x + cos(orbAngle) * rx1
                 val oy = center.y + sin(orbAngle) * ry1
@@ -1887,7 +1821,7 @@ private fun DrawScope.drawSpectralStar(
             }
         }
 
-        val alpha2 = ((if (lod == GalaxyLod.FAR) 0.34f else 0.52f) * ringAlpha * telemetryDamp)
+        val alpha2 = ((if (lod == GalaxyZoomLod.MACRO) 0.34f else 0.52f) * ringAlpha * telemetryDamp)
             .times(1f + 0.18f * outerBoost)
             .coerceAtMost(0.76f)
         withTransform({ rotate(degrees = tiltDeg + 13f, pivot = center) }) {
@@ -1897,7 +1831,7 @@ private fun DrawScope.drawSpectralStar(
                 size = Size(rx2 * 2f, ry2 * 2f),
                 style = cache.starOrbitSecondaryStroke,
             )
-            if (lod == GalaxyLod.NEAR) {
+            if (lod == GalaxyZoomLod.TACTICAL) {
                 val orbAngle2 = ((tiltSeed * 0.019f) + 2.2f) % (2f * PI.toFloat())
                 val ox2 = center.x + cos(orbAngle2) * rx2
                 val oy2 = center.y + sin(orbAngle2) * ry2
@@ -1911,74 +1845,68 @@ private fun DrawScope.drawSpectralStar(
     }
 
     // 5) Плавные затухающие оптические лучи звезды (единичный Brush, 0 аллокаций).
-    if (starClass != GalaxyStarClass.BLACK_HOLE) {
-        val rayH = haloR * (if (lod == GalaxyLod.FAR) 1.25f else 1.62f)
-        val rayV = rayH * 0.68f
-        val rayThick = 1.15.dp.toPx()
-        withTransform({
-            translate(left = center.x - rayH * 0.5f, top = center.y)
-            scale(scaleX = rayH, scaleY = 1f, pivot = Offset.Zero)
-        }) {
-            drawRect(
-                brush = cache.starRayBrush,
-                topLeft = Offset(0f, -rayThick * 0.5f),
-                size = Size(1f, rayThick),
-                alpha = 0.78f,
-            )
-        }
-        withTransform({
-            translate(left = center.x, top = center.y - rayV * 0.5f)
-            rotate(degrees = 90f, pivot = Offset.Zero)
-            scale(scaleX = rayV, scaleY = 1f, pivot = Offset.Zero)
-        }) {
-            drawRect(
-                brush = cache.starRayBrush,
-                topLeft = Offset(0f, -rayThick * 0.42f),
-                size = Size(1f, rayThick * 0.84f),
-                alpha = 0.58f,
-            )
-        }
+    val rayH = haloR * (if (lod == GalaxyZoomLod.MACRO) 1.25f else 1.58f)
+    val rayV = rayH * 0.68f
+    val rayThick = 1.15.dp.toPx()
+    withTransform({
+        translate(left = center.x - rayH * 0.5f, top = center.y)
+        scale(scaleX = rayH, scaleY = 1f, pivot = Offset.Zero)
+    }) {
+        drawRect(
+            brush = cache.starRayBrush,
+            topLeft = Offset(0f, -rayThick * 0.5f),
+            size = Size(1f, rayThick),
+            alpha = 0.74f,
+        )
+    }
+    withTransform({
+        translate(left = center.x, top = center.y - rayV * 0.5f)
+        rotate(degrees = 90f, pivot = Offset.Zero)
+        scale(scaleX = rayV, scaleY = 1f, pivot = Offset.Zero)
+    }) {
+        drawRect(
+            brush = cache.starRayBrush,
+            topLeft = Offset(0f, -rayThick * 0.42f),
+            size = Size(1f, rayThick * 0.84f),
+            alpha = 0.54f,
+        )
     }
 
-    when (starClass) {
-        GalaxyStarClass.BINARY -> {
+    when (visual.starClass) {
+        StarClass.BINARY -> {
             val dx = haloR * 0.28f
-            drawCircle(starClass.core, radius = coreR * 0.66f, center = Offset(center.x - dx, center.y - dx * 0.35f))
-            drawCircle(Color.White.copy(alpha = 0.92f), radius = coreR * 0.34f, center = Offset(center.x - dx, center.y - dx * 0.35f))
-            drawCircle(starClass.core.copy(alpha = 0.88f), radius = coreR * 0.52f, center = Offset(center.x + dx, center.y + dx * 0.35f))
+            val dy = dx * 0.36f
+            drawCircle(visual.coreColor, radius = coreR * 0.72f, center = Offset(center.x - dx, center.y - dy))
+            drawCircle(Color.White.copy(alpha = 0.94f), radius = coreR * 0.38f, center = Offset(center.x - dx, center.y - dy))
+            drawCircle(visual.secondaryColor, radius = coreR * 0.56f, center = Offset(center.x + dx, center.y + dy))
+            drawCircle(Color.White.copy(alpha = 0.85f), radius = coreR * 0.26f, center = Offset(center.x + dx, center.y + dy))
         }
 
-        GalaxyStarClass.PULSAR -> {
-            val beam = haloR * 1.32f
-            val beamThick = 1.35.dp.toPx()
+        StarClass.PULSAR -> {
+            val pulse = 0.78f + 0.22f * sin(((nowMs % 1600L).toFloat() / 1600f) * (2f * PI.toFloat()))
+            val beam = haloR * 1.48f * pulse
+            val beamThick = 1.55.dp.toPx()
             withTransform({
-                translate(left = center.x - beam, top = center.y)
+                translate(left = center.x, top = center.y)
+                rotate(degrees = tiltDeg - 28f, pivot = Offset.Zero)
+                translate(left = -beam, top = 0f)
                 scale(scaleX = beam * 2f, scaleY = 1f, pivot = Offset.Zero)
             }) {
                 drawRect(
                     brush = cache.starRayBrush,
                     topLeft = Offset(0f, -beamThick * 0.5f),
                     size = Size(1f, beamThick),
-                    alpha = 0.85f,
+                    alpha = 0.92f,
                 )
             }
-            drawCircle(starClass.core, radius = coreR * 0.82f, center = center)
-            drawCircle(Color.White, radius = coreR * 0.44f, center = center)
-        }
-
-        GalaxyStarClass.BLACK_HOLE -> {
-            drawCircle(
-                starClass.halo.copy(alpha = 0.72f),
-                radius = coreR * 1.68f,
-                center = center,
-                style = cache.starBlackHoleRingStroke,
-            )
-            drawCircle(Color(0xFF02040A), radius = coreR * 1.06f, center = center)
+            drawCircle(visual.haloColor.copy(alpha = 0.55f * pulse), radius = coreR * 1.35f, center = center)
+            drawCircle(visual.coreColor, radius = coreR * 0.86f, center = center)
+            drawCircle(Color.White, radius = coreR * 0.48f, center = center)
         }
 
         else -> {
-            val rCore = if (lod == GalaxyLod.FAR) coreR * 0.76f else coreR
-            drawCircle(starClass.core, radius = rCore, center = center)
+            val rCore = if (lod == GalaxyZoomLod.MACRO) coreR * 0.78f else coreR
+            drawCircle(visual.coreColor, radius = rCore, center = center)
             drawCircle(Color.White.copy(alpha = 0.95f), radius = rCore * 0.52f, center = center)
         }
     }
@@ -2167,10 +2095,11 @@ fun GalaxyMapLayer(
     var zoomScale by remember { mutableStateOf(1f) }
     val galaxyScope = rememberCoroutineScope()
     var cameraAnimJob by remember { mutableStateOf<Job?>(null) }
-    // Навигация: поиск, закладки, перебор домашней системы и колоний.
+    // Навигация: поиск с фильтрами, закладки, перебор домашней системы и колоний.
     var navTab by remember { mutableStateOf(GalaxyNavTab.SEARCH) }
     var navOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var searchFilter by remember { mutableStateOf(GalaxySearchFilter.ALL) }
     var bookmarks by remember { mutableStateOf(emptyList<String>()) }
     var homeCycle by remember { mutableStateOf(0) }
     // [V24-20] Живой счётчик кадров для строки телеметрии демо-режима.
@@ -2257,14 +2186,18 @@ fun GalaxyMapLayer(
     val ownSystemIds = remember(state.planets, state.player.id) {
         state.planets.filter { it.ownerId == state.player.id }.map { it.systemId }.toSet()
     }
-    val starClasses = remember(state.systems, state.worldSeed) {
-        state.systems.associate { it.id to galaxyStarClass(it, state.worldSeed) }
+    val starVisuals = remember(state.systems) {
+        state.systems.associate { it.id to GalaxyStarVisuals.forClass(it.starClass) }
     }
     val allianceTagBySystem = remember(state.alliances, state.planets) {
         val memberTag = HashMap<String, String>()
         state.alliances.forEach { alliance ->
             val tag = alliance.tag.ifBlank { alliance.name }
-            alliance.members.forEach { member -> if (member.playerId.isNotBlank()) memberTag[member.playerId] = tag }
+            alliance.members.forEach { member ->
+                if (member.playerId.isNotBlank() && !AllianceRules.isPirateId(member.playerId)) {
+                    memberTag[member.playerId] = tag
+                }
+            }
         }
         val result = HashMap<String, String>()
         state.planets.forEach { planet ->
@@ -2274,10 +2207,49 @@ fun GalaxyMapLayer(
         }
         result
     }
-    val allianceZones = remember(state.alliances, state.planets, state.systems, state.player.id) {
+    val allianceSlotBySystem = remember(state.alliances, state.planets, state.player.id) {
+        val memberSlot = HashMap<String, Int>()
+        state.alliances.forEach { alliance ->
+            val isPlayerAlliance = alliance.members.any { it.playerId == state.player.id }
+            if (isPlayerAlliance) return@forEach
+            val slot = GalaxyAlliancePalette.paletteSlot(alliance)
+            alliance.members.forEach { member ->
+                if (member.playerId.isNotBlank() && !AllianceRules.isPirateId(member.playerId)) {
+                    memberSlot[member.playerId] = slot
+                }
+            }
+        }
+        val result = HashMap<String, Int>()
+        state.planets.forEach { planet ->
+            val owner = planet.ownerId ?: return@forEach
+            val slot = memberSlot[owner] ?: return@forEach
+            if (result[planet.systemId] == null) result[planet.systemId] = slot
+        }
+        result
+    }
+    val allianceColorBySystem = remember(allianceSlotBySystem, state.alliances, state.planets, state.player.id, accent) {
+        val result = HashMap<String, Color>()
+        allianceSlotBySystem.forEach { (sysId, slot) ->
+            result[sysId] = GalaxyAlliancePalette.colorForSlot(slot)
+        }
+        val playerAllianceIds = state.alliances
+            .firstOrNull { a -> a.members.any { it.playerId == state.player.id } }
+            ?.members?.map { it.playerId }?.toSet().orEmpty()
+        state.planets.forEach { planet ->
+            val owner = planet.ownerId ?: return@forEach
+            if (owner in playerAllianceIds && planet.systemId !in result) {
+                result[planet.systemId] = if (owner == state.player.id) accent else VisorColors.VesperaAccent
+            }
+        }
+        result
+    }
+    val allianceZones = remember(state.alliances, state.planets, state.systems, state.player.id, accent) {
         val byId = state.systems.associateBy { it.id }
         state.alliances.mapNotNull { alliance ->
-            val memberIds = alliance.members.map { it.playerId }.toSet()
+            val memberIds = alliance.members
+                .map { it.playerId }
+                .filter { it.isNotBlank() && !AllianceRules.isPirateId(it) }
+                .toSet()
             val owned = state.planets
                 .filter { it.ownerId != null && it.ownerId in memberIds }
                 .mapNotNull { byId[it.systemId] }
@@ -2286,12 +2258,16 @@ fun GalaxyMapLayer(
             val gx = owned.map { it.x }.average()
             val gy = owned.map { it.y }.average()
             val radius = owned.maxOf { hypot(it.x - gx, it.y - gy) }.coerceAtLeast(5.0)
+            val isOwn = state.player.id in memberIds
+            val slot = GalaxyAlliancePalette.paletteSlot(alliance)
             GalaxyAllianceZone(
                 tag = alliance.tag.ifBlank { alliance.name },
                 gx = gx,
                 gy = gy,
-                radius = radius * 1.4,
-                own = state.player.id in memberIds,
+                radius = radius * 1.38,
+                own = isOwn,
+                color = GalaxyAlliancePalette.colorForAlliance(alliance, isOwn, accent),
+                paletteSlot = slot,
             )
         }
     }
@@ -2305,70 +2281,80 @@ fun GalaxyMapLayer(
         (listOfNotNull(homeSystemId) + ownSystemIds).distinct()
     }
 
-    // Порядок подписей: важные системы ставятся первыми, чтобы в плотном
-    // кластере их не вытеснили случайные соседи.
+    // Порядок подписей: важные системы (выбранная, SOL, чокпоинты, свои, закладки) ставятся первыми.
     val labelOrder = remember(state.systems, ownSystemIds, homeSystemId, selectedSystemId, bookmarks) {
         state.systems.sortedWith(
             compareBy<StarSystem> {
                 when {
                     it.id == selectedSystemId -> 0
                     it.id == homeSystemId -> 1
-                    it.id in ownSystemIds -> 2
-                    it.id in bookmarks -> 3
-                    else -> 4
+                    it.checkpoint != HyperCheckpoint.NONE -> 2
+                    it.id in ownSystemIds -> 3
+                    it.id in bookmarks -> 4
+                    else -> 5
                 }
             }.thenBy { it.id },
         )
     }
 
-    // Детерминированный пространственный граф гиперлиний (Prim MST + 2 ближайших соседа).
-    val hyperlanes = remember(state.systems) {
-        val sys = state.systems
-        if (sys.size < 2) {
-            emptyList<Pair<StarSystem, StarSystem>>()
+    // Гиперсеть: используем канонические `state.hyperlanes` из ядра (`V66a-1`),
+    // а при их отсутствии (демо 300 систем / старый сейв) строим детерминированный граф.
+    val hyperlanes = remember(state.systems, state.hyperlanes, systemsById) {
+        if (state.hyperlanes.isNotEmpty()) {
+            state.hyperlanes.mapNotNull { lane ->
+                val a = systemsById[lane.fromSystemId] ?: return@mapNotNull null
+                val b = systemsById[lane.toSystemId] ?: return@mapNotNull null
+                a to b
+            }
         } else {
-            val edges = LinkedHashSet<Pair<Int, Int>>()
-            val visited = BooleanArray(sys.size)
-            visited[0] = true
-            repeat(sys.size - 1) {
-                var bestU = -1
-                var bestV = -1
-                var bestD = Double.MAX_VALUE
-                for (u in sys.indices) {
-                    if (!visited[u]) continue
-                    for (v in sys.indices) {
-                        if (visited[v]) continue
-                        val dx = sys[u].x - sys[v].x
-                        val dy = sys[u].y - sys[v].y
-                        val d = dx * dx + dy * dy
-                        if (d < bestD || (d == bestD && (bestV < 0 || sys[v].id < sys[bestV].id))) {
-                            bestD = d
-                            bestU = u
-                            bestV = v
+            val sys = state.systems
+            if (sys.size < 2) {
+                emptyList<Pair<StarSystem, StarSystem>>()
+            } else {
+                val edges = LinkedHashSet<Pair<Int, Int>>()
+                val visited = BooleanArray(sys.size)
+                visited[0] = true
+                repeat(sys.size - 1) {
+                    var bestU = -1
+                    var bestV = -1
+                    var bestD = Double.MAX_VALUE
+                    for (u in sys.indices) {
+                        if (!visited[u]) continue
+                        for (v in sys.indices) {
+                            if (visited[v]) continue
+                            val dx = sys[u].x - sys[v].x
+                            val dy = sys[u].y - sys[v].y
+                            val d = dx * dx + dy * dy
+                            if (d < bestD || (d == bestD && (bestV < 0 || sys[v].id < sys[bestV].id))) {
+                                bestD = d
+                                bestU = u
+                                bestV = v
+                            }
                         }
                     }
+                    if (bestU >= 0 && bestV >= 0) {
+                        visited[bestV] = true
+                        edges += if (bestU < bestV) bestU to bestV else bestV to bestU
+                    }
                 }
-                if (bestU >= 0 && bestV >= 0) {
-                    visited[bestV] = true
-                    edges += if (bestU < bestV) bestU to bestV else bestV to bestU
+                val extraNeighbors = if (sys.size > GalaxyZoomLodResolver.DENSE_SYSTEM_THRESHOLD) 1 else 2
+                for (u in sys.indices) {
+                    val nearest = sys.indices
+                        .filter { it != u }
+                        .sortedWith(
+                            compareBy<Int> {
+                                val dx = sys[u].x - sys[it].x
+                                val dy = sys[u].y - sys[it].y
+                                dx * dx + dy * dy
+                            }.thenBy { sys[it].id },
+                        )
+                        .take(extraNeighbors)
+                    nearest.forEach { v ->
+                        edges += if (u < v) u to v else v to u
+                    }
                 }
+                edges.map { (u, v) -> sys[u] to sys[v] }
             }
-            for (u in sys.indices) {
-                val nearest = sys.indices
-                    .filter { it != u }
-                    .sortedWith(
-                        compareBy<Int> {
-                            val dx = sys[u].x - sys[it].x
-                            val dy = sys[u].y - sys[it].y
-                            dx * dx + dy * dy
-                        }.thenBy { sys[it].id },
-                    )
-                    .take(2)
-                nearest.forEach { v ->
-                    edges += if (u < v) u to v else v to u
-                }
-            }
-            edges.map { (u, v) -> sys[u] to sys[v] }
         }
     }
 
@@ -2388,13 +2374,14 @@ fun GalaxyMapLayer(
             .map { it.systemId }
             .toSet()
     }
-    val systemColors = remember(state.systems, state.planets, state.player, alliedMemberIds, accent) {
+    val systemColors = remember(state.systems, planetsBySystem, state.player, alliedMemberIds, allianceColorBySystem, accent) {
         state.systems.associate { s ->
-            val sysPlanets = state.planets.filter { it.systemId == s.id }
+            val sysPlanets = planetsBySystem[s.id].orEmpty()
             val color = when {
                 sysPlanets.any { it.ownerId == state.player.id } -> accent
                 sysPlanets.any { it.ownerId != null && it.ownerId in alliedMemberIds } -> VisorColors.VesperaAccent
-                // [V64e] Нейтральные NPC-аванпосты (`npc_kepler` и т.п.) не красятся как чужая фракция.
+                allianceColorBySystem[s.id] != null -> allianceColorBySystem.getValue(s.id)
+                isPirateControlledSystem(s, sysPlanets) -> VisorColors.PirateRaid
                 sysPlanets.any { isRealFactionPlanet(it) } -> VisorColors.RivalAccent
                 else -> VisorColors.TextDim
             }
@@ -2402,14 +2389,16 @@ fun GalaxyMapLayer(
         }
     }
 
-    // [V64e/V65a] Предвычисленная радиальная мини-телеметрия и подписи по системам (0 аллокаций в кадре).
+    // [V64e/V65a/V66b-1] Предвычисленная радиальная мини-телеметрия и подписи по системам (0 аллокаций в кадре).
     val systemTelemetryById = remember(
         state.systems,
         planetsBySystem,
         anomaliesBySystem,
         raidsBySystem,
         allianceTagBySystem,
+        allianceSlotBySystem,
         alliedMemberIds,
+        starVisuals,
         state.flagshipLoads,
         state.player.id,
         now,
@@ -2436,7 +2425,7 @@ fun GalaxyMapLayer(
                         if (planet.ownerId != null && planet.ownerId in alliedMemberIds) {
                             isAlly = true
                         }
-                        if (isRealFactionPlanet(planet)) {
+                        if (isRealFactionPlanet(planet) && !AllianceRules.isPirateId(planet.ownerId)) {
                             rivalCount++
                         }
                     }
@@ -2444,16 +2433,43 @@ fun GalaxyMapLayer(
             }
             val activeAnomalies = anomaliesBySystem[s.id].orEmpty().count { it.isActiveAt(now) }
             val incomingRaid = raidsBySystem[s.id].orEmpty().any { it.arrivesAt > now }
+            val isPirate = ownCount == 0 && !isAlly && rivalCount == 0 && isPirateControlledSystem(s, sysPlanets)
+            val aiSlot = allianceSlotBySystem[s.id] ?: -1
             val upperName = s.name.uppercase(Locale.US)
             val tag = allianceTagBySystem[s.id]?.takeIf { it.isNotBlank() }?.let { "@${it.uppercase(Locale.US)}" }
-            val subMid = tag.orEmpty()
+            val cpShort = when (s.checkpoint) {
+                HyperCheckpoint.WARP_RELAY -> "РЕЛЕ"
+                HyperCheckpoint.PIRATE_CITADEL -> "ЦИТАДЕЛЬ"
+                HyperCheckpoint.NONE -> null
+            }
+            val starShort = (starVisuals[s.id] ?: GalaxyStarVisuals.forClass(s.starClass)).shortBadge
+            val subMid = buildString {
+                if (tag != null) append(tag)
+                if (cpShort != null) {
+                    if (isNotEmpty()) append(" · ")
+                    append(cpShort)
+                } else if (isPirate && isEmpty()) {
+                    append("ПИРАТЫ")
+                }
+            }
             val subNear = buildString {
-                if (tag != null) {
-                    append(tag)
+                if (s.gridCode.isNotBlank()) {
+                    append(s.gridCode)
                     append(" · ")
                 }
+                append(starShort)
+                append(" · ")
                 append(sysPlanets.size)
                 append(" пл")
+                if (cpShort != null) {
+                    append(" · ")
+                    append(cpShort)
+                } else if (tag != null) {
+                    append(" · ")
+                    append(tag)
+                } else if (isPirate) {
+                    append(" · ПИРАТЫ")
+                }
                 if (activeAnomalies > 0) {
                     append(" · ")
                     append(activeAnomalies)
@@ -2468,8 +2484,11 @@ fun GalaxyMapLayer(
                 hasCarrier = hasCarrier,
                 activeAnomalies = activeAnomalies,
                 hasIncomingRaid = incomingRaid,
-                hasRealFaction = ownCount > 0 || rivalCount > 0,
+                hasRealFaction = (ownCount > 0 || rivalCount > 0) && !isPirate,
                 isAlly = ownCount == 0 && isAlly,
+                isPirate = isPirate,
+                aiAllianceSlot = aiSlot,
+                checkpoint = s.checkpoint,
                 isOuterStar = upperName in GALAXY_OUTER_STARS,
                 upperName = upperName,
                 subLabelMid = subMid,
@@ -2506,7 +2525,7 @@ fun GalaxyMapLayer(
     val allianceMembraneShapes = remember(allianceZones) {
         allianceZones.associate { z -> z.tag to createOrganicMembraneShape("alliance:${z.tag}", controlPoints = 11) }
     }
-    val reusablePlacedLabels = remember { ArrayList<Rect>(64) }
+    val reusableLabelCollider = remember { GalaxyLabelCollider(96) }
     val reusableBackdropLabels = remember { ArrayList<GalaxyBackdropLabel>(16) }
     val reusableZonePath = remember { Path() }
     val reusableArcPath = remember { Path() }
@@ -2579,48 +2598,66 @@ fun GalaxyMapLayer(
         }
     }
 
-    // [V63k] Активные межзвёздные авто-маршруты снабжения (CargoAutoRoute).
-    val galaxyCargoRoutes = remember(state.player.cargoAutoRoutes, state.planets, systemsById) {
-        val planetsById = state.planets.associateBy { it.id }
-        state.player.cargoAutoRoutes
-            .filter { it.enabled && it.pausedReason == null }
-            .mapNotNull { route ->
-                val fromSysId = planetsById[route.fromPlanetId]?.systemId ?: return@mapNotNull null
-                val toSysId = planetsById[route.toPlanetId]?.systemId ?: return@mapNotNull null
-                if (fromSysId == toSysId) return@mapNotNull null
-                if (fromSysId !in systemsById || toSysId !in systemsById) return@mapNotNull null
-                fromSysId to toSysId
-            }
-            .groupingBy { it }
-            .eachCount()
-            .mapNotNull { (pair, count) ->
-                val fromSys = systemsById[pair.first] ?: return@mapNotNull null
-                val toSys = systemsById[pair.second] ?: return@mapNotNull null
-                GalaxyCargoRouteEdge(fromSys, toSys, count)
-            }
+    // [V66b-1] Межзвёздные авто-маршруты снабжения (A → B, A ↔ B и на паузе).
+    val galaxyAutoRoutes = remember(state.player.cargoAutoRoutes, state.planets, systemsById, systemIndexById) {
+        buildGalaxyAutoRouteEdges(
+            routes = state.player.cargoAutoRoutes,
+            planets = state.planets,
+            systemsById = systemsById,
+            systemIndexById = systemIndexById,
+        )
     }
 
-    // Результаты поиска: имя, ближайшие к введённым координатам системы.
-    val searchResults = remember(query, state.systems) {
-        val text = query.trim()
-        when {
-            text.isEmpty() -> emptyList<StarSystem>()
-            else -> {
-                val coords = parseGalaxyCoords(text)
-                if (coords != null) {
-                    state.systems.sortedBy {
-                        val dx = it.x - coords.first
-                        val dy = it.y - coords.second
-                        dx * dx + dy * dy
-                    }.take(4)
-                } else {
-                    state.systems.filter { it.name.contains(text, ignoreCase = true) }.take(6)
-                }
-            }
-        }
+    // [V66b-1] Результаты поиска с быстрыми фильтрами (ВСЕ / МОИ / АЛЬЯНСЫ / ПИРАТЫ / УЗЛЫ / ГАЗ).
+    val searchRows = remember(
+        query,
+        searchFilter,
+        state.systems,
+        planetsBySystem,
+        anomaliesBySystem,
+        ownSystemIds,
+        allianceTagBySystem,
+        allianceColorBySystem,
+        now,
+        accent,
+    ) {
+        filterGalaxySearchRows(
+            systems = state.systems,
+            planetsBySystem = planetsBySystem,
+            anomaliesBySystem = anomaliesBySystem,
+            ownSystemIds = ownSystemIds,
+            allianceTagBySystem = allianceTagBySystem,
+            allianceColorBySystem = allianceColorBySystem,
+            nowMs = now,
+            query = query,
+            filter = searchFilter,
+            accent = accent,
+        )
     }
-    val bookmarkSystems = remember(bookmarks, systemsById) {
-        bookmarks.mapNotNull { systemsById[it] }
+    val bookmarkRows = remember(
+        bookmarks,
+        systemsById,
+        planetsBySystem,
+        anomaliesBySystem,
+        ownSystemIds,
+        allianceTagBySystem,
+        allianceColorBySystem,
+        now,
+        accent,
+    ) {
+        val list = bookmarks.mapNotNull { systemsById[it] }
+        filterGalaxySearchRows(
+            systems = list,
+            planetsBySystem = planetsBySystem,
+            anomaliesBySystem = anomaliesBySystem,
+            ownSystemIds = ownSystemIds,
+            allianceTagBySystem = allianceTagBySystem,
+            allianceColorBySystem = allianceColorBySystem,
+            nowMs = now,
+            query = "",
+            filter = GalaxySearchFilter.ALL,
+            accent = accent,
+        )
     }
     // [V27-12] Свои колонии для панели «Колонии / Поиск»: планета + её система.
     // Пары сортируются по названию системы, затем по планете, чтобы список
@@ -2934,16 +2971,13 @@ fun GalaxyMapLayer(
             val zoom = zoomScale.takeIf { it.isFinite() }
                 ?.coerceIn(GALAXY_MIN_SCALE, maxGalaxyScale) ?: 1f
             val pan = clampGalaxyPan(panOffset, w, h, zoom)
-            val lod = when {
-                zoom >= 1.6f -> GalaxyLod.NEAR
-                zoom >= 0.95f -> GalaxyLod.MID
-                else -> GalaxyLod.FAR
-            }
+            val lodProfile = GalaxyZoomLodResolver.resolve(zoom, state.systems.size, demoMode)
+            val lod = lodProfile.lod
             val margin = 48.dp.toPx()
 
-            // Переиспользуемые списки прямоугольников подписей (0 аллокаций коллекций в кадре).
-            val placedLabels = reusablePlacedLabels
-            placedLabels.clear()
+            // Переиспользуемый примитивный коллайдер подписей (0 аллокаций в кадре).
+            val labelCollider = reusableLabelCollider
+            labelCollider.clear()
             val backdropLabels = reusableBackdropLabels
             backdropLabels.clear()
 
@@ -2979,8 +3013,8 @@ fun GalaxyMapLayer(
                 px >= -cullMargin && py >= -cullMargin && px <= w + cullMargin && py <= h + cullMargin
 
             /**
-             * Ставит подпись у [topY] без покадровых `TextStyle.copy(...)` (стиль с тенью
-             * уже предвычислен в [atmosphereCache], цвет передаётся напрямую в `drawText`).
+             * Ставит подпись у [topY] без покадровых `TextStyle.copy(...)` и без аллокаций `Rect`.
+             * Возвращает нижнюю границу размещённой подписи (`Float.NaN`, если не поместилась).
              */
             fun drawLabel(
                 text: String,
@@ -2990,8 +3024,8 @@ fun GalaxyMapLayer(
                 color: Color,
                 pill: Boolean = false,
                 attempts: Int = 1,
-            ): Rect? {
-                if (text.isEmpty()) return null
+            ): Float {
+                if (text.isEmpty()) return Float.NaN
                 val layout = textMeasurer.measure(
                     text = text,
                     style = style,
@@ -3006,49 +3040,38 @@ fun GalaxyMapLayer(
                 val top = topY
                     .coerceAtLeast(safeTop)
                     .coerceAtMost((safeBottom - th).coerceAtLeast(safeTop))
-                var placed: Rect? = null
-                val maxAttempts = attempts.coerceIn(1, 6)
+                var placedTop = Float.NaN
+                val maxAttempts = attempts.coerceIn(1, 4)
+                val candL = left - labelPad
+                val candR = left + tw + labelPad
                 for (attempt in 0 until maxAttempts) {
-                    val candidate = Rect(
-                        left - labelPad,
-                        top + attempt * th,
-                        left + tw + labelPad,
-                        top + (attempt + 1) * th,
-                    )
-                    if (candidate.bottom > safeBottom || candidate.right > safeRight) break
-                    var overlapsAny = false
-                    for (k in 0 until placedLabels.size) {
-                        if (placedLabels[k].overlaps(candidate)) {
-                            overlapsAny = true
-                            break
-                        }
-                    }
-                    if (!overlapsAny) {
-                        placed = candidate
+                    val candT = top + attempt * th
+                    val candB = candT + th
+                    if (candB > safeBottom || candR > safeRight) break
+                    if (!labelCollider.overlaps(candL, candT, candR, candB)) {
+                        placedTop = candT
+                        labelCollider.add(candL, candT, candR, candB)
                         break
                     }
                 }
-                val rect = placed ?: return null
-                placedLabels.add(rect)
-                clipRect(safeLeft, safeTop, safeRight, safeBottom) {
-                    if (pill) {
-                        drawRoundRect(
-                            color = VisorColors.Panel.copy(alpha = 0.65f),
-                            topLeft = Offset(rect.left, rect.top),
-                            size = Size(rect.width, rect.height),
-                            cornerRadius = CornerRadius(2.dp.toPx()),
-                        )
-                    }
-                    drawText(
-                        textLayoutResult = layout,
-                        color = color,
-                        topLeft = Offset(left, rect.top),
+                if (!placedTop.isFinite()) return Float.NaN
+                if (pill) {
+                    drawRoundRect(
+                        color = VisorColors.Panel.copy(alpha = 0.65f),
+                        topLeft = Offset(candL, placedTop),
+                        size = Size(candR - candL, th),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
                     )
                 }
-                return rect
+                drawText(
+                    textLayoutResult = layout,
+                    color = color,
+                    topLeft = Offset(left, placedTop),
+                )
+                return placedTop + th
             }
 
-            /** Подпись фона: без плашки и без сдвига, только на свободное место. */
+            /** Подпись фона: без плашки и без сдвига, только на свободное место (0 аллокаций). */
             fun drawBackdropLabel(label: GalaxyBackdropLabel) {
                 val layout = textMeasurer.measure(
                     text = label.text,
@@ -3062,18 +3085,16 @@ fun GalaxyMapLayer(
                     .coerceAtLeast(safeLeft + screenPad)
                     .coerceAtMost((safeRight - tw - screenPad).coerceAtLeast(safeLeft + screenPad))
                 val top = label.y.coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
-                val rect = Rect(left - labelPad, top, left + tw + labelPad, top + th)
-                for (k in 0 until placedLabels.size) {
-                    if (placedLabels[k].overlaps(rect)) return
-                }
-                placedLabels.add(rect)
-                clipRect(safeLeft, safeTop, safeRight, safeBottom) {
-                    drawText(
-                        textLayoutResult = layout,
-                        color = label.color,
-                        topLeft = Offset(left, top),
-                    )
-                }
+                val candL = left - labelPad
+                val candR = left + tw + labelPad
+                val candB = top + th
+                if (labelCollider.overlaps(candL, top, candR, candB)) return
+                labelCollider.add(candL, top, candR, candB)
+                drawText(
+                    textLayoutResult = layout,
+                    color = label.color,
+                    topLeft = Offset(left, top),
+                )
             }
 
             // --- 0. [V65a] Глубокая космическая бездна с мягким виньетированием к краям ---
@@ -3100,7 +3121,9 @@ fun GalaxyMapLayer(
             val clouds = atmosphereCache.clouds
             for (i in clouds.indices) {
                 val cloud = clouds[i]
-                if (!showCosmos && cloud.role != GalaxyNebulaRole.SPINE && cloud.role != GalaxyNebulaRole.DEEP_VOID) {
+                if ((!showCosmos || !lodProfile.drawFullNebula) &&
+                    cloud.role != GalaxyNebulaRole.SPINE && cloud.role != GalaxyNebulaRole.DEEP_VOID
+                ) {
                     continue
                 }
                 val px = cloud.nx * w + pan.x * cloud.depth
@@ -3137,12 +3160,14 @@ fun GalaxyMapLayer(
                 }
             }
 
-            // --- 2. [V65a] Детерминированный трёхслойный фон далёких звёзд (без Math.random()) ---
-            val starRadiusLodScale = if (lod == GalaxyLod.FAR) 0.92f else 1.06f
+            // --- 2. [V65a/V66b-1] Детерминированный трёхслойный фон далёких звёзд (с LOD-шагом) ---
+            val starRadiusLodScale = if (lod == GalaxyZoomLod.MACRO) 0.92f else 1.06f
             val fieldStarAlphaBoost = if (showCosmos) 1.0f else 0.42f
+            val starStep = lodProfile.backgroundStarStep.coerceAtLeast(1)
             val fieldStars = atmosphereCache.fieldStars
-            for (i in fieldStars.indices) {
-                val star = fieldStars[i]
+            var fi = 0
+            while (fi < fieldStars.size) {
+                val star = fieldStars[fi]
                 val px = ((star.nx * w + pan.x * star.depth) % w + w) % w
                 val py = ((star.ny * h + pan.y * star.depth) % h + h) % h
                 drawCircle(
@@ -3150,12 +3175,14 @@ fun GalaxyMapLayer(
                     radius = star.radiusPx * starRadiusLodScale,
                     center = Offset(px, py),
                 )
+                fi += starStep
             }
-            if (showCosmos) {
+            if (showCosmos && lodProfile.drawFullNebula) {
                 // Россыпь мелких звёздных скоплений вдоль самого диагонального рукава.
                 val armStars = atmosphereCache.armMicroStars
-                for (i in armStars.indices) {
-                    val star = armStars[i]
+                var ai = 0
+                while (ai < armStars.size) {
+                    val star = armStars[ai]
                     val px = ((star.nx * w + pan.x * star.depth) % w + w) % w
                     val py = ((star.ny * h + pan.y * star.depth) % h + h) % h
                     drawCircle(
@@ -3163,6 +3190,7 @@ fun GalaxyMapLayer(
                         radius = star.radiusPx * starRadiusLodScale,
                         center = Offset(px, py),
                     )
+                    ai += starStep
                 }
                 // Редкие тёплые и ледяные далёкие звёздочки с мягким ореолом (с viewport culling).
                 val haloStars = atmosphereCache.distantHaloStars
@@ -3197,9 +3225,9 @@ fun GalaxyMapLayer(
             // линии и крайние подписи мягко затухают к периферии галактического поля.
             run {
                 val borderAlpha = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
-                val gridMinorAlpha = (0.052f * borderAlpha * if (lod == GalaxyLod.FAR) 0.72f else 1f)
+                val gridMinorAlpha = (0.052f * borderAlpha * if (lod == GalaxyZoomLod.MACRO) 0.72f else 1f)
                     .coerceAtMost(0.072f)
-                val gridMajorAlpha = (0.105f * borderAlpha * if (lod == GalaxyLod.FAR) 0.76f else 1f)
+                val gridMajorAlpha = (0.105f * borderAlpha * if (lod == GalaxyZoomLod.MACRO) 0.76f else 1f)
                     .coerceAtMost(0.135f)
                 if (gridMinorAlpha > 0.004f) {
                     val gridLeft = projCx + ((viewRect.left + projPadX - 0.25f * projSpanW) - projCx) * zoom + pan.x
@@ -3315,11 +3343,9 @@ fun GalaxyMapLayer(
                 }
             }
 
-            // --- 4b. [V65a] Органические мягкие мембраны контроля фракций ---
-            // Замкнутый кубический сплайн по 10 контрольным точкам с детерминированной модуляцией
-            // от `system.id`, радиально-градиентной заливкой к краю и мягким внешним свечением.
-            // Сохраняет отсечку нейтральных `npc_*` (`isRealFactionPlanet`, без серых пятен у KEPLER REACH)
-            // и отсутствие дублирования на вкладке `АЛЬЯНСЫ`.
+            // --- 4b. [V65a/V66b-1] Органические мягкие мембраны контроля фракций ---
+            // В MACRO-режиме на плотной карте (300 систем) отключаются — остаются только крупные
+            // мембраны альянсов/империи. Пираты строго без мембран.
             val borderAlphaGlobal = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
             val zoneStrokeAlpha = if (showAlliances) 0.58f else 0.42f
             val zoneFillAlpha = if (showAlliances) 1.15f else 0.88f
@@ -3330,87 +3356,94 @@ fun GalaxyMapLayer(
                 zoom.coerceIn(0.70f, 2.25f) * tuner.galaxyNodeScale.coerceIn(0.6f, 1.8f)
             val membraneR = baseMembranePx.coerceIn(minMembraneR, maxMembraneR)
 
-            for (i in state.systems.indices) {
-                val system = state.systems[i]
-                val tel = systemTelemetryById[system.id] ?: continue
-                if (!tel.hasRealFaction) continue
-                if (showAlliances && system.id in allianceCoveredSystemIds) continue
-                val shape = systemMembraneShapes[system.id] ?: continue
-                val px = sysScreenX[i]
-                val py = sysScreenY[i]
-                val cullR = membraneR * shape.maxRadiusFactor * 1.32f
-                if (!isScreenPointVisible(px, py, cullR)) continue
-                val p = Offset(px, py)
-                val own = tel.ownPlanets > 0
-                val isAlly = tel.isAlly
-                val color = when {
-                    own -> accent
-                    isAlly -> VisorColors.VesperaAccent
-                    else -> systemColors[system.id] ?: VisorColors.RivalAccent
-                }
-                val outerGlowBrush = when {
-                    own -> atmosphereCache.membraneOuterGlowOwn
-                    isAlly -> atmosphereCache.membraneOuterGlowAlly
-                    else -> atmosphereCache.membraneOuterGlowRival
-                }
-                val fillBrush = when {
-                    own -> atmosphereCache.membraneFillOwn
-                    isAlly -> atmosphereCache.membraneFillAlly
-                    else -> atmosphereCache.membraneFillRival
-                }
-                // 1) Очень мягкое внешнее свечение территории.
-                val haloR = membraneR * 1.30f
-                withTransform({
-                    translate(left = px, top = py)
-                    scale(scaleX = haloR, scaleY = haloR * 0.94f, pivot = Offset.Zero)
-                }) {
-                    drawCircle(
-                        brush = outerGlowBrush,
-                        radius = 1f,
-                        center = Offset.Zero,
-                        alpha = if (showAlliances) 1.0f else 0.80f,
-                    )
-                }
-                // 2) Мягкая градиентная заливка к центру/краю точно по форме органического сплайна.
-                withTransform({
-                    translate(left = px, top = py)
-                    scale(scaleX = membraneR, scaleY = membraneR, pivot = Offset.Zero)
-                }) {
-                    drawPath(
-                        path = shape.unitPath,
-                        brush = fillBrush,
-                        alpha = zoneFillAlpha,
-                    )
-                }
-                // 3) Тонкий светящийся контур цвета империи/фракции + мягкий ореол штриха.
-                if (borderAlphaGlobal > 0.02f) {
-                    val membrane = shape.buildScreenPath(p, membraneR, reusableZonePath)
-                    drawPath(
-                        path = membrane,
-                        color = color.copy(alpha = (zoneStrokeAlpha * 0.14f * borderAlphaGlobal).coerceAtMost(0.11f)),
-                        style = atmosphereCache.membraneOuterGlowStroke,
-                    )
-                    drawPath(
-                        path = membrane,
-                        color = color.copy(alpha = (zoneStrokeAlpha * 0.28f * borderAlphaGlobal).coerceAtMost(0.20f)),
-                        style = atmosphereCache.membraneMidGlowStroke,
-                    )
-                    drawPath(
-                        path = membrane,
-                        color = color.copy(alpha = (zoneStrokeAlpha * borderAlphaGlobal).coerceAtMost(0.66f)),
-                        style = atmosphereCache.membraneRimStroke,
-                    )
-                    drawPath(
-                        path = membrane,
-                        color = Color.White.copy(alpha = (zoneStrokeAlpha * 0.30f * borderAlphaGlobal).coerceAtMost(0.24f)),
-                        style = atmosphereCache.membraneCoreStroke,
-                    )
+            if (lodProfile.drawSystemMembranes) {
+                for (i in state.systems.indices) {
+                    val system = state.systems[i]
+                    val tel = systemTelemetryById[system.id] ?: continue
+                    if (!tel.hasRealFaction || tel.isPirate) continue
+                    if ((showAlliances || lod == GalaxyZoomLod.MACRO) && system.id in allianceCoveredSystemIds) continue
+                    val shape = systemMembraneShapes[system.id] ?: continue
+                    val px = sysScreenX[i]
+                    val py = sysScreenY[i]
+                    val cullR = membraneR * shape.maxRadiusFactor * 1.32f
+                    if (!isScreenPointVisible(px, py, cullR)) continue
+                    val p = Offset(px, py)
+                    val own = tel.ownPlanets > 0
+                    val isAlly = tel.isAlly
+                    val aiSlot = tel.aiAllianceSlot
+                    val color = when {
+                        own -> accent
+                        isAlly -> VisorColors.VesperaAccent
+                        aiSlot in atmosphereCache.membraneFillAi.indices -> GalaxyAlliancePalette.colorForSlot(aiSlot)
+                        else -> systemColors[system.id] ?: VisorColors.RivalAccent
+                    }
+                    val outerGlowBrush = when {
+                        own -> atmosphereCache.membraneOuterGlowOwn
+                        isAlly -> atmosphereCache.membraneOuterGlowAlly
+                        aiSlot in atmosphereCache.membraneOuterGlowAi.indices -> atmosphereCache.membraneOuterGlowAi[aiSlot]
+                        else -> atmosphereCache.membraneOuterGlowRival
+                    }
+                    val fillBrush = when {
+                        own -> atmosphereCache.membraneFillOwn
+                        isAlly -> atmosphereCache.membraneFillAlly
+                        aiSlot in atmosphereCache.membraneFillAi.indices -> atmosphereCache.membraneFillAi[aiSlot]
+                        else -> atmosphereCache.membraneFillRival
+                    }
+                    // 1) Очень мягкое внешнее свечение территории.
+                    val haloR = membraneR * 1.30f
+                    withTransform({
+                        translate(left = px, top = py)
+                        scale(scaleX = haloR, scaleY = haloR * 0.94f, pivot = Offset.Zero)
+                    }) {
+                        drawCircle(
+                            brush = outerGlowBrush,
+                            radius = 1f,
+                            center = Offset.Zero,
+                            alpha = if (showAlliances) 1.0f else 0.80f,
+                        )
+                    }
+                    // 2) Мягкая градиентная заливка к центру/краю точно по форме органического сплайна.
+                    withTransform({
+                        translate(left = px, top = py)
+                        scale(scaleX = membraneR, scaleY = membraneR, pivot = Offset.Zero)
+                    }) {
+                        drawPath(
+                            path = shape.unitPath,
+                            brush = fillBrush,
+                            alpha = zoneFillAlpha,
+                        )
+                    }
+                    // 3) Тонкий светящийся контур цвета империи/фракции + мягкий ореол штриха.
+                    if (borderAlphaGlobal > 0.02f) {
+                        val membrane = shape.buildScreenPath(p, membraneR, reusableZonePath)
+                        drawPath(
+                            path = membrane,
+                            color = color.copy(alpha = (zoneStrokeAlpha * 0.14f * borderAlphaGlobal).coerceAtMost(0.11f)),
+                            style = atmosphereCache.membraneOuterGlowStroke,
+                        )
+                        drawPath(
+                            path = membrane,
+                            color = color.copy(alpha = (zoneStrokeAlpha * 0.28f * borderAlphaGlobal).coerceAtMost(0.20f)),
+                            style = atmosphereCache.membraneMidGlowStroke,
+                        )
+                        drawPath(
+                            path = membrane,
+                            color = color.copy(alpha = (zoneStrokeAlpha * borderAlphaGlobal).coerceAtMost(0.66f)),
+                            style = atmosphereCache.membraneRimStroke,
+                        )
+                        drawPath(
+                            path = membrane,
+                            color = Color.White.copy(alpha = (zoneStrokeAlpha * 0.30f * borderAlphaGlobal).coerceAtMost(0.24f)),
+                            style = atmosphereCache.membraneCoreStroke,
+                        )
+                    }
                 }
             }
 
-            // --- 5. Органические мембраны влияния альянсов и кластеров ---
-            if (showAlliances) {
+            // --- 5. Органические мембраны 3 смешанных ИИ-альянсов и альянса игрока ---
+            if (showAlliances || lod == GalaxyZoomLod.MACRO) {
                 val borderAlpha = borderAlphaGlobal
+                val allianceModeBoost = if (showAlliances) 1.0f else 0.72f
                 val spanX = (0.60f * w) / (bounds[1] - bounds[0]).toFloat().coerceAtLeast(1e-3f)
                 val spanY = (0.50f * h) / (bounds[3] - bounds[2]).toFloat().coerceAtLeast(1e-3f)
                 for (i in allianceZones.indices) {
@@ -3420,106 +3453,127 @@ fun GalaxyMapLayer(
                     val r = (zone.radius.toFloat() * (spanX + spanY) * 0.5f * zoom).coerceAtLeast(38.dp.toPx())
                     val cullR = r * shape.maxRadiusFactor * 1.32f
                     if (!isScreenPointVisible(p.x, p.y, cullR)) continue
-                    val color = if (zone.own) accent else VisorColors.RivalAccent
-                    val outerGlowBrush = if (zone.own) {
-                        atmosphereCache.membraneOuterGlowOwn
-                    } else {
-                        atmosphereCache.membraneOuterGlowRival
+                    val color = zone.color
+                    val outerGlowBrush = when {
+                        zone.own -> atmosphereCache.membraneOuterGlowOwn
+                        zone.paletteSlot in atmosphereCache.membraneOuterGlowAi.indices ->
+                            atmosphereCache.membraneOuterGlowAi[zone.paletteSlot]
+                        else -> atmosphereCache.membraneOuterGlowRival
                     }
-                    val fillBrush = if (zone.own) {
-                        atmosphereCache.membraneFillOwn
-                    } else {
-                        atmosphereCache.membraneFillRival
+                    val fillBrush = when {
+                        zone.own -> atmosphereCache.membraneFillOwn
+                        zone.paletteSlot in atmosphereCache.membraneFillAi.indices ->
+                            atmosphereCache.membraneFillAi[zone.paletteSlot]
+                        else -> atmosphereCache.membraneFillRival
                     }
                     withTransform({
                         translate(left = p.x, top = p.y)
                         scale(scaleX = r * 1.32f, scaleY = r * 1.22f, pivot = Offset.Zero)
                     }) {
-                        drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero)
+                        drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = allianceModeBoost)
                     }
                     withTransform({
                         translate(left = p.x, top = p.y)
                         scale(scaleX = r, scaleY = r, pivot = Offset.Zero)
                     }) {
-                        drawPath(path = shape.unitPath, brush = fillBrush, alpha = 1.12f)
+                        drawPath(path = shape.unitPath, brush = fillBrush, alpha = 1.12f * allianceModeBoost)
                     }
                     if (borderAlpha > 0.02f) {
                         val organic = shape.buildScreenPath(p, r, reusableZonePath)
                         drawPath(
                             path = organic,
-                            color = color.copy(alpha = 0.085f * borderAlpha),
+                            color = color.copy(alpha = 0.085f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneOuterGlowStroke,
                         )
                         drawPath(
                             path = organic,
-                            color = color.copy(alpha = 0.18f * borderAlpha),
+                            color = color.copy(alpha = 0.18f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneMidGlowStroke,
                         )
                         drawPath(
                             path = organic,
-                            color = color.copy(alpha = 0.58f * borderAlpha),
+                            color = color.copy(alpha = 0.58f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneRimStroke,
                         )
                         drawPath(
                             path = organic,
-                            color = Color.White.copy(alpha = 0.20f * borderAlpha),
+                            color = Color.White.copy(alpha = 0.20f * borderAlpha * allianceModeBoost),
                             style = atmosphereCache.membraneCoreStroke,
                         )
                     }
-                    if (showLabels && lod != GalaxyLod.NEAR) {
+                    if (showLabels && lod != GalaxyZoomLod.TACTICAL) {
                         backdropLabels.add(
                             GalaxyBackdropLabel(
                                 text = "◆ ${zone.tag.uppercase(Locale.US)}",
                                 x = p.x,
-                                y = p.y + r + 5.dp.toPx(),
+                                y = p.y + r * 0.72f + 4.dp.toPx(),
                                 style = atmosphereCache.allianceBackdropStyle,
-                                color = color.copy(alpha = 0.90f),
+                                color = color.copy(alpha = 0.92f),
                             ),
                         )
                     }
                 }
             }
 
-            // --- 6. [V65a] Изящные гиперлинии: мягкий световой акцент у звёзд и деликатный центр (0 аллокаций) ---
+            // --- 6. [V65a/V66b-1] Гиперлинии: в MACRO лёгкие тонкие нити без блума (0 аллокаций) ---
             run {
                 val lineAlpha = (tuner.galaxyLineAlpha.coerceIn(0f, 1f) *
-                    if (lod == GalaxyLod.FAR) 0.80f else 1f).coerceIn(0f, 1f)
+                    if (lod == GalaxyZoomLod.MACRO) 0.76f else 1f).coerceIn(0f, 1f)
                 if (lineAlpha > 0.01f) {
-                    val strokeW = (if (lod == GalaxyLod.NEAR) 1.05.dp else 0.85.dp).toPx()
-                    val glowW = (if (lod == GalaxyLod.NEAR) 3.0.dp else 2.2.dp).toPx()
-                    for (i in hyperlanesIndexed.indices) {
-                        val (u, v) = hyperlanesIndexed[i]
-                        val x1 = sysScreenX[u]
-                        val y1 = sysScreenY[u]
-                        val x2 = sysScreenX[v]
-                        val y2 = sysScreenY[v]
-                        if (!isGalaxySegmentVisible(x1, y1, x2, y2, w, h, margin)) continue
-                        val fromSys = state.systems[u]
-                        val toSys = state.systems[v]
-                        val fromTel = systemTelemetryById[fromSys.id]
-                        val toTel = systemTelemetryById[toSys.id]
-                        val startTerm = when {
-                            fromTel != null && fromTel.ownPlanets > 0 -> atmosphereCache.hyperlaneTerminalOwnBrush
-                            fromTel != null && fromTel.isAlly -> atmosphereCache.hyperlaneTerminalAllyBrush
-                            fromTel != null && fromTel.rivalPlanets > 0 -> atmosphereCache.hyperlaneTerminalRivalBrush
-                            else -> atmosphereCache.hyperlaneTerminalNeutralBrush
+                    if (lodProfile.lightweightHyperlanes) {
+                        val thinStroke = 0.75.dp.toPx()
+                        val macroLaneColor = Color(0xFF72C2EC).copy(alpha = (0.30f * lineAlpha).coerceIn(0f, 1f))
+                        for (i in hyperlanesIndexed.indices) {
+                            val (u, v) = hyperlanesIndexed[i]
+                            val x1 = sysScreenX[u]
+                            val y1 = sysScreenY[u]
+                            val x2 = sysScreenX[v]
+                            val y2 = sysScreenY[v]
+                            if (!isGalaxySegmentVisible(x1, y1, x2, y2, w, h, margin)) continue
+                            drawLine(
+                                color = macroLaneColor,
+                                start = Offset(x1, y1),
+                                end = Offset(x2, y2),
+                                strokeWidth = thinStroke,
+                            )
                         }
-                        val endTerm = when {
-                            toTel != null && toTel.ownPlanets > 0 -> atmosphereCache.hyperlaneTerminalOwnBrush
-                            toTel != null && toTel.isAlly -> atmosphereCache.hyperlaneTerminalAllyBrush
-                            toTel != null && toTel.rivalPlanets > 0 -> atmosphereCache.hyperlaneTerminalRivalBrush
-                            else -> atmosphereCache.hyperlaneTerminalNeutralBrush
+                    } else {
+                        val strokeW = (if (lod == GalaxyZoomLod.TACTICAL) 1.05.dp else 0.85.dp).toPx()
+                        val glowW = (if (lod == GalaxyZoomLod.TACTICAL) 3.0.dp else 2.2.dp).toPx()
+                        for (i in hyperlanesIndexed.indices) {
+                            val (u, v) = hyperlanesIndexed[i]
+                            val x1 = sysScreenX[u]
+                            val y1 = sysScreenY[u]
+                            val x2 = sysScreenX[v]
+                            val y2 = sysScreenY[v]
+                            if (!isGalaxySegmentVisible(x1, y1, x2, y2, w, h, margin)) continue
+                            val fromSys = state.systems[u]
+                            val toSys = state.systems[v]
+                            val fromTel = systemTelemetryById[fromSys.id]
+                            val toTel = systemTelemetryById[toSys.id]
+                            val startTerm = when {
+                                fromTel != null && fromTel.ownPlanets > 0 -> atmosphereCache.hyperlaneTerminalOwnBrush
+                                fromTel != null && fromTel.isAlly -> atmosphereCache.hyperlaneTerminalAllyBrush
+                                fromTel != null && fromTel.rivalPlanets > 0 -> atmosphereCache.hyperlaneTerminalRivalBrush
+                                else -> atmosphereCache.hyperlaneTerminalNeutralBrush
+                            }
+                            val endTerm = when {
+                                toTel != null && toTel.ownPlanets > 0 -> atmosphereCache.hyperlaneTerminalOwnBrush
+                                toTel != null && toTel.isAlly -> atmosphereCache.hyperlaneTerminalAllyBrush
+                                toTel != null && toTel.rivalPlanets > 0 -> atmosphereCache.hyperlaneTerminalRivalBrush
+                                else -> atmosphereCache.hyperlaneTerminalNeutralBrush
+                            }
+                            drawGalaxyHyperlane(
+                                p1 = Offset(x1, y1),
+                                p2 = Offset(x2, y2),
+                                lineAlpha = lineAlpha,
+                                strokeW = strokeW,
+                                glowW = glowW,
+                                startTerminalBrush = startTerm,
+                                endTerminalBrush = endTerm,
+                                cache = atmosphereCache,
+                            )
                         }
-                        drawGalaxyHyperlane(
-                            p1 = Offset(x1, y1),
-                            p2 = Offset(x2, y2),
-                            lineAlpha = lineAlpha,
-                            strokeW = strokeW,
-                            glowW = glowW,
-                            startTerminalBrush = startTerm,
-                            endTerminalBrush = endTerm,
-                            cache = atmosphereCache,
-                        )
                     }
                 }
             }
@@ -3572,7 +3626,7 @@ fun GalaxyMapLayer(
                 }
                 val px = a.x + dirX * progress
                 val py = a.y + dirY * progress
-                val markerSize = (if (lod == GalaxyLod.FAR) 6.dp else 8.dp).toPx()
+                val markerSize = (if (lod == GalaxyZoomLod.MACRO) 6.dp else 8.dp).toPx()
 
                 // Пульсирующий индикатор у цели в фазе ожидания/орбиты.
                 if (isArrived) {
@@ -3608,7 +3662,7 @@ fun GalaxyMapLayer(
                 drawPath(
                     reusableShapePath,
                     color = Color(0xFF040811).copy(alpha = 0.85f * routeAlpha),
-                    style = if (lod == GalaxyLod.FAR) {
+                    style = if (lod == GalaxyZoomLod.MACRO) {
                         atmosphereCache.missionChevronOutlineFarStroke
                     } else {
                         atmosphereCache.missionChevronOutlineNearStroke
@@ -3616,7 +3670,7 @@ fun GalaxyMapLayer(
                 )
                 drawPath(reusableShapePath, color = color.copy(alpha = routeAlpha))
 
-                if (lod != GalaxyLod.FAR && isScreenPointVisible(px, py, 64.dp.toPx())) {
+                if (lod != GalaxyZoomLod.MACRO && isScreenPointVisible(px, py, 64.dp.toPx())) {
                     val tag = when {
                         route.citadelTarget -> "ШТУРМ"
                         isPeacefulRoute -> "РАЗВЕДКА"
@@ -3626,115 +3680,109 @@ fun GalaxyMapLayer(
                         mission.missionType == MissionType.COLONIZE -> "КОЛОН."
                         else -> "РАЗВЕДКА"
                     }
-                    drawLabel(
-                        text = if (isArrived) "$tag · ОРБИТА" else tag,
-                        centerX = px,
-                        topY = py - 22.dp.toPx(),
-                        style = atmosphereCache.missionTagStyle,
-                        color = color,
-                        attempts = 2,
-                    )
-                }
-            }
-
-            // --- 7b. [V63k] Активные авто-маршруты снабжения между системами (0 аллокаций) ---
-            if (galaxyCargoRoutes.isNotEmpty()) {
-                val supplyColor = VisorColors.Gas
-                val cargoAlpha = if (showActivity) 0.92f else 0.62f
-                val dashSteps = atmosphereCache.cargoDashStrokes
-                val dashStepIdx = (((now % 2400L) * dashSteps.size) / 2400L).toInt().coerceIn(0, dashSteps.lastIndex)
-                val cargoDashStroke = dashSteps[dashStepIdx]
-                val pulseT = (now % 3200L).toFloat() / 3200f
-                val arcCullMargin = margin + 20.dp.toPx()
-                for (i in galaxyCargoRoutes.indices) {
-                    val edge = galaxyCargoRoutes[i]
-                    val u = systemIndexById[edge.fromSystem.id]
-                    val v = systemIndexById[edge.toSystem.id]
-                    val a = if (u != null) Offset(sysScreenX[u], sysScreenY[u]) else projectSystem(edge.fromSystem, w, h, zoom, pan)
-                    val b = if (v != null) Offset(sysScreenX[v], sysScreenY[v]) else projectSystem(edge.toSystem, w, h, zoom, pan)
-                    if (!isGalaxySegmentVisible(a.x, a.y, b.x, b.y, w, h, arcCullMargin)) continue
-                    val dx = b.x - a.x
-                    val dy = b.y - a.y
-                    val len = hypot(dx, dy).coerceAtLeast(1e-3f)
-                    val arcOffset = (14.dp.toPx()).coerceAtMost(len * 0.22f)
-                    val ctrlX = (a.x + b.x) * 0.5f - (dy / len) * arcOffset
-                    val ctrlY = (a.y + b.y) * 0.5f + (dx / len) * arcOffset
-                    reusableArcPath.reset()
-                    reusableArcPath.moveTo(a.x, a.y)
-                    reusableArcPath.quadraticTo(ctrlX, ctrlY, b.x, b.y)
-                    drawPath(
-                        path = reusableArcPath,
-                        color = supplyColor.copy(alpha = 0.16f * cargoAlpha),
-                        style = atmosphereCache.cargoGlowStroke,
-                    )
-                    drawPath(
-                        path = reusableArcPath,
-                        color = supplyColor.copy(alpha = 0.78f * cargoAlpha),
-                        style = cargoDashStroke,
-                    )
-                    // Бегущая точка снабжения по квадратичной кривой Безье (from → to).
-                    val oneMinusT = 1f - pulseT
-                    val dotX = oneMinusT * oneMinusT * a.x + 2f * oneMinusT * pulseT * ctrlX + pulseT * pulseT * b.x
-                    val dotY = oneMinusT * oneMinusT * a.y + 2f * oneMinusT * pulseT * ctrlY + pulseT * pulseT * b.y
-                    drawCircle(
-                        color = supplyColor.copy(alpha = 0.92f * cargoAlpha),
-                        radius = (if (lod == GalaxyLod.FAR) 2.5.dp else 3.2.dp).toPx(),
-                        center = Offset(dotX, dotY),
-                    )
-                    if (showLabels && lod != GalaxyLod.FAR) {
-                        val midX = 0.25f * a.x + 0.5f * ctrlX + 0.25f * b.x
-                        val midY = 0.25f * a.y + 0.5f * ctrlY + 0.25f * b.y
-                        if (isScreenPointVisible(midX, midY, 56.dp.toPx())) {
-                            val badgeText = if (edge.routeCount > 1) "АВТО-ГРУЗ ×${edge.routeCount}" else "АВТО-ГРУЗ"
-                            drawLabel(
-                                text = badgeText,
-                                centerX = midX,
-                                topY = midY - 12.dp.toPx(),
-                                style = atmosphereCache.cargoTagStyle,
-                                color = supplyColor,
-                                attempts = 2,
-                            )
-                        }
+                    clipRect(safeLeft, safeTop, safeRight, safeBottom) {
+                        drawLabel(
+                            text = if (isArrived) "$tag · ОРБИТА" else tag,
+                            centerX = px,
+                            topY = py - 22.dp.toPx(),
+                            style = atmosphereCache.missionTagStyle,
+                            color = color,
+                            attempts = 2,
+                        )
                     }
                 }
             }
 
-            // --- 8. Спектральные звёзды систем и орбиты (с точным viewport culling) ---
+            // --- 7b. [V66b-1] Двусторонние (`A ↔ B`), односторонние и паузные авто-маршруты (0 аллокаций) ---
+            if (galaxyAutoRoutes.isNotEmpty()) {
+                clipRect(safeLeft, safeTop, safeRight, safeBottom) {
+                    drawGalaxyAutoRoutes(
+                        edges = galaxyAutoRoutes,
+                        sysScreenX = sysScreenX,
+                        sysScreenY = sysScreenY,
+                        w = w,
+                        h = h,
+                        margin = margin,
+                        nowMs = now,
+                        lod = lod,
+                        showActivity = showActivity,
+                        showCosmos = showCosmos,
+                        showLabels = showLabels,
+                        cache = atmosphereCache,
+                        reusableArcPath = reusableArcPath,
+                        reusableArrowPath = reusableShapePath,
+                        drawRouteLabel = { text, lx, ly, style, col ->
+                            drawLabel(text = text, centerX = lx, topY = ly, style = style, color = col, attempts = 2)
+                        },
+                    )
+                }
+            }
+
+            // --- 8. Спектральные звёзды `StarClass`, чокпоинты и пиратский фронтир (с viewport culling) ---
             val telemetryAlpha = ((zoom - 0.92f) / 0.23f).coerceIn(0f, 1f)
             val nodeScaleClamped = tuner.galaxyNodeScale.coerceIn(0.6f, 1.8f)
             for (i in state.systems.indices) {
                 val system = state.systems[i]
                 val px = sysScreenX[i]
                 val py = sysScreenY[i]
-                val starClass = starClasses[system.id] ?: GalaxyStarClass.G
-                val starCullR = (starClass.haloRadius * 2.4f + 16f).dp.toPx() * nodeScaleClamped
+                val visual = starVisuals[system.id] ?: GalaxyStarVisuals.forClass(system.starClass)
+                val starCullR = (visual.haloRadiusDp * 2.4f + 16f).dp.toPx() * nodeScaleClamped
                 if (!isScreenPointVisible(px, py, starCullR)) continue
                 val p = Offset(px, py)
                 val tel = systemTelemetryById[system.id]
                 val isSelected = system.id == selectedSystemId
                 val hasIncomingRaid = tel?.hasIncomingRaid == true
                 val own = tel != null && tel.ownPlanets > 0
+                val isHome = system.id == homeSystemId
                 val ownerColor = systemColors[system.id] ?: VisorColors.TextDim
-                drawSpectralStar(
-                    center = p,
-                    starClass = starClass,
-                    lod = lod,
-                    ownerColor = ownerColor,
-                    hasOwnColony = own,
-                    selected = isSelected,
-                    isHome = system.id == homeSystemId,
-                    cache = atmosphereCache,
-                    nodeScale = tuner.galaxyNodeScale,
-                    borderAlpha = tuner.galaxyBorderAlpha,
-                    tiltSeed = (system.id.hashCode() and 0x7fffffff).toFloat(),
-                    outerBoost = if (tel?.isOuterStar == true) 1f else 0f,
-                    telemetryAlpha = telemetryAlpha,
-                )
+                if (lodProfile.lightweightStars) {
+                    drawMacroStarNode(
+                        center = p,
+                        visual = visual,
+                        ownerColor = ownerColor,
+                        hasOwnColony = own,
+                        isHome = isHome,
+                        selected = isSelected,
+                        cache = atmosphereCache,
+                        nowMs = now,
+                        nodeScale = nodeScaleClamped,
+                    )
+                } else {
+                    drawSpectralStar(
+                        center = p,
+                        visual = visual,
+                        lod = lod,
+                        ownerColor = ownerColor,
+                        hasOwnColony = own,
+                        selected = isSelected,
+                        isHome = isHome,
+                        cache = atmosphereCache,
+                        nowMs = now,
+                        nodeScale = tuner.galaxyNodeScale,
+                        borderAlpha = tuner.galaxyBorderAlpha,
+                        tiltSeed = (system.id.hashCode() and 0x7fffffff).toFloat(),
+                        outerBoost = if (tel?.isOuterStar == true) 1f else 0f,
+                        telemetryAlpha = telemetryAlpha,
+                    )
+                }
+                // Маркер стратегического чокпоинта (Древнее варп-реле / Пиратская цитадель) на всех зумах.
+                if (system.checkpoint != HyperCheckpoint.NONE) {
+                    drawGalaxyCheckpointMarker(
+                        center = p,
+                        checkpoint = system.checkpoint,
+                        lod = lod,
+                        cache = atmosphereCache,
+                        reusablePath = reusableShapePath,
+                        nowMs = now,
+                    )
+                } else if (tel?.isPirate == true) {
+                    // Пираты вне альянсов: предупреждающее пунктирное кольцо вместо альянсовой мембраны.
+                    drawPirateFrontierMarker(center = p, lod = lod, cache = atmosphereCache)
+                }
                 if (hasIncomingRaid) {
-                    // [A1-fix] На вкладке `АКТИВНОСТЬ` угроза подсвечена сильнее.
                     drawCircle(
                         color = VisorColors.PirateRaid.copy(alpha = if (showActivity) 0.95f else 0.85f),
-                        radius = starClass.haloRadius + 9f,
+                        radius = visual.haloRadiusDp + 9f,
                         center = p,
                         style = if (showActivity) atmosphereCache.raidAlertActiveStroke else atmosphereCache.raidAlertStroke,
                     )
@@ -3751,11 +3799,7 @@ fun GalaxyMapLayer(
             }
 
             // --- 8c. [V64e / V63c-03] Радиальная мини-телеметрия вокруг звёзд на среднем/ближнем зуме ---
-            // Компактные дуги снаружи эллиптических орбит звезды (не перекрывают их):
-            //   верх-лево (195°..265°) — сегменты планет (свои / чужие / фронтир);
-            //   верх-право (280°..345°) — присутствие дислоцированного флота / флагмана;
-            //   низ-лево (115°..165°) — входящий налёт или активные аномалии.
-            if (telemetryAlpha > 0.04f) {
+            if (lodProfile.drawRadialTelemetry && telemetryAlpha > 0.04f) {
                 val baseStroke = atmosphereCache.telemetryBaseStroke
                 val carrierStroke = atmosphereCache.telemetryCarrierStroke
                 val minTelR = (22.5.dp.toPx() * nodeScaleClamped).coerceAtLeast(20.dp.toPx())
@@ -3768,9 +3812,9 @@ fun GalaxyMapLayer(
                     ) continue
                     val px = sysScreenX[i]
                     val py = sysScreenY[i]
-                    val starClass = starClasses[system.id] ?: GalaxyStarClass.G
-                    val telR = (starClass.haloRadius.coerceIn(11f, 16f).dp.toPx() * 1.54f *
-                        (if (lod == GalaxyLod.NEAR) 1.15f else 0.98f) * nodeScaleClamped)
+                    val visual = starVisuals[system.id] ?: GalaxyStarVisuals.forClass(system.starClass)
+                    val telR = (visual.haloRadiusDp.coerceIn(11f, 16f).dp.toPx() * 1.54f *
+                        (if (lod == GalaxyZoomLod.TACTICAL) 1.15f else 0.98f) * nodeScaleClamped)
                         .coerceIn(minTelR, maxTelR)
                     if (!isScreenPointVisible(px, py, telR + 8.dp.toPx())) continue
                     val arcTopLeft = Offset(px - telR, py - telR)
@@ -3846,7 +3890,7 @@ fun GalaxyMapLayer(
             }
 
             // --- 9. Варп-маяки (средний и ближний зум, с viewport culling) ---
-            if (lod != GalaxyLod.FAR && showActivity && state.warpBeacons.isNotEmpty()) {
+            if (lod != GalaxyZoomLod.MACRO && showActivity && state.warpBeacons.isNotEmpty()) {
                 val beaconCull = 24.dp.toPx()
                 for (i in state.systems.indices) {
                     val system = state.systems[i]
@@ -3875,7 +3919,7 @@ fun GalaxyMapLayer(
                 if (!citadel.discoveredByPlayer || !citadel.isActiveAt(now)) continue
                 val p = projectPoint(citadel.gx, citadel.gy, w, h, zoom, pan)
                 if (!isScreenPointVisible(p.x, p.y, citadelCull)) continue
-                val r = if (lod == GalaxyLod.FAR) 9f else 13f
+                val r = if (lod == GalaxyZoomLod.MACRO) 9f else 13f
                 drawCircle(
                     color = VisorColors.PirateRaid.copy(alpha = (0.55f * (1f - citadelPulse)).coerceIn(0f, 1f)),
                     radius = r + 10.dp.toPx() * citadelPulse,
@@ -3898,78 +3942,74 @@ fun GalaxyMapLayer(
                 drawPath(reusableShapePath, color = VisorColors.PirateRaid)
                 if (showLabels) {
                     val remaining = formatDuration((citadel.expiresAtMs - now).coerceAtLeast(0L))
-                    val label = if (lod == GalaxyLod.FAR) "ЦИТ · $remaining" else "ЦИТАДЕЛЬ · $remaining"
-                    drawLabel(
-                        text = label,
-                        centerX = p.x,
-                        topY = p.y + r + 2.dp.toPx(),
-                        style = if (lod == GalaxyLod.NEAR) atmosphereCache.citadelStyleNear else atmosphereCache.citadelStyleFar,
-                        color = VisorColors.PirateRaid,
-                        attempts = 2,
-                    )
+                    val label = if (lod == GalaxyZoomLod.MACRO) "ЦИТ · $remaining" else "ЦИТАДЕЛЬ · $remaining"
+                    clipRect(safeLeft, safeTop, safeRight, safeBottom) {
+                        drawLabel(
+                            text = label,
+                            centerX = p.x,
+                            topY = p.y + r + 2.dp.toPx(),
+                            style = if (lod == GalaxyZoomLod.TACTICAL) atmosphereCache.citadelStyleNear else atmosphereCache.citadelStyleFar,
+                            color = VisorColors.PirateRaid,
+                            attempts = 2,
+                        )
+                    }
                 }
             }
 
-            // --- 11. Подписи систем: LOD по масштабу, viewport culling и 0 покадровых TextStyle.copy ---
+            // --- 11. Подписи систем: 3-уровневый LOD, жёсткий бюджет, bounding-box отсечение и 0 аллокаций ---
             if (showLabels) {
                 val nameStyle = when (lod) {
-                    GalaxyLod.FAR -> atmosphereCache.nameStyleFar
-                    GalaxyLod.MID -> atmosphereCache.nameStyleMid
-                    GalaxyLod.NEAR -> atmosphereCache.nameStyleNear
+                    GalaxyZoomLod.MACRO -> atmosphereCache.nameStyleFar
+                    GalaxyZoomLod.SECTOR -> atmosphereCache.nameStyleMid
+                    GalaxyZoomLod.TACTICAL -> atmosphereCache.nameStyleNear
                 }
                 val subStyle = when (lod) {
-                    GalaxyLod.FAR -> atmosphereCache.subStyleFar
-                    GalaxyLod.MID -> atmosphereCache.subStyleMid
-                    GalaxyLod.NEAR -> atmosphereCache.subStyleNear
+                    GalaxyZoomLod.MACRO -> atmosphereCache.subStyleFar
+                    GalaxyZoomLod.SECTOR -> atmosphereCache.subStyleMid
+                    GalaxyZoomLod.TACTICAL -> atmosphereCache.subStyleNear
                 }
-                var farLabelsPlaced = 0
-                val farLabelBudget = if (demoMode) 0 else 18
-                var midLabelsPlaced = 0
-                val midLabelBudget = 38
-                val labelMarginX = 72.dp.toPx()
-                val labelMarginY = 48.dp.toPx()
-                for (ordIdx in labelOrderIndices.indices) {
-                    val sysIdx = labelOrderIndices[ordIdx]
-                    if (sysIdx < 0) continue
-                    val px = sysScreenX[sysIdx]
-                    val py = sysScreenY[sysIdx]
-                    if (px < -labelMarginX || px > w + labelMarginX ||
-                        py < -labelMarginY || py > h + labelMarginY
-                    ) continue
-                    val system = state.systems[sysIdx]
-                    val tel = systemTelemetryById[system.id]
-                    val starClass = starClasses[system.id] ?: GalaxyStarClass.G
-                    val own = tel != null && tel.ownPlanets > 0
-                    val isHome = system.id == homeSystemId
-                    val isSelected = system.id == selectedSystemId
-                    val bookmarked = system.id in bookmarks
-                    val ownerColor = systemColors[system.id] ?: VisorColors.TextDim
+                var labelsPlaced = 0
+                val labelBudget = lodProfile.maxSystemLabels
+                val labelMarginX = 64.dp.toPx()
+                val labelMarginY = 44.dp.toPx()
+                clipRect(safeLeft, safeTop, safeRight, safeBottom) {
+                    for (ordIdx in labelOrderIndices.indices) {
+                        val sysIdx = labelOrderIndices[ordIdx]
+                        if (sysIdx < 0) continue
+                        val px = sysScreenX[sysIdx]
+                        val py = sysScreenY[sysIdx]
+                        if (px < -labelMarginX || px > w + labelMarginX ||
+                            py < -labelMarginY || py > h + labelMarginY
+                        ) continue
+                        val system = state.systems[sysIdx]
+                        val tel = systemTelemetryById[system.id]
+                        val visual = starVisuals[system.id] ?: GalaxyStarVisuals.forClass(system.starClass)
+                        val own = tel != null && tel.ownPlanets > 0
+                        val isHome = system.id == homeSystemId
+                        val isSelected = system.id == selectedSystemId
+                        val isCheckpoint = system.checkpoint != HyperCheckpoint.NONE
+                        val bookmarked = system.id in bookmarks
+                        val ownerColor = systemColors[system.id] ?: VisorColors.TextDim
+                        val isKeyNode = isSelected || isHome || isCheckpoint || bookmarked
 
-                    val showName = if (demoMode && lod == GalaxyLod.FAR) {
-                        isSelected || isHome
-                    } else {
-                        true
-                    }
-                    val labelTop = py + (starClass.haloRadius.coerceIn(11f, 16f) *
-                        (if (lod == GalaxyLod.NEAR) 1.18f else 0.94f)).dp.toPx() + 4.dp.toPx()
+                        if (bookmarked) {
+                            val bpx = px - 10f
+                            val bpy = py - 14f
+                            reusableShapePath.reset()
+                            reusableShapePath.moveTo(bpx, bpy - 4f)
+                            reusableShapePath.lineTo(bpx + 4f, bpy)
+                            reusableShapePath.lineTo(bpx, bpy + 4f)
+                            reusableShapePath.lineTo(bpx - 4f, bpy)
+                            reusableShapePath.close()
+                            drawPath(reusableShapePath, color = VisorColors.Warning)
+                        }
 
-                    if (bookmarked) {
-                        val bpx = px - 10f
-                        val bpy = py - 14f
-                        reusableShapePath.reset()
-                        reusableShapePath.moveTo(bpx, bpy - 4f)
-                        reusableShapePath.lineTo(bpx + 4f, bpy)
-                        reusableShapePath.lineTo(bpx, bpy + 4f)
-                        reusableShapePath.lineTo(bpx - 4f, bpy)
-                        reusableShapePath.close()
-                        drawPath(reusableShapePath, color = VisorColors.Warning)
-                    }
+                        if (lodProfile.showOnlyKeyLabels && !isKeyNode) continue
+                        if (labelsPlaced >= labelBudget && !isKeyNode) break
 
-                    if (showName) {
-                        val important = isSelected || isHome || own || bookmarked
-                        if (lod == GalaxyLod.FAR && farLabelsPlaced >= farLabelBudget && !important) continue
-                        if (lod == GalaxyLod.MID && midLabelsPlaced >= midLabelBudget && !important) continue
-                        val nameRect = drawLabel(
+                        val labelTop = py + (visual.haloRadiusDp.coerceIn(10f, 16f) *
+                            (if (lod == GalaxyZoomLod.TACTICAL) 1.18f else 0.92f)).dp.toPx() + 4.dp.toPx()
+                        val nameBottom = drawLabel(
                             text = tel?.upperName ?: system.name.uppercase(Locale.US),
                             centerX = px,
                             topY = labelTop,
@@ -3977,19 +4017,21 @@ fun GalaxyMapLayer(
                             color = when {
                                 isSelected -> ownerColor
                                 tel?.hasIncomingRaid == true -> VisorColors.PirateRaid
+                                isCheckpoint && system.checkpoint == HyperCheckpoint.WARP_RELAY -> VisorColors.AccentHighlight
+                                isCheckpoint && system.checkpoint == HyperCheckpoint.PIRATE_CITADEL -> VisorColors.PirateRaid
                                 else -> VisorColors.TextPrimary
                             },
-                            attempts = if (important) 4 else 1,
-                        ) ?: continue
-                        if (lod == GalaxyLod.FAR) farLabelsPlaced++
-                        if (lod == GalaxyLod.MID) midLabelsPlaced++
-                        if (lod != GalaxyLod.FAR && tel != null) {
-                            val subText = if (lod == GalaxyLod.NEAR) tel.subLabelNear else tel.subLabelMid
+                            attempts = if (isKeyNode) lodProfile.maxLabelAttempts else 1,
+                        )
+                        if (!nameBottom.isFinite()) continue
+                        labelsPlaced++
+                        if (lodProfile.showSubLabels && tel != null) {
+                            val subText = if (lod == GalaxyZoomLod.TACTICAL) tel.subLabelNear else tel.subLabelMid
                             if (subText.isNotEmpty()) {
                                 drawLabel(
                                     text = subText,
                                     centerX = px,
-                                    topY = nameRect.bottom + 1.dp.toPx(),
+                                    topY = nameBottom + 1.dp.toPx(),
                                     style = subStyle,
                                     color = if (own) ownerColor else VisorColors.TextSecondary,
                                     pill = false,
@@ -3997,12 +4039,12 @@ fun GalaxyMapLayer(
                             }
                         }
                     }
-                }
-            }
 
-            // --- 12. Подписи фона: секторы и зоны альянсов — только на свободном месте ---
-            for (i in 0 until backdropLabels.size) {
-                drawBackdropLabel(backdropLabels[i])
+                    // --- 12. Подписи фона: секторы и зоны альянсов — только на свободном месте ---
+                    for (i in 0 until backdropLabels.size) {
+                        drawBackdropLabel(backdropLabels[i])
+                    }
+                }
             }
         }
 
@@ -4063,34 +4105,51 @@ fun GalaxyMapLayer(
             }
         }
 
-        // --- Компас: стрелка к дому у края экрана ---
+        // --- Компас: стрелка к выбранной системе / SOL у края экрана с безопасными отступами ---
+        val selectedSysObj = selectedSystemId?.let { systemsById[it] }
         val homeSystem = homeSystemId?.let { systemsById[it] }
-        if (homeSystem != null && maxWPx > 1f && maxHPx > 1f) {
+        if ((selectedSysObj != null || homeSystem != null) && maxWPx > 1f && maxHPx > 1f) {
             val compassZoom = zoomScale.takeIf { it.isFinite() }
                 ?.coerceIn(GALAXY_MIN_SCALE, maxGalaxyScale) ?: 1f
             val compassPan = clampGalaxyPan(panOffset, maxWPx, maxHPx, compassZoom)
-            val homeScreen = projectSystem(homeSystem, maxWPx, maxHPx, compassZoom, compassPan)
-            val onScreen = homeScreen.x in 0f..maxWPx && homeScreen.y in 0f..maxHPx
-            if (!onScreen) {
+            val compassTarget: StarSystem? = when {
+                selectedSysObj != null -> {
+                    val selScreen = projectSystem(selectedSysObj, maxWPx, maxHPx, compassZoom, compassPan)
+                    if (selScreen.x !in 0f..maxWPx || selScreen.y !in 0f..maxHPx) {
+                        selectedSysObj
+                    } else {
+                        homeSystem?.takeIf { hs ->
+                            val hsScreen = projectSystem(hs, maxWPx, maxHPx, compassZoom, compassPan)
+                            hsScreen.x !in 0f..maxWPx || hsScreen.y !in 0f..maxHPx
+                        }
+                    }
+                }
+                else -> homeSystem?.takeIf { hs ->
+                    val hsScreen = projectSystem(hs, maxWPx, maxHPx, compassZoom, compassPan)
+                    hsScreen.x !in 0f..maxWPx || hsScreen.y !in 0f..maxHPx
+                }
+            }
+            if (compassTarget != null) {
+                val targetScreen = projectSystem(compassTarget, maxWPx, maxHPx, compassZoom, compassPan)
                 val viewRect = galaxySafeRect(maxWPx, maxHPx)
                 val safeCenterPoint = safeCenter(maxWPx, maxHPx)
                 val centerX = safeCenterPoint.x
                 val centerY = safeCenterPoint.y
-                val dx = homeScreen.x - centerX
-                val dy = homeScreen.y - centerY
+                val dx = targetScreen.x - centerX
+                val dy = targetScreen.y - centerY
 
                 val halfPillWPx = with(density) { 42.dp.toPx() }
                 val halfPillHPx = with(density) { 12.dp.toPx() }
-                val clearancePx = with(density) { 6.dp.toPx() }
-                val rampPx = with(density) { 28.dp.toPx() }
+                val clearancePx = with(density) { 10.dp.toPx() }
+                val rampPx = with(density) { 32.dp.toPx() }
                 val hudPx = (maxHPx / 640f) * safeHudScale
                 val topBarBottomPx = ((tuner.topMarginDp +
-                    maxOf(tuner.topBarHeightDp, tuner.resTrapezoidHeightDp, tuner.topButtonsSizeDp) + 8f) * hudPx)
+                    maxOf(tuner.topBarHeightDp, tuner.resTrapezoidHeightDp, tuner.topButtonsSizeDp) + 10f) * hudPx)
                     .coerceIn(0f, viewRect.top)
-                val minEdgeX = maxOf(viewRect.left + halfPillWPx + with(density) { 2.dp.toPx() }, with(density) { 52.dp.toPx() })
-                val maxEdgeX = minOf(viewRect.right - halfPillWPx - with(density) { 2.dp.toPx() }, maxWPx - with(density) { 52.dp.toPx() })
-                val minEdgeY = maxOf(topBarBottomPx + halfPillHPx + with(density) { 4.dp.toPx() }, with(density) { 26.dp.toPx() })
-                val maxEdgeY = minOf(viewRect.bottom - halfPillHPx - with(density) { 4.dp.toPx() }, maxHPx - with(density) { 26.dp.toPx() })
+                val minEdgeX = maxOf(viewRect.left + halfPillWPx + with(density) { 4.dp.toPx() }, with(density) { 54.dp.toPx() })
+                val maxEdgeX = minOf(viewRect.right - halfPillWPx - with(density) { 4.dp.toPx() }, maxWPx - with(density) { 54.dp.toPx() })
+                val minEdgeY = maxOf(topBarBottomPx + halfPillHPx + with(density) { 6.dp.toPx() }, with(density) { 34.dp.toPx() })
+                val maxEdgeY = minOf(viewRect.bottom - halfPillHPx - with(density) { 8.dp.toPx() }, maxHPx - with(density) { 52.dp.toPx() })
 
                 val measuredTopStart = actions?.topStartHudBoundsPx
                     ?.takeIf { it.width > 1f && it.height > 1f }
@@ -4109,21 +4168,21 @@ fun GalaxyMapLayer(
                     } else if (showCosmos && hasControlled) {
                         stackBottomHudDp += 32f
                     }
-                    val hasCitadelOrCargoChip = galaxyCargoRoutes.isNotEmpty() ||
+                    val hasCitadelOrCargoChip = galaxyAutoRoutes.isNotEmpty() ||
                         state.pirateCitadels.any { it.discoveredByPlayer && it.isActiveAt(now) }
                     if (hasCitadelOrCargoChip) stackBottomHudDp += 34f
                     if (state.activeRaids.any { it.arrivesAt > now }) stackBottomHudDp += 34f
                     if (prologueBannerVisible) {
                         val prologueTune = tuner.prologueChip
-                        val chipH = maxOf(prologueTune.height, 36f) * prologueTune.scale.coerceIn(0.40f, 2.00f)
-                        stackBottomHudDp += 6f + chipH + prologueTune.offsetY.coerceAtLeast(0f)
+                        val chipH = maxOf(prologueTune.height, 40f) * prologueTune.scale.coerceIn(0.40f, 2.00f)
+                        stackBottomHudDp += 8f + chipH + prologueTune.offsetY.coerceAtLeast(0f)
                     }
-                    val estRightHudDp = 24f + (if (prologueBannerVisible) 268f else 236f) +
+                    val estRightHudDp = 24f + (if (prologueBannerVisible) 276f else 244f) +
                         (if (prologueBannerVisible) tuner.prologueChip.offsetX.coerceAtLeast(0f) else 0f)
                     Rect(
                         left = 0f,
                         top = 0f,
-                        right = (estRightHudDp * hudPx).coerceAtMost(maxWPx * 0.46f),
+                        right = (estRightHudDp * hudPx).coerceAtMost(maxWPx * 0.48f),
                         bottom = (stackBottomHudDp * hudPx).coerceAtMost(maxEdgeY - halfPillHPx),
                     )
                 } else {
@@ -4146,7 +4205,7 @@ fun GalaxyMapLayer(
                             measuredTopStart?.right ?: 0f,
                             measuredPrologue?.right ?: 0f,
                             fallbackRight,
-                        ).coerceAtMost(maxWPx * 0.46f)
+                        ).coerceAtMost(maxWPx * 0.48f)
                         val bottom = maxOf(
                             measuredTopStart?.bottom ?: 0f,
                             measuredPrologue?.bottom ?: 0f,
@@ -4156,8 +4215,21 @@ fun GalaxyMapLayer(
                     }
                     else -> estimatedObstacle
                 }
+                // Верхний правый блок (6 кнопок HUD) и нижний док (`ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`).
+                val topRightObstacle = Rect(
+                    left = (maxWPx - 240f * hudPx).coerceAtLeast(maxWPx * 0.58f),
+                    top = 0f,
+                    right = maxWPx,
+                    bottom = topBarBottomPx,
+                )
+                val bottomCenterObstacle = Rect(
+                    left = (maxWPx * 0.22f),
+                    top = viewRect.bottom,
+                    right = (maxWPx * 0.78f),
+                    bottom = maxHPx,
+                )
 
-                val compassCenterPx = resolveGalaxyCompassCenterPx(
+                val compassCenterPx = resolveGalaxyCompassCenterSafePx(
                     centerX = centerX,
                     centerY = centerY,
                     dx = dx,
@@ -4171,16 +4243,18 @@ fun GalaxyMapLayer(
                     clearancePx = clearancePx,
                     rampPx = rampPx,
                     topLeftObstacle = topLeftObstacle,
+                    topRightObstacle = topRightObstacle,
+                    bottomCenterObstacle = bottomCenterObstacle,
                 )
                 val angleDeg = galaxyHomeDirectionDeg(
-                    dx = homeScreen.x - compassCenterPx.x,
-                    dy = homeScreen.y - compassCenterPx.y,
+                    dx = targetScreen.x - compassCenterPx.x,
+                    dy = targetScreen.y - compassCenterPx.y,
                     centerTolerancePx = 0f,
                 ) ?: galaxyHomeDirectionDeg(dx, dy, centerTolerancePx = 0f) ?: 0f
                 val edgeX = with(density) { compassCenterPx.x.toDp() }
                 val edgeY = with(density) { compassCenterPx.y.toDp() }
 
-                // Дистанция от центра обзора до дома в координатах галактики.
+                // Дистанция от центра обзора до цели в координатах галактики.
                 val viewBaseX = centerX - compassPan.x / compassZoom
                 val viewBaseY = centerY - compassPan.y / compassZoom
                 val padX = viewRect.width * GALAXY_CLUSTER_PAD
@@ -4191,7 +4265,7 @@ fun GalaxyMapLayer(
                     (viewRect.height - 2f * padY).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val viewGx = bounds[0] + nx * (bounds[1] - bounds[0])
                 val viewGy = bounds[2] + ny * (bounds[3] - bounds[2])
-                val distance = hypot(homeSystem.x - viewGx, homeSystem.y - viewGy)
+                val distance = hypot(compassTarget.x - viewGx, compassTarget.y - viewGy)
 
                 Box(
                     modifier = Modifier
@@ -4199,7 +4273,7 @@ fun GalaxyMapLayer(
                         .width(84.dp),
                 ) {
                     VisorPressableBox(
-                        onClick = { centerOnSystem(homeSystem, 1.35f) },
+                        onClick = { centerOnSystem(compassTarget, 1.35f) },
                         accent = accent,
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp),
                     ) {
@@ -4233,227 +4307,34 @@ fun GalaxyMapLayer(
             }
         }
 
-        // --- Панель навигации: поиск по системам/координатам и закладки ---
+        // --- [V66b-1] Панель навигации: поиск с фильтрами, колонии и закладки (`GalaxySearchFilter.kt`) ---
         if (navOpen) {
-            // [V63j] Сдвигаем панель правее левого HUD-визора (~42–51 dp) и даём
-            // запасной горизонтальный padding, чтобы вкладки и поле ввода не прижимались к краю.
             val navStartPad = with(density) { (maxHPx * 0.135f).toDp() }.coerceIn(56.dp, 68.dp)
-            VisorPanel(
+            GalaxyNavSearchPanel(
+                navTab = navTab,
+                onNavTabChange = { navTab = it },
+                query = query,
+                onQueryChange = { query = it },
+                activeFilter = searchFilter,
+                onFilterChange = { searchFilter = it },
+                searchRows = searchRows,
+                bookmarkRows = bookmarkRows,
+                filteredColonies = filteredColonies,
+                hasAnyColonies = colonyRows.isNotEmpty(),
+                bookmarks = bookmarks,
+                onToggleBookmark = { id ->
+                    bookmarks = if (id in bookmarks) bookmarks - id else bookmarks + id
+                },
+                onSelectSystem = { system ->
+                    centerOnSystem(system, 1.6f)
+                    navOpen = false
+                },
+                onClose = { navOpen = false },
+                accent = accent,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = navStartPad, top = 128.dp)
-                    .width(284.dp),
-                accent = accent,
-                consumeClicks = true,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                frameRes = R.drawable.hud_modal_frame_compact,
-            ) {
-                VisorModalHeader(
-                    title = when (navTab) {
-                        GalaxyNavTab.COLONIES -> "КОЛОНИИ"
-                        GalaxyNavTab.SEARCH -> "ПОИСК"
-                        GalaxyNavTab.BOOKMARKS -> "ЗАКЛАДКИ"
-                    },
-                    hudIcon = when (navTab) {
-                        GalaxyNavTab.COLONIES -> HudIcons.NavBase
-                        GalaxyNavTab.SEARCH -> HudIcons.Search
-                        GalaxyNavTab.BOOKMARKS -> HudIcons.Bookmark
-                    },
-                    accent = accent,
-                    onClose = { navOpen = false },
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    VisorTab(
-                        label = "Колонии",
-                        selected = navTab == GalaxyNavTab.COLONIES,
-                        // Сброс строки поиска: координаты из «Поиска» не должны
-                        // прятать колонии под «НИЧЕГО НЕ НАЙДЕНО».
-                        onClick = { navTab = GalaxyNavTab.COLONIES; query = "" },
-                        accent = accent,
-                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                    VisorTab(
-                        label = "Поиск",
-                        selected = navTab == GalaxyNavTab.SEARCH,
-                        onClick = { navTab = GalaxyNavTab.SEARCH; query = "" },
-                        accent = accent,
-                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                    VisorTab(
-                        label = "Закладки",
-                        selected = navTab == GalaxyNavTab.BOOKMARKS,
-                        onClick = { navTab = GalaxyNavTab.BOOKMARKS; query = "" },
-                        accent = accent,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
-
-                if (navTab != GalaxyNavTab.BOOKMARKS) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .background(VisorColors.BgDeep, RoundedCornerShape(2.dp))
-                            .border(1.dp, VisorColors.BorderSubtle, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                    ) {
-                        if (query.isEmpty()) {
-                            VisorText(
-                                if (navTab == GalaxyNavTab.COLONIES) {
-                                    "ФИЛЬТР ПО СИСТЕМЕ ИЛИ КОЛОНИИ"
-                                } else {
-                                    "ИМЯ ИЛИ КООРД. · 12.4, -8.1"
-                                },
-                                style = VisorType.micro,
-                                color = VisorColors.TextSecondary,
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = VisorType.telemetry.copy(color = VisorColors.TextPrimary),
-                            cursorBrush = SolidColor(VisorColors.AccentHighlight),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                if (navTab == GalaxyNavTab.COLONIES) {
-                    // [V27-12] Мои колонии: тап по строке центрирует карту на
-                    // системе колонии и закрывает панель.
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .heightIn(max = 132.dp),
-                    ) {
-                        if (filteredColonies.isEmpty()) {
-                            item {
-                                VisorText(
-                                    if (colonyRows.isEmpty()) "СВОИХ КОЛОНИЙ НЕТ" else "НИЧЕГО НЕ НАЙДЕНО",
-                                    style = VisorType.micro,
-                                    color = VisorColors.TextSecondary,
-                                )
-                            }
-                        }
-                        items(filteredColonies, key = { it.first.id }) { (planet, system) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .pointerInput(planet.id, system.id) {
-                                        detectTapGestures {
-                                            centerOnSystem(system, 1.6f)
-                                            navOpen = false
-                                        }
-                                    }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                VisorIcon(
-                                    imageVector = VisorIcons.NavBase,
-                                    tint = accent,
-                                    size = 12.dp,
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    VisorText(
-                                        planet.name.uppercase(Locale.US),
-                                        style = VisorType.micro,
-                                        color = VisorColors.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                    VisorText(
-                                        "${system.name.uppercase(Locale.US)} · ШТАБ ${planet.hqLevel}",
-                                        style = VisorType.micro.copy(fontSize = 7.sp),
-                                        color = VisorColors.TextSecondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                                VisorIcon(
-                                    imageVector = VisorIcons.NavGalaxy,
-                                    tint = VisorColors.TextDim,
-                                    size = 10.dp,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val rows = if (navTab == GalaxyNavTab.SEARCH) searchResults else bookmarkSystems
-                // [V34-07] Результаты «Поиска» и «Закладки» рисуются одним
-                // списком; раньше условие `== BOOKMARKS` оставляло поиск пустым.
-                if (navTab != GalaxyNavTab.COLONIES) LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .heightIn(max = 116.dp),
-                ) {
-                    if (rows.isEmpty()) {
-                        item {
-                            VisorText(
-                                when {
-                                    navTab != GalaxyNavTab.SEARCH -> "ЗАКЛАДОК НЕТ"
-                                    query.isBlank() -> "ВВЕДИТЕ ИМЯ ИЛИ КООРДИНАТЫ"
-                                    else -> "НИЧЕГО НЕ НАЙДЕНО"
-                                },
-                                style = VisorType.micro,
-                                color = VisorColors.TextSecondary,
-                                modifier = Modifier.padding(horizontal = 2.dp),
-                            )
-                        }
-                    }
-                    items(rows, key = { it.id }) { system ->
-                        val bookmarked = system.id in bookmarks
-                        val isOwn = system.id in ownSystemIds
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .pointerInput(system.id) {
-                                        detectTapGestures { centerOnSystem(system, 1.6f) }
-                                    }
-                                    .padding(end = 4.dp),
-                            ) {
-                                Column {
-                                    VisorText(
-                                        system.name.uppercase(Locale.US),
-                                        style = VisorType.micro,
-                                        color = if (isOwn) accent else VisorColors.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                    val tag = allianceTagBySystem[system.id]
-                                    VisorText(
-                                        buildString {
-                                            append(String.format(Locale.US, "%.1f, %.1f", system.x, system.y))
-                                            if (!tag.isNullOrBlank()) append(" · @${tag.uppercase(Locale.US)}")
-                                        },
-                                        style = VisorType.micro.copy(fontSize = 7.sp),
-                                        color = VisorColors.TextSecondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            VisorIconButton(
-                                icon = VisorIcons.Star,
-                                contentDescription = if (bookmarked) "Убрать из закладок" else "В закладки",
-                                onClick = {
-                                    bookmarks = if (bookmarked) bookmarks - system.id else bookmarks + system.id
-                                },
-                                accent = if (bookmarked) VisorColors.Warning else VisorColors.TextSecondary,
-                                size = 24.dp,
-                            )
-                        }
-                    }
-                }
-            }
+                    .padding(start = navStartPad, top = 112.dp),
+            )
         }
 
         if (showHeaderLabel) {

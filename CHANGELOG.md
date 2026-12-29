@@ -2,6 +2,14 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[V66a-1]` — Большая Галактика на 24 системы, гиперсеть с чокпоинтами, `StarClass`, смешанные ИИ-альянсы и GOFA-газовые гиганты (`ff151e9`, `core/` + тесты + доки, без `UNLOCK`; минимальная ветка `GAS_ANOMALY` в `androidApp/.../MapLayers.kt`):**
+  - Генератор `GalaxyGenerator`: 24 системы в сетке `A1..P24` (ядро `SOL`/`Kepler`/`Vega`/`Orion` сохранено), связная гиперсеть с 100% достижимостью из `SOL`, 3–5 планет на систему, градиент ценности к фронтиру; чокпоинты — варп-реле `Kepler Reach` и `Vega Drift`, пиратская цитадель `Deneb Expanse`; пиратский фронтир: `deneb`, `betelgeuse`, `regulus`, `fomalhaut`, `tarazed`, `mira`.
+  - `StarClass` (Вариант A): `G`, `A`, `K`, `M`, `F`, `PULSAR`, `BINARY` влияет только на биомы и таблицу/редкость аномалий (`GAS_ANOMALY`), без скрытых боевых/экономических штрафов.
+  - Смешанные ИИ-альянсы: 6 ботов в 3 межрасовых альянсах — `Vespera Compact` (`Nyx Ardent` VESPERA + `Brann Holt` AEGIS), `Aegis Accord` (`Iris Vale` AEGIS + `Krios Dain` XYLAR), `Xylar Vanguard` (`Mimir Ash` XYLAR + `Sable Vex` VESPERA); `AiEmpireExpansion.tick` (30-мин окна, детерминизм) отстраивает базы и расширяется только на свободные твёрдые планеты, соблюдая `RookieShield` и неприкосновенность домашней системы игрока.
+  - Пираты строго вне альянсов: инвариант `Alliance` + отказы `PIRATES_FORBIDDEN` при создании/вступлении/приёме заявки.
+  - GOFA: `Biome.GAS_GIANT` неколонизируем/незахватываем, без орбитальных слотов и построек; у газовых гигантов детерминированно повышен шанс богатых мирных газовых аномалий (разовый пакет `GAS` за вылет без складов/перевозок).
+  - Сейвы: `CURRENT_SAVE_SCHEMA_VERSION = 2`; старые 4-системные сейвы схемы 1 и JSON без поля версии чисто сбрасываются в новый 24-системный сид; новые `@Serializable`-поля имеют безопасные дефолты.
+  - Тесты: `Galaxy24GeneratorTest`, `AiAlliancesAndPiratesTest`, `GasGiantGofaRulesTest`, `SaveSchemaResetTest`; проверки: `./gradlew test --rerun-tasks` — **523 PASSED, 0 FAILED**; `./gradlew -p androidApp compileDebugKotlin` — BUILD SUCCESSFUL; `git diff --check` чисто; `check_locks.py` OK.
 - **`[V65g]` — Срочный хотфикс P0/P1 ядра (`core/` + тесты + доки, без `UNLOCK`, `androidApp/` не тронут):**
   - Оффлайн: `ServerTickResolver.alignClockAfterOffline` после суточного капа выставляет `serverTimestamp`, метки складов и просроченные очереди по реальному `nowMs`; `LocalAuthoritativeServer.init` использует `start` для `DailyContracts.ensureCurrentDay`. Убраны хвост `31ч 30м` и повторный 24ч-догон, а с ним дубль `+10 VC` (рейд на `DERELICT_CRUISER`).
   - Ускорения: `SpeedupRules.freeMinTotalDurationMs = 120_000L` — `0 VC` за `<= 60с` только при полной длительности `> 2 мин`; `BusyQueueInterceptRules` и обработчики ускорений передают полную длительность. Аудит кривой `base * 1.45^(ур-1) / (1 + 0.04*HQ)` уровней `1..10` — аномалий нет.
