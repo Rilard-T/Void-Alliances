@@ -126,11 +126,13 @@ internal fun BaseHudSection(
     val basePlanet = hudState.basePlanet
     val accent = hudState.accent
     val now = hudState.now
-    val hudDockIcons = mapOf(
-        HudTab.GALAXY to HudIcons.NavGalaxy,
-        HudTab.SYSTEM to HudIcons.NavSystem,
-        HudTab.BASE to HudIcons.NavBase,
-    )
+    val hudDockIcons = remember {
+        mapOf(
+            HudTab.GALAXY to HudIcons.NavGalaxy,
+            HudTab.SYSTEM to HudIcons.NavSystem,
+            HudTab.BASE to HudIcons.NavBase,
+        )
+    }
     val hudAction: @Composable (Int, String?, Color?, () -> Unit) -> Unit =
         { icon, badgeText, badgeColor, action ->
             HudIconButton(

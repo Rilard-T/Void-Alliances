@@ -3145,8 +3145,9 @@ fun PrologueHudChip(
     modifier: Modifier = Modifier,
     target: TunerTarget? = TunerTarget.PROLOGUE_CHIP,
     compact: Boolean = false,
+    animatePulse: Boolean = true,
 ) {
-    val pulse = if (hasClaimable) {
+    val pulse = if (hasClaimable && animatePulse) {
         val transition = rememberInfiniteTransition(label = "prologueClaimPulse")
         val value by transition.animateFloat(
             initialValue = 0.58f,

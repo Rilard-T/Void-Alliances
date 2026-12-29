@@ -1126,6 +1126,7 @@ fun VoidAlliancesApp(
                             selectedMissionId = selectedMissionId,
                             selectedStationedFleetPlanetId = selectedStationedFleetPlanetId,
                             showLabels = showMapLabels || mapLabelsAlpha > 0.01f,
+                            projectionActive = (showMapLabels || mapLabelsAlpha > 0.01f) && !modalOpen && !splashVisible,
                             labelInsets = safeInsets,
                             now = now,
                             modifier = Modifier
@@ -1142,6 +1143,7 @@ fun VoidAlliancesApp(
                                 projection = projection,
                                 selectedAnomalyId = selectedAnomalyId,
                                 hideSelectedLabel = drawerOpen,
+                                projectionActive = !modalOpen && !splashVisible,
                                 onAnomaly = { anomaly ->
                                     clearSelection()
                                     selectedAnomalyId = anomaly.id
@@ -1204,42 +1206,68 @@ fun VoidAlliancesApp(
             }
 
             // --- 2. Основной адаптивный HUD визора поверх OpenGL-сцены (zIndex 10f) ---
-            val ownedPlanets = state.planets.filter { it.ownerId == state.player.id }
+            val ownedPlanets = remember(state.planets, state.player.id) {
+                state.planets.filter { it.ownerId == state.player.id }
+            }
             val ownedPlanetIds = remember(ownedPlanets) { ownedPlanets.mapTo(HashSet()) { it.id } }
             val ownedSystems = remember(state.systems, ownedPlanets) {
                 state.systems.filter { sys -> ownedPlanets.any { it.systemId == sys.id } }
             }
             val homeSystemId = ownedPlanets.firstOrNull()?.systemId ?: state.systems.firstOrNull()?.id
-            val empireAlertLevel = remember(ownedPlanets, state.activeRaids, now) {
+            val raidAlertTimeBucket = if (state.activeRaids.isEmpty()) 0L else now / 1_000L
+            val empireAlertLevel = remember(ownedPlanets, state.activeRaids, raidAlertTimeBucket) {
                 computeEmpireAlertLevel(ownedPlanets, ownedPlanetIds, state.activeRaids, now)
             }
             val productionTooltipText = remember(scale, ownPlanet, ownedPlanets, state.player.faction, balanceConfig, state.techTree) {
                 computeProductionTooltipText(scale, ownPlanet, ownedPlanets, state.player.faction, balanceConfig, state.techTree)
             }
-            val unreadEmpireEvents = state.empireEvents.count {
-                !isEmptyOfflineSummaryEvent(it) && it.id !in seenEmpireEventIds
+            val unreadEmpireEvents = remember(state.empireEvents, seenEmpireEventIds) {
+                state.empireEvents.count {
+                    !isEmptyOfflineSummaryEvent(it) && it.id !in seenEmpireEventIds
+                }
             }
-            val hasRaidUnread = state.empireEvents.any {
-                !isEmptyOfflineSummaryEvent(it) &&
-                    it.id !in seenEmpireEventIds &&
-                    (it.kind == EmpireEventKind.PIRATE_RAID || it.kind == EmpireEventKind.PIRATE_RAID_WARNING)
+            val hasRaidUnread = remember(state.empireEvents, seenEmpireEventIds) {
+                state.empireEvents.any {
+                    !isEmptyOfflineSummaryEvent(it) &&
+                        it.id !in seenEmpireEventIds &&
+                        (it.kind == EmpireEventKind.PIRATE_RAID || it.kind == EmpireEventKind.PIRATE_RAID_WARNING)
+                }
             }
-            val activeSystemName = activeSystemId?.let { state.system(it)?.name } ?: "—"
-            val scaleHeaderLabel = computeScaleHeaderLabel(
-                scale = scale,
-                activeSystemName = activeSystemName,
-                ownPlanetName = ownPlanet?.name,
-                galaxyDemoEnabled = galaxyDemoEnabled,
-                systemsCount = state.systems.size,
-            )
+            val activeSystemName = remember(state.systems, activeSystemId) {
+                activeSystemId?.let { state.system(it)?.name } ?: "—"
+            }
+            val scaleHeaderLabel = remember(scale, activeSystemName, ownPlanet?.name, galaxyDemoEnabled, state.systems.size) {
+                computeScaleHeaderLabel(
+                    scale = scale,
+                    activeSystemName = activeSystemName,
+                    ownPlanetName = ownPlanet?.name,
+                    galaxyDemoEnabled = galaxyDemoEnabled,
+                    systemsCount = state.systems.size,
+                )
+            }
 
-            val pendingAllianceApps = state.playerAlliance()?.pendingApplications?.size ?: 0
-            // [V67b] Единый источник истины для счётчика Пролога на HUD и в модалке.
-            val prologueStatus = PrologueTracker.status(state)
-            // [QA-08] Бейджи разделов верхнего HUD: сколько контрактов можно взять
-            // и сколько технологий доступно к исследованию прямо сейчас.
-            val availableContracts = computeAvailableContractsCount(state)
-            val availableTech = computeAvailableTechCount(state)
+            val pendingAllianceApps = remember(state.alliances, state.player.id) {
+                state.playerAlliance()?.pendingApplications?.size ?: 0
+            }
+            // [V67b/V67c] Единый кэшированный источник истины для счётчика Пролога на HUD и в модалке.
+            val prologueStatus = remember(
+                state.planets,
+                state.fleets,
+                state.techTree,
+                state.contracts.standings,
+                state.player.claimedPrologueSteps,
+                state.player.prologueDismissed,
+                state.player.hasDispatchedFleet,
+                state.balanceConfig.prologue,
+            ) { PrologueTracker.status(state) }
+            // [QA-08/V67c] Бейджи разделов верхнего HUD в `remember` (не пересчитываются каждые 500 мс).
+            val contractsTimeBucket = state.serverTimestamp / 5_000L
+            val availableContracts = remember(state.contracts, state.planets, state.player.id, contractsTimeBucket) {
+                computeAvailableContractsCount(state)
+            }
+            val availableTech = remember(state.techTree, state.planets, state.player.id) {
+                computeAvailableTechCount(state)
+            }
             val speedLabel = SimulationSpeed.labelFor(state.timeScale)
             // [V41] Живой счётчик карточки `ФЛОТ` в нижнем доке.
             val hudFleetCount = remember(state.fleets, ownedPlanets, state.player.id) {
@@ -1247,20 +1275,22 @@ fun VoidAlliancesApp(
             }
             // [V46] Единый верхний/нижний запас от верхнего бара и блока `ОПЕРАЦИИ`:
             // HudOverlay уже добавляет `24 dp` по периметру для угловых слотов.
-            val hudInsets = computeHudSafeInsets(hudTunerConfig)
+            val hudInsets = remember(hudTunerConfig) { computeHudSafeInsets(hudTunerConfig) }
             val safeTopBelowBar = hudInsets.safeTopBelowBar
             val hudTopInsetBelowBar = hudInsets.hudTopInsetBelowBar
             val safeBottomAboveOps = hudInsets.safeBottomAboveOps
             val hudBottomInsetAboveOps = hudInsets.hudBottomInsetAboveOps
-            // [V41a] Один обработчик скорости для нового верхнего бара.
-            val cycleSimulationSpeed: () -> Unit = {
-                val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
-                val transport = game as? com.voidalliances.core.transport.LocalServerTransport
-                scope.launch {
-                    runCatching {
-                        transport?.submitCommand(
-                            com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
-                        )
+            // [V41a/V67c] Стабильный обработчик скорости для верхнего бара.
+            val cycleSimulationSpeed: () -> Unit = remember(game, scope) {
+                {
+                    val nextScale = SimulationSpeed.nextScale(game.state.value.timeScale)
+                    val transport = game as? com.voidalliances.core.transport.LocalServerTransport
+                    scope.launch {
+                        runCatching {
+                            transport?.submitCommand(
+                                com.voidalliances.core.protocol.SetSimulationSpeedCommand(scale = nextScale),
+                            )
+                        }
                     }
                 }
             }
@@ -2054,6 +2084,11 @@ fun VoidAlliancesApp(
                     )
                 }
             }
+        // [V67c] Встроенный `Термо / FPS монитор` из DEV MENU (0 нагрузки при выключенном тумблере).
+        ThermalMonitorHost(
+            suppressed = splashVisible,
+            modifier = Modifier.zIndex(95f),
+        )
         // [V44b] Тюнер живёт в корневом слое поверх HUD и шторок: он не
         // зависит от `modalOpen`, поэтому чип и панель не исчезают вместе
         // с `DEV MENU`.

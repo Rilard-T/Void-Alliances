@@ -665,19 +665,31 @@ fun RemotePlanetActionContent(
         state.system(liveTargetPlanet.systemId)?.starClass == StarClass.PULSAR
     val isColonizeTarget = !isOwnTarget && liveTargetPlanet.ownerId == null && !isGasGiantTarget && !isPulsarDebrisTarget
     val owner = liveTargetPlanet.ownerId?.let { state.playerById(it) }
-    val intelView: PlanetIntelView? = remember(state, liveTargetPlanet.id, now) {
+    val planetIntelEntry = state.planetIntel[liveTargetPlanet.id]
+    val intelBucket = if (isOwnTarget || planetIntelEntry == null) 0L else now / 5_000L
+    val intelView: PlanetIntelView? = remember(
+        liveTargetPlanet,
+        planetIntelEntry,
+        state.player.id,
+        state.alliances,
+        intelBucket,
+    ) {
         resolvePlanetIntelView(state, liveTargetPlanet.id, now)
     }
     val isFriendlyTarget = isOwnTarget || (intelView?.friendly == true)
     val isHostileTarget = !isFriendlyTarget && liveTargetPlanet.ownerId != null && !isGasGiantTarget && !isPulsarDebrisTarget
-    val commanderLevel = CommanderProgression.level(state)
+    val commanderLevel = remember(state.planets, state.techTree, state.contracts.standings, state.player) {
+        CommanderProgression.level(state)
+    }
     val colonyLimit = CommanderProgression.maxColoniesForLevel(commanderLevel)
-    val ownedColoniesCount = state.planets.count { it.ownerId == state.player.id }
+    val ownedColoniesCount = ownedPlanetIds.size
     val colonyLimitReached = isColonizeTarget && ownedColoniesCount >= colonyLimit
     val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
     // Протекторат ограничивает игрока, а не цель: пока ШТАБ игрока ниже порога,
     // PvP-атаки недоступны. NPC-планеты и свои планеты не блокируются.
-    val ownHq = state.planets.filter { it.ownerId == state.player.id }.maxOfOrNull { it.hqLevel } ?: 0
+    val ownHq = remember(state.planets, state.player.id) {
+        state.planets.filter { it.ownerId == state.player.id }.maxOfOrNull { it.hqLevel } ?: 0
+    }
     val underProtectorate = owner != null && !isOwnTarget && ownHq < minCaptureHq
 
     // [V66b-2] GOFA-модель: газовый гигант — чистая компактная инфо-карточка без штурма, колонизации и слотов.
@@ -1037,24 +1049,39 @@ fun RemotePlanetActionContent(
     }
     val combatAvailable = FleetLoadout.combatShips(availableShips)
     val transportAvailable = FleetLoadout.transportShips(availableShips)
-    val transportsInTransit = state.fleets
-        .filter { it.ownerId == state.player.id && it.missionType == MissionType.TRANSPORT }
-        .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
+    val transportsInTransit = remember(state.fleets, state.player.id) {
+        state.fleets
+            .filter { it.ownerId == state.player.id && it.missionType == MissionType.TRANSPORT }
+            .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
+    }
     val combatSelectedFleet = FleetLoadout.combatShips(selectedFleet)
     val transportSelectedFleet = FleetLoadout.transportShips(selectedFleet)
-    // [V65d-1 / V66b-2] Живая оценка шансов боя (`CombatOddsRules`) с учётом свежести разведки GOFA.
+    // [V65d-1 / V66b-2 / V67c] Живая оценка шансов боя (`CombatOddsRules`) в `remember`.
     val defenderFaction = owner?.faction ?: Faction.PIRATES
-    val planetCombatOdds: CombatOddsEstimate? = when {
-        isOwnTarget || isColonizeTarget || combatSelectedFleet.isEmpty() -> null
-        else -> CombatOddsRules.estimatePlanetAssault(
-            planet = liveTargetPlanet,
-            attackerShips = combatSelectedFleet,
-            attackerTroops = selectedTroops,
-            attackerFaction = state.player.faction,
-            defenderFaction = defenderFaction,
-            attackerTech = state.techTree,
-            scoutFreshness = if (isFriendlyTarget) ScoutFreshness.FRESH else (intelView?.freshness ?: ScoutFreshness.NONE),
-        )
+    val effectiveFreshness = if (isFriendlyTarget) ScoutFreshness.FRESH else (intelView?.freshness ?: ScoutFreshness.NONE)
+    val planetCombatOdds: CombatOddsEstimate? = remember(
+        isOwnTarget,
+        isColonizeTarget,
+        liveTargetPlanet,
+        combatSelectedFleet,
+        selectedTroops,
+        state.player.faction,
+        defenderFaction,
+        state.techTree,
+        effectiveFreshness,
+    ) {
+        when {
+            isOwnTarget || isColonizeTarget || combatSelectedFleet.isEmpty() -> null
+            else -> CombatOddsRules.estimatePlanetAssault(
+                planet = liveTargetPlanet,
+                attackerShips = combatSelectedFleet,
+                attackerTroops = selectedTroops,
+                attackerFaction = state.player.faction,
+                defenderFaction = defenderFaction,
+                attackerTech = state.techTree,
+                scoutFreshness = effectiveFreshness,
+            )
+        }
     }
     // [QA-02] Носитель не участвует в выборе счётчиков `− / + / MAX` ни в одном
     // режиме вылета: он закреплён в шапке ядра флота (штурм, аномалия, переброска).

@@ -35,6 +35,20 @@ object PlanetLightSettings {
     // [V67a] QA-переключатель «Пауза орбит (3D)» в DEV MENU (по умолчанию выключен).
     @Volatile var pauseOrbits3D: Boolean = false
 
+    // [V67c] Переключатель «Термо / FPS монитор» в DEV MENU (по умолчанию выключен — 0 нагрузки).
+    private val _showThermalMonitorFlow = MutableStateFlow(false)
+    val showThermalMonitorFlow: StateFlow<Boolean> = _showThermalMonitorFlow.asStateFlow()
+    @Volatile var showThermalMonitor: Boolean = false
+        private set
+
+    fun setShowThermalMonitor(enabled: Boolean) {
+        showThermalMonitor = enabled
+        _showThermalMonitorFlow.value = enabled
+        if (!enabled) {
+            RenderTelemetry.resetFpsCounter()
+        }
+    }
+
     const val KEY_UI_THEME = "ui_theme"
     const val DEFAULT_UI_THEME = "BY_SPECIES"
     private val _uiThemeFlow = MutableStateFlow(DEFAULT_UI_THEME)
@@ -113,4 +127,45 @@ object PlanetLightSettings {
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}
+
+/**
+ * [V67c] Сверхлёгкая телеметрия 3D-рендера для встроенного `Термо / FPS монитора`.
+ * При выключенном [PlanetLightSettings.showThermalMonitor] счётчик кадров не работает
+ * и не создаёт никаких аллокаций или циклов.
+ */
+object RenderTelemetry {
+    @Volatile var glActive: Boolean = false
+    @Volatile var measuredGlFps: Int = 0
+    private var windowStartNs: Long = 0L
+    private var windowFrames: Int = 0
+
+    fun onLoopStateChanged(active: Boolean) {
+        glActive = active
+        if (!active) {
+            resetFpsCounter()
+        }
+    }
+
+    fun resetFpsCounter() {
+        measuredGlFps = 0
+        windowStartNs = 0L
+        windowFrames = 0
+    }
+
+    fun recordGlFrame(nowNanos: Long) {
+        if (!PlanetLightSettings.showThermalMonitor) return
+        if (windowStartNs == 0L) {
+            windowStartNs = nowNanos
+            windowFrames = 1
+            return
+        }
+        windowFrames++
+        val elapsed = nowNanos - windowStartNs
+        if (elapsed >= 1_000_000_000L) {
+            measuredGlFps = ((windowFrames * 1_000_000_000L) / elapsed).toInt()
+            windowFrames = 0
+            windowStartNs = nowNanos
+        }
+    }
 }

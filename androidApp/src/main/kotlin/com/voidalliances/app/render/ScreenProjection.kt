@@ -146,15 +146,19 @@ class ScreenProjection(val count: Int) {
  * рекомпозиции и layout-прохода.
  */
 @Composable
-fun rememberProjectionSnapshotState(projection: ScreenProjection?): State<ProjectionSnapshot> {
+fun rememberProjectionSnapshotState(
+    projection: ScreenProjection?,
+    active: Boolean = true,
+): State<ProjectionSnapshot> {
     val state = remember(projection) {
         mutableStateOf(projection?.currentSnapshot ?: ProjectionSnapshot.EMPTY)
     }
-    LaunchedEffect(projection) {
-        val active = projection ?: return@LaunchedEffect
+    LaunchedEffect(projection, active) {
+        if (!active) return@LaunchedEffect
+        val proj = projection ?: return@LaunchedEffect
         var seenRevision = state.value.revision
         while (true) {
-            val snap = active.currentSnapshot
+            val snap = proj.currentSnapshot
             if (snap.revision != seenRevision) {
                 seenRevision = snap.revision
                 state.value = snap
@@ -171,15 +175,20 @@ fun rememberProjectionSnapshotState(projection: ScreenProjection?): State<Projec
  * recomposing the whole map HUD twice as often as the scene changes.
  */
 @Composable
-fun rememberProjectionFrame(projection: ScreenProjection?): FloatArray {
+fun rememberProjectionFrame(
+    projection: ScreenProjection?,
+    active: Boolean = true,
+): FloatArray {
     val frame by produceState(
         initialValue = projection?.snapshot() ?: FloatArray(0),
         key1 = projection,
+        key2 = active,
     ) {
-        val active = projection ?: return@produceState
+        if (!active) return@produceState
+        val proj = projection ?: return@produceState
         var seenRevision = -1L
         while (true) {
-            val snap = active.currentSnapshot
+            val snap = proj.currentSnapshot
             if (snap.revision != seenRevision) {
                 seenRevision = snap.revision
                 value = snap.coords

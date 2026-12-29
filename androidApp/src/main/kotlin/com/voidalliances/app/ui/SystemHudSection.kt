@@ -134,12 +134,16 @@ internal fun SystemHudSection(
     val state = hudState.state
     val accent = hudState.accent
     val now = hudState.now
-    val hudResources = state.empireResources()
-    val hudDockIcons = mapOf(
-        HudTab.GALAXY to HudIcons.NavGalaxy,
-        HudTab.SYSTEM to HudIcons.NavSystem,
-        HudTab.BASE to HudIcons.NavBase,
-    )
+    val hudResources = remember(state.planets, state.player) {
+        state.empireResources()
+    }
+    val hudDockIcons = remember {
+        mapOf(
+            HudTab.GALAXY to HudIcons.NavGalaxy,
+            HudTab.SYSTEM to HudIcons.NavSystem,
+            HudTab.BASE to HudIcons.NavBase,
+        )
+    }
     val hudAction: @Composable (Int, String?, Color?, () -> Unit) -> Unit =
         { icon, badgeText, badgeColor, action ->
             HudIconButton(
@@ -228,6 +232,7 @@ internal fun SystemHudSection(
                             tune = hudState.hudTunerConfig.prologueChip,
                             onClick = callbacks.onOpenPrologue,
                             target = TunerTarget.PROLOGUE_CHIP,
+                            animatePulse = !hudState.modalOpen,
                         )
                     }
                 }

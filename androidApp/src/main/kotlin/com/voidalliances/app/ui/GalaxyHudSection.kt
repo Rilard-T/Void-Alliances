@@ -128,12 +128,16 @@ internal fun GalaxyHudSection(
     val state = hudState.state
     val accent = hudState.accent
     val now = hudState.now
-    val hudResources = state.empireResources()
-    val hudDockIcons = mapOf(
-        HudTab.GALAXY to HudIcons.NavGalaxy,
-        HudTab.SYSTEM to HudIcons.NavSystem,
-        HudTab.BASE to HudIcons.NavBase,
-    )
+    val hudResources = remember(state.planets, state.player) {
+        state.empireResources()
+    }
+    val hudDockIcons = remember {
+        mapOf(
+            HudTab.GALAXY to HudIcons.NavGalaxy,
+            HudTab.SYSTEM to HudIcons.NavSystem,
+            HudTab.BASE to HudIcons.NavBase,
+        )
+    }
     val hudAction: @Composable (Int, String?, Color?, () -> Unit) -> Unit =
         { icon, badgeText, badgeColor, action ->
             HudIconButton(
@@ -336,6 +340,7 @@ internal fun GalaxyHudSection(
                             hasClaimable = v41Prologue.hasClaimable,
                             tune = prologueTune,
                             onClick = callbacks.onOpenPrologue,
+                            animatePulse = !hudState.modalOpen,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val ox = with(hudDensity) { prologueTune.offsetX.dp.toPx() }
                                 val oy = with(hudDensity) { prologueTune.offsetY.dp.toPx() }
@@ -586,6 +591,7 @@ internal fun GalaxyHudSection(
                             hasClaimable = prologueStatus.hasClaimable,
                             tune = prologueTune,
                             onClick = callbacks.onOpenPrologue,
+                            animatePulse = !hudState.modalOpen,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val ox = with(hudDensity) { prologueTune.offsetX.dp.toPx() }
                                 val oy = with(hudDensity) { prologueTune.offsetY.dp.toPx() }

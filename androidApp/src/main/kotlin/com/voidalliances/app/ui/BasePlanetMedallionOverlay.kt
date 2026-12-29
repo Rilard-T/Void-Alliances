@@ -100,7 +100,7 @@ fun PlanetBaseMedallionOverlay(
     val medContentYPx = with(density) { medTune.contentOffsetY.dp.toPx() }
     val occupiedSizeDp = ((if (medTune.width > 0f) medTune.width else 39f) * medScale).coerceAtLeast(12f)
     val emptySizeDp = ((if (medTune.height > 0f) medTune.height else 33f) * medScale).coerceAtLeast(10f)
-    val snapshotState = rememberProjectionSnapshotState(projection)
+    val snapshotState = rememberProjectionSnapshotState(projection, active = showCallouts)
     val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
     val calloutAlpha by animateFloatAsState(
         targetValue = if (showCallouts) 1f else 0f,

@@ -210,8 +210,9 @@ fun DevMenuDialog(
                     modifier = Modifier.weight(1f).height(26.dp),
                 )
             }
-            // [V44/V67a] Live-тюнер, QA-пауза орбит (3D) и кнопка `DEBUG LOG` в компактном ряду.
+            // [V44/V67a/V67c] Live-тюнер, QA-пауза орбит (3D), Термо/FPS монитор и `DEBUG LOG`.
             var orbitsPaused by remember { mutableStateOf(PlanetLightSettings.pauseOrbits3D) }
+            var thermalMonitor by remember { mutableStateOf(PlanetLightSettings.showThermalMonitor) }
             Spacer(Modifier.height(6.dp))
             Row(
                 Modifier.fillMaxWidth(),
@@ -231,6 +232,26 @@ fun DevMenuDialog(
                         )
                     },
                 )
+                VisorChip(
+                    label = "Термо / FPS монитор",
+                    selected = thermalMonitor,
+                    accent = VisorColors.AccentHighlight,
+                    onClick = {
+                        thermalMonitor = !thermalMonitor
+                        PlanetLightSettings.setShowThermalMonitor(thermalMonitor)
+                        setStatus(
+                            if (thermalMonitor) "Термо / FPS монитор включён" else "Термо / FPS монитор выключен",
+                            false,
+                        )
+                    },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 VisorSecondaryButton(
                     label = if (hudTunerEnabled) "TUNER · ВКЛ" else "TUNER · ВЫКЛ",
                     accent = if (hudTunerEnabled) VisorColors.AccentHighlight else VisorColors.AccentPrimary,

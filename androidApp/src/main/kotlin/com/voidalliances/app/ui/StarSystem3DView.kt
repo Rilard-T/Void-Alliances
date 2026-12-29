@@ -3,6 +3,7 @@ package com.voidalliances.app.ui
 import com.voidalliances.app.render.AssetTextureProvider
 import com.voidalliances.app.render.ObjAssetMeshProvider
 import com.voidalliances.app.render.PlanetLightSettings
+import com.voidalliances.app.render.RenderTelemetry
 import com.voidalliances.app.render.Rgba
 import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.CrossSystemLeg
@@ -591,13 +592,18 @@ internal class AdaptiveRenderLoop(
         if (scheduled) return
         scheduled = true
         lastRenderNanos = 0L
+        RenderTelemetry.onLoopStateChanged(true)
         // Первый кадр — синхронно, чтобы не показывать пустую поверхность.
         view.requestRender()
+        if (PlanetLightSettings.showThermalMonitor) {
+            RenderTelemetry.recordGlFrame(System.nanoTime())
+        }
         choreographer.postFrameCallback(callback)
     }
 
     fun stop() {
         scheduled = false
+        RenderTelemetry.onLoopStateChanged(false)
         choreographer.removeFrameCallback(callback)
     }
 
@@ -609,6 +615,9 @@ internal class AdaptiveRenderLoop(
         if (lastRenderNanos == 0L || (nowNanos - lastRenderNanos) >= minIntervalNs) {
             lastRenderNanos = nowNanos
             view.requestRender()
+            if (PlanetLightSettings.showThermalMonitor) {
+                RenderTelemetry.recordGlFrame(nowNanos)
+            }
         }
     }
 
@@ -634,6 +643,9 @@ internal class AdaptiveRenderLoop(
         if (shouldRender) {
             lastRenderNanos = frameTimeNanos
             view.requestRender()
+            if (PlanetLightSettings.showThermalMonitor) {
+                RenderTelemetry.recordGlFrame(frameTimeNanos)
+            }
         }
         choreographer.postFrameCallback(callback)
     }

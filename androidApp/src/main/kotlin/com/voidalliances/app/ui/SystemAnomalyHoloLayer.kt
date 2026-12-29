@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,16 +47,24 @@ internal fun SystemAnomalyHoloLayer(
     now: Long = System.currentTimeMillis(),
     selectedAnomalyId: String? = null,
     hideSelectedLabel: Boolean = false,
+    projectionActive: Boolean = true,
     onAnomaly: (SpaceAnomaly) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
+    val ownPlanet = remember(state.planets, state.player.id) {
+        state.planets.firstOrNull { it.ownerId == state.player.id }
+    }
     val activeSystemId = systemId ?: ownPlanet?.systemId
     val density = LocalDensity.current
-    val frame = rememberProjectionFrame(projection)
+    val frame = rememberProjectionFrame(projection, active = projectionActive)
+    val planets = remember(state.planets, activeSystemId) {
+        state.planets.filter { it.systemId == activeSystemId }
+    }
+    val anomalyTimeBucket = if (state.anomalies.isEmpty()) 0L else now / 1_000L
+    val anomalies = remember(state.anomalies, activeSystemId, anomalyTimeBucket) {
+        state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+    }
     Box(modifier.fillMaxSize()) {
-        val planets = state.planets.filter { it.systemId == activeSystemId }
-        val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
         anomalies.forEachIndexed { index, anomaly ->
             val projectionIndex = planets.size + index
             val hasProjection = projection != null && frame.size >= projectionIndex * 3 + 3

@@ -196,7 +196,7 @@ fun PlanetBaseScreen(
     labelInsets: WindowInsets = WindowInsets(0),
 ) {
     val density = LocalDensity.current
-    val snapshotState = rememberProjectionSnapshotState(projection)
+    val snapshotState = rememberProjectionSnapshotState(projection, active = showCallouts)
     // [V41] Пины построек на ассетах `hud_orbital_pin_*`; LEGACY не меняется.
     val v41 = LocalHudChromeV41.current
     val currentOnSlotSelected by rememberUpdatedState(onSlotSelected)
@@ -789,25 +789,48 @@ fun SystemMapLayer(
     selectedAnomalyId: String? = null,
     selectedMissionId: String? = null,
     selectedStationedFleetPlanetId: String? = null,
+    projectionActive: Boolean = showLabels,
 ) {
-    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
+    val ownPlanet = remember(state.planets, state.player.id) {
+        state.planets.firstOrNull { it.ownerId == state.player.id }
+    }
     val activeSystemId = systemId ?: ownPlanet?.systemId
-    val system = activeSystemId?.let { state.system(it) }
+    val system = remember(state.systems, activeSystemId) {
+        activeSystemId?.let { state.system(it) }
+    }
     // Ступень разведки налётов по лучшему сканеру империи ([RaidIntel]).
-    val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
+    val raidScannerLevel = remember(state.planets, state.player.id) {
+        RaidIntel.empireScannerLevel(state.planets, state.player.id)
+    }
     // [V44] Размер подписей планет и флотов карты системы из `HUD & 3D TUNER`.
     val mapLabelScale = com.voidalliances.app.ui.hud.LocalHudTuner.current
         .mapLabelTextScale.coerceIn(0.5f, 2.5f)
     // [V62e-7b] Подписи карты: SansSerif, ровный трекинг и табличные цифры.
-    val mapLabelStyle = VisorType.micro.copy(
-        fontSize = VisorType.micro.fontSize * mapLabelScale,
-        fontFamily = FontFamily.SansSerif,
-        letterSpacing = 0.4.sp,
-        fontFeatureSettings = "tnum",
-    )
+    val mapLabelStyle = remember(mapLabelScale) {
+        VisorType.micro.copy(
+            fontSize = VisorType.micro.fontSize * mapLabelScale,
+            fontFamily = FontFamily.SansSerif,
+            letterSpacing = 0.4.sp,
+            fontFeatureSettings = "tnum",
+        )
+    }
 
     val density = LocalDensity.current
-    val frame = rememberProjectionFrame(projection)
+    val frame = rememberProjectionFrame(projection, active = projectionActive)
+
+    val planets = remember(state.planets, activeSystemId) {
+        state.planets.filter { it.systemId == activeSystemId }
+    }
+    val anomalyTimeBucket = if (state.anomalies.isEmpty()) 0L else now / 1_000L
+    val anomalies = remember(state.anomalies, activeSystemId, anomalyTimeBucket) {
+        state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+    }
+    val missions = remember(state.fleets, state.planets, state.anomalies, activeSystemId) {
+        state.missionsInSystem(activeSystemId)
+    }
+    val stationedFleetPlanets = remember(state.planets, activeSystemId) {
+        state.stationedFleetPlanetsInSystem(activeSystemId)
+    }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val maxW = maxWidth
@@ -831,10 +854,6 @@ fun SystemMapLayer(
             }
         }
 
-        val planets = state.planets.filter { it.systemId == activeSystemId }
-        val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
-        val missions = state.missionsInSystem(activeSystemId)
-        val stationedFleetPlanets = state.stationedFleetPlanetsInSystem(activeSystemId)
         val anomalyComfortPx = with(density) { SystemTapResolver.ANOMALY_TAP_COMFORT_DP.dp.toPx() }
         val anomalyCandidates = anomalies.mapIndexedNotNull { aIdx, _ ->
             val aProjIdx = planets.size + aIdx
@@ -1440,16 +1459,23 @@ fun SystemAnomalyLayer(
     onAnomaly: (SpaceAnomaly) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val ownPlanet = state.planets.firstOrNull { it.ownerId == state.player.id }
+    val ownPlanet = remember(state.planets, state.player.id) {
+        state.planets.firstOrNull { it.ownerId == state.player.id }
+    }
     val activeSystemId = systemId ?: ownPlanet?.systemId
     val density = LocalDensity.current
     val frame = rememberProjectionFrame(projection)
+    val planets = remember(state.planets, activeSystemId) {
+        state.planets.filter { it.systemId == activeSystemId }
+    }
+    val anomalyTimeBucket = if (state.anomalies.isEmpty()) 0L else now / 1_000L
+    val anomalies = remember(state.anomalies, activeSystemId, anomalyTimeBucket) {
+        state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
+    }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val maxW = maxWidth
         val maxH = maxHeight
-        val planets = state.planets.filter { it.systemId == activeSystemId }
-        val anomalies = state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
         // [V62e-4c] Солнце и планеты — препятствия для 2D-биллбордов событий.
         val sunX = maxW * 0.5f
         val sunY = maxH * 0.40f
@@ -2608,7 +2634,9 @@ fun GalaxyMapLayer(
         )
     }
 
-    // [V66b-1] Результаты поиска с быстрыми фильтрами (ВСЕ / МОИ / АЛЬЯНСЫ / ПИРАТЫ / УЗЛЫ / ГАЗ).
+    // [V66b-1/V67c] Результаты поиска с быстрыми фильтрами; квантизация `now` (5с)
+    // исключает перефильтрацию 300 систем каждые 500 мс.
+    val galaxyAnomalyTimeBucket = if (anomaliesBySystem.isEmpty()) 0L else now / 5_000L
     val searchRows = remember(
         query,
         searchFilter,
@@ -2618,7 +2646,7 @@ fun GalaxyMapLayer(
         ownSystemIds,
         allianceTagBySystem,
         allianceColorBySystem,
-        now,
+        galaxyAnomalyTimeBucket,
         accent,
     ) {
         filterGalaxySearchRows(
@@ -2642,7 +2670,7 @@ fun GalaxyMapLayer(
         ownSystemIds,
         allianceTagBySystem,
         allianceColorBySystem,
-        now,
+        galaxyAnomalyTimeBucket,
         accent,
     ) {
         val list = bookmarks.mapNotNull { systemsById[it] }
@@ -2685,11 +2713,24 @@ fun GalaxyMapLayer(
     val tapKey = state.systems.size to state.systems.firstOrNull()?.id
     val tapZoom by rememberUpdatedState(zoomScale)
     val tapPan by rememberUpdatedState(panOffset)
-    val tapCitadels by rememberUpdatedState(state.pirateCitadels.filter { it.discoveredByPlayer && it.isActiveAt(now) })
+    val citadelTimeBucket = if (state.pirateCitadels.isEmpty()) 0L else now / 5_000L
+    val activeDiscoveredCitadels = remember(state.pirateCitadels, citadelTimeBucket) {
+        state.pirateCitadels.filter { it.discoveredByPlayer && it.isActiveAt(now) }
+    }
+    val tapCitadels by rememberUpdatedState(activeDiscoveredCitadels)
     val tapBookmarks by rememberUpdatedState(bookmarks)
 
     var mapRootOffsetPx by remember { mutableStateOf(Offset.Zero) }
-    val prologueStatus = remember(state) { PrologueTracker.status(state) }
+    val prologueStatus = remember(
+        state.planets,
+        state.fleets,
+        state.techTree,
+        state.contracts.standings,
+        state.player.claimedPrologueSteps,
+        state.player.prologueDismissed,
+        state.player.hasDispatchedFleet,
+        state.balanceConfig.prologue,
+    ) { PrologueTracker.status(state) }
     val prologueBannerVisible = showLabels && state.profileInitialized && prologueStatus.visible
 
     BoxWithConstraints(

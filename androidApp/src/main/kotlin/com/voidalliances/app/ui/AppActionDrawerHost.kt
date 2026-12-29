@@ -119,6 +119,9 @@ internal fun AppActionDrawerHost(
     val accent = drawerState.accent
     val now = drawerState.now
     val balanceConfig = drawerState.balanceConfig
+    val ownedPlanets = remember(state.planets, state.player.id) {
+        state.planets.filter { it.ownerId == state.player.id }
+    }
     var pendingBusyStart by remember { mutableStateOf<PendingBusyStart?>(null) }
     var busyQueueNotice by remember { mutableStateOf<String?>(null) }
     // [V65d-1] Мгновенный VisorToast после заказа партии кораблей.
@@ -609,7 +612,7 @@ internal fun AppActionDrawerHost(
                             }
                         },
                         showRelocateAction = true,
-                        relocateTargets = state.planets.filter { it.ownerId == state.player.id },
+                        relocateTargets = ownedPlanets,
                         onRelocateFlagship = { targetId ->
                             if (stationedFlagship != null) {
                                 callbacks.runAction(TacticalSound.WARP_ENGAGE) {
@@ -643,7 +646,7 @@ internal fun AppActionDrawerHost(
                     RemotePlanetActionContent(
                         state = state,
                         originPlanet = ownPlanet,
-                        originOptions = state.planets.filter { it.ownerId == state.player.id },
+                        originOptions = ownedPlanets,
                         targetPlanet = remotePlanet,
                         accent = accent,
                         twoColumns = spec.drawerTwoColumns,
@@ -752,7 +755,7 @@ internal fun AppActionDrawerHost(
                     AnomalyActionContent(
                         state = state,
                         originPlanet = ownPlanet,
-                        originOptions = state.planets.filter { it.ownerId == state.player.id },
+                        originOptions = ownedPlanets,
                         anomaly = selectedAnomaly,
                         now = now,
                         accent = accent,
