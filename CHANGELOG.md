@@ -2,6 +2,9 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+## `[V64g]` — Верхние правые кнопки HUD по концепту Visor HUD (`076e4c0`, `androidApp/`, `UNLOCK=top-right-buttons`)
+- Адаптивный расчёт `rightWingFreeDp` без наезда 6 кнопок `ГАЛАКТИКИ` на `MTL/GAS/CRY/VC`, вынос точек уведомлений поверх слоя клипа (`clip = false`), набор векторных глифов `TopContracts..TopBookmark`, интеграция с `HudTunerConfig` и превью `SciFiTopBar` в `HudPreview.kt`.
+
 ## `[V64f-server]` — Серверный гард очереди строительства (`a75d1e2`, `core/`, без `UNLOCK`)
 - В `BuildingAndQueueHandler.startUpgrade` добавлена проверка занятой очереди (лимит — одна стройка на планету; отказ `BUILD_IN_PROGRESS` до списания ресурсов; совместимость старых сейвов и перехвата `V64f`), unit-тесты `BuildingQueueGuardTest` (+4). Проверки: `test` (477 PASSED, 0 FAILED), `compileDebugKotlin` (BUILD SUCCESSFUL), `git diff --check` чисто, `check_locks.py` OK.
 
