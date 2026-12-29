@@ -464,7 +464,8 @@ internal fun GalaxyHudSection(
                     },
                     empireAlertLevel = hudState.empireAlertLevel,
                     hideFleetCard = hudState.drawerOpen,
-                    hideRightWing = hudState.drawerOpen || (hudState.scale == MapScale.BASE && hudState.basePanelVisible),
+                    // [V65h-1] Кнопка ИМПЕРИЯ всегда видна в нижнем доке без скрытия при открытой шторке.
+                    hideRightWing = false,
                 )
             },
         )

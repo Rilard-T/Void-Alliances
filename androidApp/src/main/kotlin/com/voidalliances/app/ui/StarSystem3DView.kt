@@ -64,6 +64,9 @@ fun StarSystem3DView(
     onAnomalyTap: (SpaceAnomaly) -> Unit = {},
     // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
     renderPaused: Boolean = false,
+    // [V65h-1] Скрытие аппаратного слоя SurfaceView на ГАЛАКТИКЕ (View.INVISIBLE):
+    // полностью исключает однокадровый пробой 3D-сцены сквозь 2D-карту Галактики.
+    surfaceHidden: Boolean = false,
     // [V20-07] Ненулевое значение запускает плавный отлёт камеры в обзор
     // системы (возврат с планеты / Split-экрана колонии).
     pullBackToken: Int = 0,
@@ -276,14 +279,23 @@ fun StarSystem3DView(
                     it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
                     it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
                     it.onAnomalyTap = { anomaly -> currentOnAnomalyTap(anomaly) }
-                    it.renderPaused = renderPaused
+                    it.visibility = if (surfaceHidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
+                    it.renderPaused = renderPaused || surfaceHidden
                 }
             },
             update = {
                 it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
                 it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
                 it.onAnomalyTap = { anomaly -> currentOnAnomalyTap(anomaly) }
-                it.renderPaused = renderPaused
+                val targetVisibility = if (surfaceHidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
+                val wasHidden = it.visibility != android.view.View.VISIBLE
+                if (it.visibility != targetVisibility) {
+                    it.visibility = targetVisibility
+                }
+                it.renderPaused = renderPaused || surfaceHidden
+                if (wasHidden && !surfaceHidden && !renderPaused) {
+                    it.wakeRender()
+                }
             },
             modifier = modifier,
         )

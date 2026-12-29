@@ -3,6 +3,7 @@ package com.voidalliances.app.render
 import android.opengl.GLES30
 import android.opengl.Matrix
 import android.util.Log
+import com.voidalliances.app.debug.DevLog
 
 /** Shader program (vertex+fragment) cached with uniform/attribute locations. */
 class GlProgram(
@@ -83,6 +84,7 @@ class GlProgram(
         if (linkStatus[0] != GLES30.GL_TRUE) {
             val log = GLES30.glGetProgramInfoLog(program)
             Log.e("GlProgram", "Program link failed: $log")
+            DevLog.error("GlProgram", "Program link failed: $log")
             GLES30.glDeleteProgram(program)
             return 0
         }
@@ -98,7 +100,9 @@ class GlProgram(
         GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, compiled, 0)
         if (compiled[0] != GLES30.GL_TRUE) {
             val log = GLES30.glGetShaderInfoLog(shader)
-            Log.e("GlProgram", "Shader compile failed: $log")
+            val kind = if (type == GLES30.GL_VERTEX_SHADER) "VERT" else "FRAG"
+            Log.e("GlProgram", "$kind shader compile failed: $log")
+            DevLog.error("GlProgram", "$kind shader compile failed: $log")
             GLES30.glDeleteShader(shader)
             return 0
         }

@@ -159,6 +159,10 @@ fun ActiveOperationsHud(
     // сила и состав — только с высокого ([RaidIntel]).
     val raidScannerLevel = RaidIntel.empireScannerLevel(state.planets, state.player.id)
     val speedupRules = state.balanceConfig.speedup
+    // [V65h-1] Единый источник настенного времени для `Готово в HH:mm`: считаем строго
+    // от `remainingMs` относительно локального `System.currentTimeMillis()`, чтобы
+    // сдвиг серверного `state.serverTimestamp` (ускорение/таймскип) не давал `+5ч`.
+    val wallNowMs = System.currentTimeMillis()
 
     // Единый источник строк и счётчика: число на кнопке «ОПЕРАЦИИ · N» и
     // строки внутри раскрытой панели строятся из одного списка `operations`.
@@ -183,7 +187,7 @@ fun ActiveOperationsHud(
                     icon = VisorIcons.FactionPirates,
                     title = "$planetName · ${intel.powerLabel}",
                     status = arrivalText,
-                    etaClock = intel.etaMs?.let { formatCompletionClock(it, now).ifEmpty { null } },
+                    etaClock = intel.etaMs?.let { formatCompletionClock(it, wallNowMs).ifEmpty { null } },
                     detail = intel.compositionLabel ?: "Оценка угрозы: ${intel.powerLabel}",
                     accent = VisorColors.PirateRaid,
                 ),
@@ -218,7 +222,7 @@ fun ActiveOperationsHud(
                         icon = slot.type?.let { VisorIcons.buildingIcon(it) },
                         title = "${slot.type?.let(::shortName) ?: "УЧАСТОК"} УР.${slot.level + 1} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
-                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
+                        etaClock = formatCompletionClock(rem, wallNowMs).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -253,7 +257,7 @@ fun ActiveOperationsHud(
                         icon = VisorIcons.shipSilhouette(order.shipType.hull),
                         title = "${order.shipType.hull.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
-                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
+                        etaClock = formatCompletionClock(rem, wallNowMs).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -288,7 +292,7 @@ fun ActiveOperationsHud(
                         icon = VisorIcons.troopIcon(order.troopType),
                         title = "${order.troopType.displayName} ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
-                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
+                        etaClock = formatCompletionClock(rem, wallNowMs).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -326,7 +330,7 @@ fun ActiveOperationsHud(
                         icon = VisorIcons.buildingIcon(BuildingType.ORBITAL_DEFENSE),
                         title = "Турели ПВО ×${order.remainingCount} · ${planet.name.uppercase(Locale.US)}",
                         status = formatDuration(rem),
-                        etaClock = formatCompletionClock(rem, now).ifEmpty { null },
+                        etaClock = formatCompletionClock(rem, wallNowMs).ifEmpty { null },
                         progress = progress,
                         actionLabel = formatSpeedupLabel(cost, compact = true),
                         actionShowVcIcon = cost > 0L,
@@ -464,7 +468,7 @@ fun ActiveOperationsHud(
                     } else {
                         formatDuration(ceilMs(mission.arrivalTime - now))
                     },
-                    etaClock = formatCompletionClock(etaRemMs, now).ifEmpty { null },
+                    etaClock = formatCompletionClock(etaRemMs, wallNowMs).ifEmpty { null },
                     detail = composition.ifEmpty { null },
                     progress = flightProgress,
                     actionLabel = if (isArrived) {

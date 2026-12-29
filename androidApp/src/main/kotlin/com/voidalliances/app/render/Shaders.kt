@@ -24,7 +24,7 @@ void main() {
 """
 
     const val SPACE_BG_FRAG = """#version 300 es
-precision mediump float;
+precision highp float;
 
 in vec2 vUv;
 
@@ -138,7 +138,7 @@ void main() {
     color += starLayer(pMid,  16.0, 0.83, 0.058, 0.66, 0.10, 0.18);
     color += starLayer(pNear,  6.8, 0.92, 0.074, 1.08, 0.16, 0.85);
 
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }
 """
 
@@ -585,9 +585,13 @@ void main() {
     vec3 plasmaTint = length(uPlasmaColor) > 0.01 ? uPlasmaColor : vec3(1.0, 0.54, 0.14);
     vec3 coreTint   = length(uCoreColor)   > 0.01 ? uCoreColor   : vec3(1.0, 0.96, 0.84);
     vec3 rimTint    = length(uCoronaColor) > 0.01 ? uCoronaColor : vec3(1.0, 0.72, 0.26);
-    vec3 plasma = mix(plasmaTint, coreTint, clamp(centerGlow * 0.65 + turbulence * 0.45, 0.0, 1.0));
-    vec3 color = plasma * (0.92 + turbulence * 0.48) * pulse;
-    color += rimTint * corona * 0.85;
+    vec3 plasma = mix(plasmaTint, coreTint, clamp(centerGlow * 0.56 + turbulence * 0.44, 0.0, 1.0));
+    vec3 color = plasma * (0.84 + turbulence * 0.52) * pulse;
+    color += rimTint * corona * 0.72;
+    // [V65h-1] Мягкий shoulder-rolloff: при близком зуме плазма и спектральный
+    // класс звезды сохраняют фактуру и не выгорают в плоский белый диск.
+    vec3 over = max(color - vec3(0.76), vec3(0.0));
+    color = min(color, vec3(0.76)) + over / (1.0 + over * 2.2);
     fragColor = vec4(color, uAlpha);
 }
 """
@@ -636,7 +640,7 @@ void main() {
     float expGlow = exp(-r * r * (2.4 + uFalloff * 2.6));
     float core = exp(-r * r * (7.2 + uFalloff * 5.0));
     float alpha = expGlow * uIntensity * edge;
-    vec3 color = mix(uColor, vec3(1.0), core * 0.48) * (0.85 + core * 0.75);
+    vec3 color = mix(uColor, vec3(1.0), core * 0.24) * (0.80 + core * 0.45);
     fragColor = vec4(color * expGlow * edge, alpha * edge);
 }
 """

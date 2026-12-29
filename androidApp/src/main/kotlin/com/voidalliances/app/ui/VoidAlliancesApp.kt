@@ -231,6 +231,9 @@ fun VoidAlliancesApp(
     // [V20-07] Плавный подлёт СИСТЕМА → БАЗА: планета, к которой летит камера,
     // видимость правой панели и токен подлёта для 3D-сферы.
     var approachPlanetId by remember { mutableStateOf<String?>(null) }
+    // [V65h-1] Монотонный токен запроса подлёта: гарантирует, что отменённый
+    // корутинный таймер `openBaseFor` никогда не вернёт БАЗУ после закрытия `[X]`.
+    var approachRequestId by remember { mutableIntStateOf(0) }
     var basePanelVisible by remember { mutableStateOf(false) }
     var baseApproachToken by remember { mutableIntStateOf(0) }
     // [V27-01] Вход на БАЗУ из ГАЛАКТИКИ/ИМПЕРИИ: камера ставится сразу, без подлёта.
@@ -573,6 +576,7 @@ fun VoidAlliancesApp(
 
     /** [V55] Выход из планетарного зума СИСТЕМЫ в обзор `(0, 0, 0)` немедленно в тот же кадр. */
     fun closePlanetFocus() {
+        approachRequestId++
         if (scale != MapScale.SYSTEM) {
             clearSelection()
             return
@@ -643,6 +647,7 @@ fun VoidAlliancesApp(
         }
         val crossingSystem = selectedSystemId != target.systemId
         baseLeaving = false
+        val myApproachToken = ++approachRequestId
         // [V50] Новый вход отменяет хвост прошлого отлёта и любые токены сброса системы.
         pendingRemoteExitId = null
         remoteExitToken++
@@ -667,10 +672,12 @@ fun VoidAlliancesApp(
             approachPlanetId = target.id
             scope.launch {
                 delay(BASE_FLY_IN_MS)
-                // Переход прерываем: если игрок за это время ушёл из системы
-                // (ГАЛАКТИКА, карточка объекта), Split-экран не открывается.
-                if (scale != MapScale.SYSTEM) return@launch
-                if (approachPlanetId == target.id) approachPlanetId = null
+                // [V65h-1] Переход прерываем, если за это время поступил новый запрос,
+                // нажали `[X]` или игрок ушёл из системы — без двойного отскока.
+                if (approachRequestId != myApproachToken || scale != MapScale.SYSTEM || approachPlanetId != target.id) {
+                    return@launch
+                }
+                approachPlanetId = null
                 baseApproachToken++
                 scale = MapScale.BASE
             }
@@ -690,25 +697,17 @@ fun VoidAlliancesApp(
      * затем камера системы плавно отходит к обзору звезды.
      */
     fun leaveBaseForSystem() {
-        if (scale != MapScale.BASE) return
-        // [V48] Пины построек (2D/3D) гаснут в первом же кадре ухода.
+        if (scale != MapScale.BASE || baseLeaving) return
+        // [V48/V65h-1] Пины построек гаснут в первом кадре ухода; отменяем любые
+        // отложенные корутины входа, чтобы закрытие `[X]` шло ровно за один проход.
+        approachRequestId++
         baseLeaving = true
         approachPlanetId = null
         basePanelVisible = false
         scope.launch {
             delay(BASE_EXIT_MS)
-            if (scale == MapScale.BASE) {
-                // [V36-01] Карточка планеты и выбранный слот на БАЗЕ дровер
-                // не открывают, но их флаги живут дальше. Без сброса на
-                // кадре выхода в СИСТЕМУ дровер выезжал одновременно с
-                // отлётом камеры, а `systemCameraFocus` снова тянул зум на
-                // планету: два движения в одном кадре давали рывок.
-                // Снимаем выбор в том же снимке, что и смену режима, поэтому
-                // промежуточного кадра с открытой панелью нет.
+            if (scale == MapScale.BASE && baseLeaving) {
                 clearSelection()
-                // [V36-01] Мгновенная посадка одноразовая: сбрасываем защёлку
-                // на выходе, чтобы следующий сброс камеры не поставил кадр
-                // прыжком.
                 baseEntrySnap = false
                 scale = MapScale.SYSTEM
                 systemPullBackToken++
@@ -1000,18 +999,23 @@ fun VoidAlliancesApp(
                         }
                     },
                     onPlanetTap = { planet ->
-                        if (focusedPlanetId == null || planet.id != focusedPlanetId) {
+                        if (!planetDepartureActive && !baseLeaving &&
+                            (focusedPlanetId == null || planet.id != focusedPlanetId)
+                        ) {
                             onPlanetFromMap(planet)
                         }
                     },
                     onAnomalyTap = { anomaly ->
-                        if (focusedPlanetId == null && pendingRemoteExitId == null) {
+                        if (!planetDepartureActive && !baseLeaving &&
+                            focusedPlanetId == null && pendingRemoteExitId == null
+                        ) {
                             clearSelection()
                             selectedAnomalyId = anomaly.id
                         }
                     },
                     suppressBackgroundTap = focusedPlanetId != null || pendingRemoteExitId != null,
                     renderPaused = modalOpen || splashVisible || scale == MapScale.GALAXY,
+                    surfaceHidden = scale == MapScale.GALAXY,
                     pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
                     systemResetToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemResetToken,
                     pullBackPlanetId = focusedPlanetId ?: lastPullBackPlanetId ?: ownPlanet?.id,

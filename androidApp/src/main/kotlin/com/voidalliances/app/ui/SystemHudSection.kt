@@ -419,8 +419,8 @@ internal fun SystemHudSection(
                     },
                     empireAlertLevel = hudState.empireAlertLevel,
                     hideFleetCard = hudState.drawerOpen,
-                    // [V62e-7b] Правое крыло дока не просвечивает под шторкой/панелью.
-                    hideRightWing = hudState.drawerOpen || (hudState.scale == MapScale.BASE && hudState.basePanelVisible),
+                    // [V65h-1] Кнопка ИМПЕРИЯ остаётся видимой в нижнем доке даже при открытой карточке планеты.
+                    hideRightWing = false,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             },

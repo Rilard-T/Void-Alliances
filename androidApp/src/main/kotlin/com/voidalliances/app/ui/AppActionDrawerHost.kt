@@ -247,12 +247,13 @@ internal fun AppActionDrawerHost(
         val safeBottomInset = drawerState.safeInsets.asPaddingValues().calculateBottomPadding()
         val remoteDrawerTop = (drawerState.safeTopBelowBar + drawerState.hudTunerConfig.planetDrawerTopOffsetDp.dp) * remoteDrawerHudScale
         // [V62e-5a] Нижний зазор шторки — 8–10 dp от края экрана.
-        // Гигантский отступ над доком (81 dp) убран: шторка тянется
-        // на всю свободную высоту, а нижняя кнопка действия закреплена.
-        val remoteDrawerBottom = (
-            (drawerState.hudTunerConfig.bottomMarginDp.dp + drawerState.hudTunerConfig.planetDrawerBottomOffsetDp.dp) *
-                remoteDrawerHudScale
-            ).coerceIn(8.dp, 10.dp) + safeBottomInset
+        // [V65h-1] Оставляем зазор снизу над нижним доком (ИМПЕРИЯ), чтобы правая
+        // шторка карточки планеты не перекрывала кнопку ИМПЕРИЯ.
+        val remoteDrawerBottom = maxOf(
+            ((drawerState.hudTunerConfig.bottomMarginDp.dp + drawerState.hudTunerConfig.planetDrawerBottomOffsetDp.dp) *
+                remoteDrawerHudScale).coerceIn(8.dp, 10.dp),
+            (56.dp * remoteDrawerHudScale).coerceAtLeast(38.dp),
+        ) + safeBottomInset
         val remoteDrawerEnd = drawerState.hudTunerConfig.safeRightDp.dp * remoteDrawerHudScale
         val isCompactSystemFocusDrawer = drawerState.scale == MapScale.SYSTEM &&
             (drawerState.planetPanelOpen || selectedMission != null || selectedStationedPlanet != null) &&

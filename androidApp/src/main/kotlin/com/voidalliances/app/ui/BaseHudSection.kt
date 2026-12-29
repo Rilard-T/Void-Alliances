@@ -295,8 +295,8 @@ internal fun BaseHudSection(
                     },
                     empireAlertLevel = hudState.empireAlertLevel,
                     hideFleetCard = true,
-                    // [V65d-1] Крыло ИМПЕРИЯ остаётся доступным на БАЗЕ; прячем только под открытой шторкой.
-                    hideRightWing = hudState.drawerOpen,
+                    // [V65h-1] Кнопка ИМПЕРИЯ всегда остаётся видимой в нижнем доке на БАЗЕ.
+                    hideRightWing = false,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             },
@@ -568,9 +568,12 @@ internal fun BaseSplitPanelOverlay(
                 .coerceAtMost(380.dp)
                 .coerceAtLeast(260.dp)
             val basePanelTop = (panelState.safeTopBelowBar + panelState.hudTunerConfig.planetDrawerTopOffsetDp.dp * 0.5f) * hudToScreen
-            val basePanelBottomRaw = (
-                panelState.hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen
-                ).coerceIn(8.dp, 10.dp)
+            // [V65h-1] Оставляем зазор снизу над нижним доком (ИМПЕРИЯ), чтобы правая
+            // панель БАЗЫ не перекрывала крыло ИМПЕРИИ и оно не промаргивало при закрытии.
+            val basePanelBottomRaw = maxOf(
+                (panelState.hudTunerConfig.planetDrawerBottomOffsetDp.dp * hudToScreen).coerceIn(8.dp, 10.dp),
+                (56.dp * hudToScreen).coerceAtLeast(38.dp),
+            )
             val basePanelBottom = basePanelBottomRaw / HudScalePrefs.factor(panelState.hudScalePercent)
             // [A1-fix] Раньше здесь складывались рамка `HudOverlay` (`24 dp`)
             // и `safeRightDp` (`24 dp`) — получалось `48 dp` на сторону.
@@ -584,6 +587,7 @@ internal fun BaseSplitPanelOverlay(
                 animationSpec = tween(durationMillis = if (panelState.basePanelVisible) 300 else 200),
                 label = "baseSplitPanelShift",
             )
+            if (basePanelShift < 0.995f || panelState.basePanelVisible) {
             val empireMaxHq = state.planets
                 .filter { it.ownerId == state.player.id }
                 .maxOfOrNull { it.hqLevel } ?: 0
@@ -974,6 +978,7 @@ internal fun BaseSplitPanelOverlay(
                     )
                 },
             )
+            }
         }
         BusyQueueConfirmOverlay(
             pending = pendingBusyStart,
