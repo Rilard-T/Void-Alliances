@@ -23,3 +23,12 @@ Apply these invariants to all changes under `core/`.
 ## 5. Testing & Code Hygiene
 - Never split `.kt` files into `.chunks`.
 - Add focused unit tests in `core` for every new rule, edge case, and legacy JSON compatibility path.
+## 6. Galaxy, Stars & V66 World Rules
+- **Galaxy:** 24 connected systems (`A1..P24`) with a hyper-network and chokepoints (`WARP_RELAY`, `PIRATE_CITADEL`).
+- **Star classes:** 7 `StarClass` values (`G, A, K, M, F, PULSAR, BINARY`) under **Variant A** — star class affects only biome composition and anomaly spawn weights, with **no hidden combat or economic penalties**.
+- **Gas giants:** `Biome.GAS_GIANT` is strictly non-colonizable and non-capturable (`isColonizable = false`, `isCapturable = false`, 0 slots); it serves as a 3D landmark and source of `GAS_ANOMALY`.
+- **Pulsar raid zones:** `StarClass.PULSAR` systems (`Vela X-1`, `Cygni-PSR`) are raid-only zones with 2–3 scorched debris bodies (`isPulsarDebris = true`), no living biomes or gas giants, colonization/capture forbidden due to radiation, and increased combat/crystal anomaly spawns.
+- **Species & alliances:** 3 species (`AEGIS`, `VESPERA`, `XYLAR`) with origins and soft doctrines of `5–8%`, **not** diplomatic teams; AI alliances are mixed (inter-species); **`PIRATES` are strictly outside alliances** (`PIRATES_FORBIDDEN`).
+- **Commander level & anti-P2W:** XP is earned from construction, trophy repair, technologies, contracts, combat, and reconnaissance; **`VC` speed-ups grant no extra XP**; level governs colony, Flagship, and auto-route limits; colonization is resource-free but capped by the Commander level limit.
+- **Tactical recon & logistics:** open view of all 24 systems plus hidden enemy/pirate telemetry (`PlanetIntelReport`, `ScoutFreshness`: `NONE/FRESH/AGING/STALE`); auto-routes are strictly two-way **`A ↔ B`** (no multi-point chains) with `reservePercent` (`0..50`) and safe auto-reverse with `PAUSE_TARGET_CAPTURED` when the target is lost.
+- **Save schema:** `CURRENT_SAVE_SCHEMA_VERSION = 2`; all new `@Serializable` fields must have safe defaults.
