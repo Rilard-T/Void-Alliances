@@ -500,7 +500,7 @@ private fun ReportTab(
                 val captured = report.isPlanetCaptured
                 val raidWon = report.winnerId == report.attackerPlayerId
                 val spaceAnomaly = report.isSpaceAnomalyBattle()
-                val isSpaceOnly = (spaceAnomaly || report.isCitadelRaid()) && report.groundRounds == 0
+                val isSpaceOnly = (spaceAnomaly || report.isCitadelRaid() || report.orbitalCapture) && report.groundRounds == 0
                 VisorText(
                     if (isSpaceOnly) {
                         "ФАЗЫ: КОСМ. ${report.spaceRounds} Р."
@@ -512,6 +512,7 @@ private fun ReportTab(
                 )
                 VisorText(
                     when {
+                        report.orbitalCapture && captured -> "ПЛАТФОРМА РАЗВЁРНУТА"
                         captured -> "ПЛАНЕТА ЗАХВАЧЕНА"
                         report.isCitadelRaid() -> if (raidWon) "ЗАСАДА УНИЧТОЖЕНА" else "РЕЙД ОТБИТ"
                         spaceAnomaly -> if (raidWon) "КОСМИЧЕСКАЯ ЦЕЛЬ ЗАЧИЩЕНА" else "ОТСТУПЛЕНИЕ"
@@ -2248,7 +2249,7 @@ private fun BattleReport.isCitadelRaid(): Boolean =
 
 /** Наземная фаза была: у пиратского рейда в космосе планетных секторов нет. */
 private fun BattleReport.hasPlanetGroundPhase(): Boolean =
-    !isCitadelRaid() && (groundRounds > 0 || isPlanetCaptured)
+    !orbitalCapture && !isCitadelRaid() && (groundRounds > 0 || isPlanetCaptured)
 
 /** [V62e-7a] Чисто космическая аномалия: наземной фазы у неё нет. */
 private fun BattleReport.isSpaceAnomalyBattle(): Boolean =
@@ -2282,6 +2283,7 @@ fun BattleSummaryDialog(
     val colonyStatus = when {
         isCitadelRaid -> if (report.winnerId == playerId) "ЗАСАДА УНИЧТОЖЕНА · ТРОФЕИ ЗАХВАЧЕНЫ" else "РЕЙД ОТБИТ · ФЛОТ ОТСТУПИЛ"
         spaceAnomaly -> if (report.winnerId == playerId) "ПОБЕДА В КОСМОСЕ" else "ПОРАЖЕНИЕ"
+        report.orbitalCapture && report.isPlanetCaptured -> "ОРБИТАЛЬНАЯ ПЛАТФОРМА РАЗВЁРНУТА"
         report.isPlanetCaptured -> "КОЛОНИЯ ЗАХВАЧЕНА"
         report.homeSystemProtected -> "РОДНАЯ СИСТЕМА ЗАЩИЩЕНА"
         noLandingTroops -> "ДЕСАНТ НЕ ВЫСАЖЕН"

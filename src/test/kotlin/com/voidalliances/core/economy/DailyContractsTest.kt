@@ -204,7 +204,7 @@ class DailyContractsTest {
         val game = server(seed)
 
         // 1. UPGRADE_BUILDING
-        val afterUpgrade = game.startUpgrade(home.id, slotId = 8, buildingType = BuildingType.STORAGE)
+        val afterUpgrade = game.startUpgrade(home.id, slotId = 7, buildingType = BuildingType.TECH_LAB)
         assertEquals(1, afterUpgrade.dailyContractBoard.task("test_upgrade_building")?.progress)
 
         // 2. BUILD_SHIPS (+2)

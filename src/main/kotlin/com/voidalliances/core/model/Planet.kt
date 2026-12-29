@@ -19,20 +19,30 @@ import kotlinx.serialization.encoding.Encoder
 enum class BiomeYield(val displayName: String) {
     METAL("металл"),
     GAS("газ"),
-    CRYSTALS("кристаллы")
+    CRYSTALS("кристаллы"),
+    /** Сбалансированный профиль стартовой планеты: все три ресурса без перекоса. */
+    BALANCED("сбалансированный")
 }
 
 /** Биом планеты — влияет только на добычу и внешний вид, не на бой. */
 @Serializable(with = BiomeSerializer::class)
 enum class Biome(val displayName: String, val yield: BiomeYield) {
-    TERRAN("Терра", BiomeYield.GAS),
+    TERRAN("Терра", BiomeYield.BALANCED),
     VOLCANIC("Вулканическая", BiomeYield.METAL),
-    ICE("Ледяная", BiomeYield.GAS),
+    ICE("Ледяная", BiomeYield.CRYSTALS),
     GAS_GIANT("Газовый гигант", BiomeYield.GAS),
     DESERT("Пустынная", BiomeYield.CRYSTALS),
-    TOXIC("Токсичная", BiomeYield.CRYSTALS),
+    TOXIC("Токсичная", BiomeYield.GAS),
     BARREN("Безжизненная", BiomeYield.METAL),
     CRYSTAL("Кристаллическая", BiomeYield.CRYSTALS)
+}
+
+/** Размер планеты для детерминированного лимита наземных слотов застройки. */
+@Serializable
+enum class PlanetSize(val groundSlots: Int) {
+    SMALL(5),
+    MEDIUM(6),
+    LARGE(8)
 }
 
 /**
@@ -98,6 +108,8 @@ data class Planet(
     val garrison: Map<TroopType, Int> = emptyMap(),
     val stationedFleet: Map<ShipType, Int> = emptyMap(),
     val orbit: Int = 1,
+    /** Размер планеты; старые сейвы читаются как средние, столица всегда крупная. */
+    val planetSize: PlanetSize = PlanetSize.MEDIUM,
     val shipBuildQueue: List<ShipBuildOrder> = emptyList(),
     val troopBuildQueue: List<TroopBuildOrder> = emptyList(),
     val orbitalDefenseBuildQueue: List<OrbitalDefenseBuildOrder> = emptyList(),
@@ -155,20 +167,21 @@ data class Planet(
     /**
      * Гарантирует полную сетку слотов застройки.
      *
-     * Нейтральные и NPC-планеты в сиде часто описаны с пустым или частичным
-     * списком слотов. После захвата/колонизации такая планета оставалась без
-     * свободных ячеек, и строить на ней было нечего выбирать. Метод добавляет
-     * недостающие слоты, не трогая уже занятые (и их slotId).
+     * Состав сетки детерминирован правилами планеты: газовый гигант получает
+     * 3 орбитальных слота, твёрдые планеты — 5/6/8 наземных слотов по размеру
+     * плюс выделенный орбитальный слот обороны. Уже занятые слоты старого сейва
+     * не удаляются и не меняют slotId.
      */
     fun ensureBuildingSlots(): Planet {
         val existing = slots.map { it.slotId }.toSet()
-        val missing = (BUILD_SLOT_IDS + BuildingSlot.ORBITAL_SLOT_ID).filter { it !in existing }
+        val missing = com.voidalliances.core.economy.PlanetBuildingRules.slotIds(this)
+            .filter { it !in existing }
         if (missing.isEmpty()) return this
         return copy(slots = slots + missing.map { BuildingSlot(slotId = it) })
     }
 
     companion object {
-        /** Стандартная сетка наземных слотов (орбитальный слот идёт отдельно). */
+        /** Историческая сетка наземных слотов (для совместимости старых сейвов). */
         val BUILD_SLOT_IDS: IntRange = 0..9
     }
 }

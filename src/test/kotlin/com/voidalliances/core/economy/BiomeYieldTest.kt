@@ -36,14 +36,43 @@ class BiomeYieldTest {
     )
 
     @Test
-    fun `profile resource gets ten percent and others lose ten`() {
+    fun `biome profile gives clear specialization`() {
+        val cfg = BalanceConfig.default()
         val volcanic = Economy.productionPerSecond(outpost(Biome.VOLCANIC), Faction.AEGIS)
         val terran = Economy.productionPerSecond(outpost(Biome.TERRAN), Faction.AEGIS)
-        // VOLCANIC профилируется на металл, TERRAN — на газ.
-        assertEquals(1.10 / 0.90, volcanic.metal / terran.metal, 1e-9)
-        assertEquals(0.90 / 1.10, volcanic.gas / terran.gas, 1e-9)
-        // Кристаллы у обоих типов непрофильные: добыча совпадает.
-        assertEquals(terran.crystals, volcanic.crystals, 1e-9)
+        // VOLCANIC — профиль MTL (1.35), TERRAN — BALANCED (1.05); affinity различается: 0.85 против 1.15.
+        val ratio = (cfg.biomes.profileMultiplier * 0.85) / (cfg.biomes.balancedMultiplier * 1.15)
+        assertEquals(ratio, volcanic.metal / terran.metal, 1e-9)
+        // GAS у вулканической — непрофильный (0.70), у TERRAN — сбалансированный (1.05).
+        val gasRatio = (cfg.biomes.otherMultiplier * 0.85) / (cfg.biomes.balancedMultiplier * 1.15)
+        assertEquals(gasRatio, volcanic.gas / terran.gas, 1e-9)
+
+        // VOLCANIC и ICE для AEGIS оба «чужие» (affinity 0.85): чистый перекос профилей 1.35 / 0.70.
+        val ice = Economy.productionPerSecond(outpost(Biome.ICE), Faction.AEGIS)
+        assertEquals(
+            cfg.biomes.profileMultiplier / cfg.biomes.otherMultiplier,
+            volcanic.metal / ice.metal,
+            1e-9
+        )
+        assertEquals(
+            cfg.biomes.otherMultiplier / cfg.biomes.profileMultiplier,
+            volcanic.crystals / ice.crystals,
+            1e-9
+        )
+    }
+
+    @Test
+    fun `gas giant produces no metal and crystals but strong gas`() {
+        val giant = Economy.productionPerSecond(outpost(Biome.GAS_GIANT), Faction.AEGIS)
+        assertEquals(0.0, giant.metal, 1e-12)
+        assertEquals(0.0, giant.crystals, 1e-12)
+        assertTrue(giant.gas > 0.0, "Газовый гигант добывает газ")
+        val ice = Economy.productionPerSecond(outpost(Biome.ICE), Faction.AEGIS)
+        assertEquals(
+            BalanceConfig.default().biomes.profileMultiplier / BalanceConfig.default().biomes.otherMultiplier,
+            giant.gas / ice.gas,
+            1e-9
+        )
     }
 
     @Test
@@ -56,8 +85,8 @@ class BiomeYieldTest {
             )
         )
         val customRate = Economy.productionPerSecond(outpost(Biome.CRYSTAL), Faction.AEGIS, custom)
-        assertEquals(1.5 / 1.10, customRate.crystals / defaultRate.crystals, 1e-9)
-        assertEquals(0.5 / 0.90, customRate.metal / defaultRate.metal, 1e-9)
+        assertEquals(1.5 / 1.35, customRate.crystals / defaultRate.crystals, 1e-9)
+        assertEquals(0.5 / 0.70, customRate.metal / defaultRate.metal, 1e-9)
     }
 
     @Test
@@ -69,7 +98,7 @@ class BiomeYieldTest {
         // Уровень 4 вполсилы — это ровно 2, то есть половина добычи.
         assertEquals(healthy.metal / 2.0, damaged.metal, 1e-9)
         // Тип планеты действует и на повреждённые здания.
-        assertEquals(1.10 / 0.90, damagedVolcanic.metal / damaged.metal, 1e-9)
+        assertEquals(1.35 / 0.70, damagedVolcanic.metal / damaged.metal, 1e-9)
     }
 
     /**
@@ -103,7 +132,7 @@ class BiomeYieldTest {
         val volcanic = metalAfter(Biome.VOLCANIC, chunks = 3)
         val ice = metalAfter(Biome.ICE, chunks = 3)
         assertTrue(volcanic > ice, "Вулканическая планета добывает металл быстрее ледяной")
-        assertEquals(1.10 / 0.90, volcanic / ice, 1e-9)
+        assertEquals(1.35 / 0.70, volcanic / ice, 1e-9)
     }
 
     @Test

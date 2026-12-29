@@ -121,6 +121,60 @@ class OfflineProgressTest {
     }
 
     @Test
+    fun `resources above storage cap are preserved and never shown as negative offline delta`() {
+        val base = GameStateSeed.newGame(now)
+        val home = base.planet("planet_helios")!!
+        val cap = com.voidalliances.core.economy.Economy.storageCapacity(home)
+        val overCap = home.copy(resources = home.resources.copy(crystals = cap + 25_000.0))
+        // Прямой расчёт: склад выше капа сохраняет значение как есть.
+        val rate = com.voidalliances.core.model.Resources(metal = 1.0, gas = 1.0, crystals = 1.0)
+        val accrued = overCap.resources.accrued(rate, seconds = 216_000.0, capacityPerResource = cap)
+        assertEquals(overCap.resources.crystals, accrued.crystals, 1e-9)
+        assertTrue(accrued.crystals >= overCap.resources.crystals)
+
+        // Сводка «Пока вас не было» без налётов не показывает ложный минус
+        // даже если после миграции/среза значение стало ниже.
+        val after = base.copy(
+            planets = base.planets.map { planet ->
+                if (planet.id == home.id) {
+                    overCap.copy(resources = overCap.resources.copy(crystals = cap))
+                } else {
+                    planet
+                }
+            }
+        )
+        val beforeState = base.copy(
+            planets = base.planets.map { if (it.id == home.id) overCap else it }
+        )
+        val summary = OfflineProgress.summarize(
+            before = beforeState,
+            after = after,
+            elapsedMs = 216_000_000L,
+            chunks = 360,
+            caughtUpMs = 216_000_000L
+        )
+        assertEquals(0.0, summary.crystalsLost, 1e-9, "Без налётов ложного минуса быть не должно")
+        assertEquals(0.0, summary.crystalsGained, 1e-9)
+        assertTrue(summary.crystalsLost >= 0.0 && summary.crystalsGained >= 0.0)
+        // При реальном налёте потери всё так же видны.
+        val raided = after.copy(
+            empireEvents = after.empireEvents + EmpireEvent(
+                id = "raid_1",
+                kind = EmpireEventKind.PIRATE_RAID,
+                title = "НАЛЁТ ПИРАТОВ: HELIOS"
+            )
+        )
+        val raidSummary = OfflineProgress.summarize(
+            before = beforeState,
+            after = raided,
+            elapsedMs = 216_000_000L,
+            chunks = 360,
+            caughtUpMs = 216_000_000L
+        )
+        assertEquals(25_000.0, raidSummary.crystalsLost, 1e-9)
+    }
+
+    @Test
     fun `old offline summary json keeps safe defaults`() {
         // Сводка из сохранения до этого прохода: новых полей в JSON нет.
         val legacy = """

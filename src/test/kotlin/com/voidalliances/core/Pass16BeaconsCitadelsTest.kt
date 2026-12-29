@@ -304,10 +304,13 @@ class Pass16BeaconsCitadelsTest {
             ships = mapOf(strongCarrier to 1, strongFighter to 40)
         )
         assertTrue(launched.fleets.any { it.targetCitadelId == citadel.id })
-        // Долетаем и доводим миссию до исхода (тик прибытия, затем орбитальная процедура).
+        // Честный таймер от дистанции и скорости: цитадель в межзвёздье,
+        // полёт занимает ~15 минут; тики по 10 минут: прибытие на орбиту, затем исход.
         clock = now + 10L * 60_000L
         server.getPlayerState()
         clock = now + 20L * 60_000L
+        server.getPlayerState()
+        clock = now + 30L * 60_000L
         val resolved = server.getPlayerState()
 
         assertTrue(resolved.pirateCitadels.none { it.id == citadel.id })

@@ -9,6 +9,7 @@ import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.economy.PlanetBuildingRules
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -204,7 +205,7 @@ fun SlotActionContent(
             )
         }
     } else if (slot.type != null) {
-        val levelCap = balanceConfig.levels.maxLevelFor(slot.type)
+        val levelCap = PlanetBuildingRules.levelCap(planet, slot.type, balanceConfig)
         val atOrAboveCap = slot.level >= levelCap
         val aboveCap = slot.level > levelCap
         val slotNeedsRepair = CaptureDamage.needsRepair(slot)
@@ -303,7 +304,9 @@ fun SlotActionContent(
             }
         }
         val targetLevel = slot.level + 1
-        val blockedByHq = !atOrAboveCap && slot.type != BuildingType.HQ && targetLevel > planet.hqLevel
+        val blockedByHq = !atOrAboveCap &&
+            PlanetBuildingRules.requiresHqLevel(planet, slot.type) &&
+            targetLevel > planet.hqLevel
         // Потолок уровней настраивается в балансе: у штаба и обычных зданий
         // он свой. Уже более высокий уровень из старого сейва не блокирует игру.
         val blockedByCap = atOrAboveCap || targetLevel > levelCap
@@ -431,13 +434,9 @@ fun SlotActionContent(
             }
         }
     } else {
-        // Любой свободный слот планеты принимает все разрешённые постройки;
-        // сохраняются только лимиты копий: один ШТАБ и одна ОРБИТАЛЬНАЯ ОБОРОНА.
-        val hasOrbitalDefense = planet.slots.any { it.type == BuildingType.ORBITAL_DEFENSE }
-        val types = BuildingType.entries.filter {
-            (it != BuildingType.HQ || planet.hqLevel == 0) &&
-                (it != BuildingType.ORBITAL_DEFENSE || !hasOrbitalDefense)
-        }
+        // Свободный слот принимает только разрешённые планетой постройки:
+        // лимит слотов, уникальность зданий, лимит шахт и орбитальная платформа газового гиганта.
+        val types = PlanetBuildingRules.allowedBuildTypes(planet, balanceConfig)
         // [V9-08] Компактные низкие чипы выбора построек (26 dp), чтобы
         // карточка предпросмотра и кнопка ПОСТРОИТЬ помещались без скролла.
         var selectedBuildType by remember(slot.slotId, planet.id) {
@@ -482,7 +481,7 @@ fun SlotActionContent(
                     .sumOf { it.effectiveLevel },
                 config = balanceConfig,
             )
-            val blockedByHq = previewType != BuildingType.HQ && planet.hqLevel < 1
+            val blockedByHq = PlanetBuildingRules.requiresHqLevel(planet, previewType) && planet.hqLevel < 1
             val canAfford = localResources.covers(buildCost)
             VisorPanelShell(
                 accent = accent,
@@ -907,7 +906,7 @@ fun SlotActionContent(
 
     // Орбитальная оборона: строительство турелей с выбором партии 1/5/10.
     if (slot.type == BuildingType.ORBITAL_DEFENSE && slot.level >= 1) {
-        val orbitalCap = balanceConfig.levels.maxLevelFor(BuildingType.ORBITAL_DEFENSE)
+        val orbitalCap = PlanetBuildingRules.levelCap(planet, BuildingType.ORBITAL_DEFENSE, balanceConfig)
         val queuedTurrets = planet.orbitalDefenseBuildQueue.sumOf { it.remainingCount }
         val remainingOrbitalCapacity = (orbitalCap - slot.level - queuedTurrets).coerceAtLeast(0)
         Spacer(Modifier.height(4.dp))

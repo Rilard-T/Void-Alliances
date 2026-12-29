@@ -13,6 +13,7 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlanetSize
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.ResourceBonus
 import com.voidalliances.core.model.Resources
@@ -69,9 +70,10 @@ object GameStateSeed {
             name = "Helios Prime",
             biome = Biome.TERRAN,
             orbit = 2,
+            planetSize = PlanetSize.LARGE,
             capitalFaction = Faction.VESPERA,
-            // +10% металла, +5% газа: стартовая планета дружелюбна к экономике.
-            resourceBonus = ResourceBonus(metalPercent = 0.10, gasPercent = 0.05, crystalsPercent = 0.0),
+            // Сбалансированный старт: ~3★/3★/3★ по всем ресурсам.
+            resourceBonus = ResourceBonus(metalPercent = 0.04, gasPercent = 0.02, crystalsPercent = 0.01),
             resources = Resources(
                 metal = 5_000.0,
                 gas = 2_500.0,
@@ -87,8 +89,6 @@ object GameStateSeed {
                 BuildingSlot(slotId = 5, type = BuildingType.SHIPYARD, level = 1),
                 BuildingSlot(slotId = 6, type = BuildingType.BARRACKS, level = 1),
                 BuildingSlot(slotId = 7),
-                BuildingSlot(slotId = 8),
-                BuildingSlot(slotId = 9),
                 BuildingSlot(slotId = BuildingSlot.ORBITAL_SLOT_ID)
             ),
             garrison = mapOf(TroopType.INFANTRY to 40, TroopType.MECH to 6),
@@ -110,6 +110,7 @@ object GameStateSeed {
             name = "Vesta Outpost",
             biome = Biome.VOLCANIC,
             orbit = 5,
+            planetSize = PlanetSize.SMALL,
             slots = listOf(
                 BuildingSlot(slotId = 0, type = BuildingType.HQ, level = 1),
                 BuildingSlot(slotId = 1, type = BuildingType.METAL_MINE, level = 1)
@@ -129,6 +130,7 @@ object GameStateSeed {
                 name = "Horizon Gate",
                 biome = Biome.DESERT,
                 orbit = 3,
+                planetSize = PlanetSize.MEDIUM,
                 resourceBonus = ResourceBonus(metalPercent = 0.05, gasPercent = 0.0, crystalsPercent = 0.10),
                 resources = Resources(metal = 520.0, gas = 240.0, crystals = 90.0, serverTimestamp = now)
             ),
@@ -139,6 +141,7 @@ object GameStateSeed {
                 name = "Umbra Reach",
                 biome = Biome.BARREN,
                 orbit = 7,
+                planetSize = PlanetSize.LARGE,
                 resources = Resources(metal = 700.0, gas = 320.0, crystals = 140.0, serverTimestamp = now),
                 garrison = mapOf(TroopType.INFANTRY to 6),
                 stationedFleet = mapOf(ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1) to 1)
@@ -170,6 +173,7 @@ object GameStateSeed {
             name = "Kepler Drift",
             biome = Biome.ICE,
             orbit = 3,
+            planetSize = PlanetSize.MEDIUM,
             resourceBonus = ResourceBonus(metalPercent = 0.0, gasPercent = 0.15, crystalsPercent = 0.10),
             resources = Resources(metal = 400.0, gas = 300.0, crystals = 80.0, serverTimestamp = now),
             slots = emptyList()
@@ -354,6 +358,11 @@ object GameStateSeed {
                 name = "$baseName $index",
                 biome = biome,
                 orbit = index,
+                planetSize = when {
+                    index <= 3 -> PlanetSize.SMALL
+                    index <= 5 -> PlanetSize.MEDIUM
+                    else -> PlanetSize.LARGE
+                },
                 resourceBonus = ResourceBonus(
                     metalPercent = rng.nextInt(0, 16) / 100.0,
                     gasPercent = rng.nextInt(0, 16) / 100.0,

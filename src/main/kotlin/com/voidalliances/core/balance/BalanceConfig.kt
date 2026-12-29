@@ -105,7 +105,9 @@ data class BalanceConfig(
         /** Максимальный уровень штаба (`HQ`). */
         val maxHqLevel: Int = 15,
         /** Максимальный уровень обычных построек (не выше [BuildingType.MAX_BUILDING_LEVEL]). */
-        val maxBuildingLevel: Int = 12
+        val maxBuildingLevel: Int = 12,
+        /** Независимый потолок орбитальной платформы газового гиганта (HQ там нет). */
+        val orbitalPlatformMaxLevel: Int = 8
     ) {
         fun buildingCap(): Int =
             maxBuildingLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL)
@@ -134,8 +136,12 @@ data class BalanceConfig(
      */
     @Serializable
     data class BiomeModifiers(
-        val profileMultiplier: Double = 1.10,
-        val otherMultiplier: Double = 0.90
+        /** Сильный профильный ресурс биома (4–5 звёзд). */
+        val profileMultiplier: Double = 1.35,
+        /** Слабые непрофильные ресурсы биома (1–2 звезды). */
+        val otherMultiplier: Double = 0.70,
+        /** Сбалансированный биом стартовой планеты (ровные ~3 звезды). */
+        val balancedMultiplier: Double = 1.05
     )
 
     /**
@@ -157,8 +163,8 @@ data class BalanceConfig(
         val spyMaxTravelMs: Long = 180_000L,
         /** Глобальный множитель скорости перелёта между планетами и системами. */
         val travelSpeedMultiplier: Double = 2.5,
-        /** Минимальная длительность перелёта в секундах. */
-        val minTravelSeconds: Long = 25L,
+        /** Минимальная длительность перелёта в секундах (короткий, но заметный полёт). */
+        val minTravelSeconds: Long = 12L,
         /** Потолок длительности полёта на разведку и PvE-аномалии в секундах. */
         val maxAnomalyTravelSeconds: Long = 90L
     ) {
@@ -704,11 +710,13 @@ data class BalanceConfig(
             ),
             levels = levels.copy(
                 maxHqLevel = levels.maxHqLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
-                maxBuildingLevel = levels.maxBuildingLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL)
+                maxBuildingLevel = levels.maxBuildingLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
+                orbitalPlatformMaxLevel = levels.orbitalPlatformMaxLevel.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL)
             ),
             biomes = biomes.copy(
                 profileMultiplier = cautiousMultiplier(biomes.profileMultiplier, d.biomes.profileMultiplier),
-                otherMultiplier = cautiousMultiplier(biomes.otherMultiplier, d.biomes.otherMultiplier)
+                otherMultiplier = cautiousMultiplier(biomes.otherMultiplier, d.biomes.otherMultiplier),
+                balancedMultiplier = cautiousMultiplier(biomes.balancedMultiplier, d.biomes.balancedMultiplier)
             ),
             battleDamage = battleDamage.copy(
                 lightMinPercent = battleDamage.lightMinPercent.coerceIn(1, 60),

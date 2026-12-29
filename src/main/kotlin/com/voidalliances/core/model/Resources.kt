@@ -74,6 +74,9 @@ data class Resources(
         fun accrueOne(current: Double, rate: Double): Double {
             val base = current.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
             val safeRate = rate.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            // Склад уже выше капа (награды/трофеи/старый сейв): сохраняем
+            // текущее значение как есть, без урезания вниз и без ложного минуса.
+            if (base >= cap) return base
             if (safeSeconds <= 0.0 || safeRate <= 0.0) return base
             val ceiling = maxOf(base, cap)
             return (base + safeRate * safeSeconds).coerceAtMost(ceiling)

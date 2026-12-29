@@ -198,6 +198,8 @@ data class BattleReport(
     val operationKind: BattleOperationKind = BattleOperationKind.COLONY_ASSAULT,
     /** 4 тактических сектора наземной фазы (пусто у старых реплеев). */
     val groundSectors: List<GroundSectorReport> = emptyList(),
+    /** Захват орбитальной платформы газового гиганта без наземной фазы. */
+    val orbitalCapture: Boolean = false,
     /** Мягкий урон зданиям планеты по итогам штурма. */
     val buildingDamage: List<BuildingDamageReport> = emptyList(),
     /** Строка о судьбе флагмана: аварийный варп, ремонт или целостность. */
@@ -208,7 +210,8 @@ data class BattleReport(
         val lastTimestamp = events.maxOfOrNull { it.timestampMs } ?: 0L
         val withDurations = events.filterIsInstance<SquadManeuver>().maxOfOrNull { it.timestampMs + it.durationMs } ?: 0L
         // Наземная фаза удлиняет таймлайн только если была реально: бой или захват планеты.
-        val hasGroundPhase = groundRounds > 0 || isPlanetCaptured
+        // Орбитальный захват газового гиганта идёт без наземной фазы.
+        val hasGroundPhase = !orbitalCapture && (groundRounds > 0 || isPlanetCaptured)
         val phaseDuration = events.filterIsInstance<PhaseTransition>()
             .filter { hasGroundPhase || it.newPhase != BattlePhase.GROUND_ASSAULT }
             .maxOfOrNull { it.timestampMs + it.durationMs } ?: 0L

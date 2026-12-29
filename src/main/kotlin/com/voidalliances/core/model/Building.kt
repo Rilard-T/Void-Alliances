@@ -67,10 +67,13 @@ data class BuildingSlot(
         get() = if (damaged || integrity <= DAMAGED_INTEGRITY_THRESHOLD) level / 2 else level
 
     val isOrbitalSlot: Boolean
-        get() = slotId == ORBITAL_SLOT_ID
+        get() = slotId in ORBITAL_SLOT_IDS
 
     companion object {
         const val ORBITAL_SLOT_ID = 10
+
+        /** Орбитальные слоты: 10 — обычная орбитальная оборона, 11–12 — платформа газового гиганта. */
+        val ORBITAL_SLOT_IDS: IntRange = 10..12
 
         /** Ниже этой целостности здание работает вполсилы до ремонта. */
         const val DAMAGED_INTEGRITY_THRESHOLD = 50

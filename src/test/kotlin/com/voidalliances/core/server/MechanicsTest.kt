@@ -381,10 +381,10 @@ class MechanicsTest {
         )
 
         // Стройка зданий: та же локальность, бонус идёт от лаборатории планеты.
-        val labUpgrade = game.startUpgrade("planet_lab", slotId = 9, buildingType = BuildingType.STORAGE)
-        val plainUpgrade = game.startUpgrade("planet_plain", slotId = 9, buildingType = BuildingType.STORAGE)
-        val labSlot = labUpgrade.planet("planet_lab")!!.slot(9)!!
-        val plainSlot = plainUpgrade.planet("planet_plain")!!.slot(9)!!
+        val labUpgrade = game.startUpgrade("planet_lab", slotId = 7, buildingType = BuildingType.METAL_MINE)
+        val plainUpgrade = game.startUpgrade("planet_plain", slotId = 7, buildingType = BuildingType.METAL_MINE)
+        val labSlot = labUpgrade.planet("planet_lab")!!.slot(7)!!
+        val plainSlot = plainUpgrade.planet("planet_plain")!!.slot(7)!!
         assertTrue(
             (labSlot.upgradeCompletesAt!! - labUpgrade.serverTimestamp) <
                 (plainSlot.upgradeCompletesAt!! - plainUpgrade.serverTimestamp),

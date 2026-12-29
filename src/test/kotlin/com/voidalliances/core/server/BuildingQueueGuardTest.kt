@@ -38,7 +38,7 @@ class BuildingQueueGuardTest {
         assertTrue(beforeBlocked.slot(7)!!.isUpgrading)
 
         val error = assertFailsWith<GameException> {
-            game.startUpgrade("planet_helios", slotId = 8, buildingType = BuildingType.GAS_EXTRACTOR)
+            game.startUpgrade("planet_helios", slotId = 1, buildingType = BuildingType.METAL_MINE)
         }
         assertEquals(GameErrorCode.BUILD_IN_PROGRESS, error.code)
         assertTrue(error.message.orEmpty().contains("уже идёт стройка"), "Понятная ошибка: ${error.message}")
@@ -48,10 +48,10 @@ class BuildingQueueGuardTest {
         assertEquals(beforeBlocked.resources.metal, afterBlocked.resources.metal, 1e-6)
         assertEquals(beforeBlocked.resources.gas, afterBlocked.resources.gas, 1e-6)
         assertEquals(beforeBlocked.resources.crystals, afterBlocked.resources.crystals, 1e-6)
-        val blockedSlot = afterBlocked.slot(8)!!
-        assertEquals(null, blockedSlot.type, "Пустой слот не начал строиться")
-        assertFalse(blockedSlot.isUpgrading)
-        assertEquals(0, blockedSlot.level)
+        val blockedSlot = afterBlocked.slot(1)!!
+        assertEquals(false, blockedSlot.isUpgrading, "Занятый слот не начал новую стройку")
+        assertEquals(BuildingType.METAL_MINE, blockedSlot.type)
+        assertEquals(2, blockedSlot.level)
         assertEquals(
             beforeBlocked.slot(7)!!.upgradeCompletesAt,
             afterBlocked.slot(7)!!.upgradeCompletesAt,
@@ -69,9 +69,9 @@ class BuildingQueueGuardTest {
         assertEquals(1, busySlot.level)
         assertFalse(busySlot.isUpgrading)
 
-        val next = game.startUpgrade("planet_helios", slotId = 8, buildingType = BuildingType.GAS_EXTRACTOR)
-        val nextSlot = next.planet("planet_helios")!!.slot(8)!!
-        assertEquals(BuildingType.GAS_EXTRACTOR, nextSlot.type)
+        val next = game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.METAL_MINE)
+        val nextSlot = next.planet("planet_helios")!!.slot(7)!!
+        assertEquals(BuildingType.METAL_MINE, nextSlot.type)
         assertTrue(nextSlot.isUpgrading, "После ускорения очередь свободна для новой стройки")
     }
 
@@ -86,8 +86,8 @@ class BuildingQueueGuardTest {
         assertEquals(1, completed.level)
         assertFalse(completed.isUpgrading)
 
-        val next = game.startUpgrade("planet_helios", slotId = 8, buildingType = BuildingType.GAS_EXTRACTOR)
-        assertTrue(next.planet("planet_helios")!!.slot(8)!!.isUpgrading)
+        val next = game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.METAL_MINE)
+        assertTrue(next.planet("planet_helios")!!.slot(7)!!.isUpgrading)
     }
 
     @Test

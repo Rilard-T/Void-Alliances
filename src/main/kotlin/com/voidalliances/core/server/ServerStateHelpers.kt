@@ -204,6 +204,8 @@ internal fun Planet.withPlayerHq(): Planet {
     // Сначала доводим сетку слотов до стандартной: у нейтральных и NPC-планет
     // её может не быть вовсе, и после захвата строить было негде.
     val base = ensureBuildingSlots()
+    // Газовый гигант — орбитальная платформа без твёрдой поверхности и без ШТАБА.
+    if (base.biome == com.voidalliances.core.model.Biome.GAS_GIANT) return base
     if (base.slots.any { it.type == BuildingType.HQ }) return base
     // Сначала занимаем уже существующий пустой слот (id не дублируются),
     // и только если сетка полностью занята — добавляем новый.
@@ -216,7 +218,7 @@ internal fun Planet.withPlayerHq(): Planet {
         )
     }
     var slotId = 0
-    while (base.slots.any { it.slotId == slotId } || slotId == BuildingSlot.ORBITAL_SLOT_ID) slotId++
+    while (base.slots.any { it.slotId == slotId } || base.slots.any { it.isOrbitalSlot }) slotId++
     return base.copy(slots = base.slots + BuildingSlot(slotId = slotId, type = BuildingType.HQ, level = 1))
 }
 
@@ -228,7 +230,9 @@ internal fun Planet.withPlayerHq(): Planet {
  * как при захвате (старая совместимость сейвов).
  */
 internal fun Planet.withNewOwner(): Planet {
-    val base = CaptureDamage.markDamaged(this)
+    val base = CaptureDamage.markDamaged(this).ensureBuildingSlots()
+    // Газовый гигант захватывается как орбитальная платформа: ШТАБ не создаётся.
+    if (base.biome == com.voidalliances.core.model.Biome.GAS_GIANT) return base
     return if (base.hqLevel > 0) base else base.withPlayerHq()
 }
 

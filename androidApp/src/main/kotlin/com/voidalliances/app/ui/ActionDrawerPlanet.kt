@@ -9,6 +9,7 @@ import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.WarpBeaconOps
 import com.voidalliances.core.economy.DropStepper
 import com.voidalliances.core.economy.Economy
+import com.voidalliances.core.economy.PlanetBuildingRules
 import com.voidalliances.core.model.MissionRules
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
@@ -618,7 +619,8 @@ fun RemotePlanetActionContent(
     }
     val liveTargetPlanet = state.planet(targetPlanet.id) ?: targetPlanet
     val isOwnTarget = liveTargetPlanet.id in ownedPlanetIds || liveTargetPlanet.ownerId == state.player.id
-    val isColonizeTarget = !isOwnTarget && liveTargetPlanet.ownerId == null
+    val isGasGiantTarget = PlanetBuildingRules.isGasGiant(liveTargetPlanet)
+    val isColonizeTarget = !isOwnTarget && liveTargetPlanet.ownerId == null && !isGasGiantTarget
     val owner = liveTargetPlanet.ownerId?.let { state.playerById(it) }
     val minCaptureHq = state.balanceConfig.capture.minimumHqLevel
     // Протекторат ограничивает игрока, а не цель: пока ШТАБ игрока ниже порога,
@@ -1145,16 +1147,22 @@ fun RemotePlanetActionContent(
 
     val strikeSection: @Composable () -> Unit = {
         VisorText(
-            if (isColonizeTarget) "ЭКСПЕДИЦИЯ · КОЛОНИЗАЦИЯ" else "БОЕВОЙ СТРОЙ · ШТУРМ",
+            when {
+                isGasGiantTarget -> "ОРБИТАЛЬНЫЙ ЗАХВАТ · ПЛАТФОРМА"
+                isColonizeTarget -> "ЭКСПЕДИЦИЯ · КОЛОНИЗАЦИЯ"
+                else -> "БОЕВОЙ СТРОЙ · ШТУРМ"
+            },
             style = VisorType.label,
             color = accent,
         )
         // [QA-10] Страховка перед необратимым штурмом или подсказка для колонизации.
         VisorText(
-            if (isColonizeTarget) {
-                "Для колонизации нужен носитель или транспорт. После прибытия планета станет вашей колонией."
-            } else {
-                "При поражении флагман уйдёт в аварийный варп на ремонт и не погибнет"
+            when {
+                isGasGiantTarget ->
+                    "Газовый гигант: контроль берётся космическим боем на орбите. Наземный десант не высаживается."
+                isColonizeTarget ->
+                    "Для колонизации нужен носитель или транспорт. После прибытия планета станет вашей колонией."
+                else -> "При поражении флагман уйдёт в аварийный варп на ремонт и не погибнет"
             },
             style = VisorType.micro,
             color = VisorColors.TextSecondary,
@@ -1223,7 +1231,7 @@ fun RemotePlanetActionContent(
             color = VisorColors.TextDim,
         )
         VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
-        if (!isOwnTarget && targetPlanet.ownerId != null && combatSelectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
+        if (!isGasGiantTarget && !isOwnTarget && targetPlanet.ownerId != null && combatSelectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
             VisorText(
                 "Без десанта орбита будет зачищена, но планета не захвачена.",
                 style = VisorType.micro,
@@ -1231,7 +1239,7 @@ fun RemotePlanetActionContent(
                 maxLines = 2,
             )
         }
-        if (selectedOrigin.garrison.values.any { it > 0 } && troopCapacity <= 0.0) {
+        if (!isGasGiantTarget && selectedOrigin.garrison.values.any { it > 0 } && troopCapacity <= 0.0) {
             VisorText(
                 "Десант перевозит только носитель. Транспорт — только для грузов.",
                 style = VisorType.micro,
@@ -1239,7 +1247,10 @@ fun RemotePlanetActionContent(
                 maxLines = 2,
             )
         }
-        troopsSection()
+        // Для газового гиганта наземная вкладка десанта скрыта: захват орбитальный.
+        if (!isGasGiantTarget) {
+            troopsSection()
+        }
     }
 
     val spySection: @Composable () -> Unit = {
@@ -1458,7 +1469,7 @@ fun RemotePlanetActionContent(
             selectedFleet.isEmpty() -> "ВЫБЕРИТЕ КОРАБЛИ ДЛЯ ПЕРЕБРОСКИ"
             else -> null
         }
-        targetPlanet.ownerId == null -> when {
+        targetPlanet.ownerId == null && !isGasGiantTarget -> when {
             selectedFleet.isEmpty() -> "ВЫБЕРИТЕ КОРАБЛИ ДЛЯ КОЛОНИЗАЦИИ"
             !hasColonizeHull -> "ДЛЯ КОЛОНИЗАЦИИ НУЖЕН НОСИТЕЛЬ ИЛИ ТРАНСПОРТ"
             needsCarrierForColonize && !hasFlagship -> "ДЛЯ МЕЖСИСТЕМНОЙ КОЛОНИЗАЦИИ И ДЕСАНТА НУЖЕН НОСИТЕЛЬ"
@@ -1478,7 +1489,8 @@ fun RemotePlanetActionContent(
         ) {
             VisorText(
                 "${liveTargetPlanet.biome.displayName.uppercase(Locale.US)} · ОРБИТА ${liveTargetPlanet.orbit} · " +
-                    "ШТАБ УР. ${liveTargetPlanet.hqLevel}",
+                    (if (isGasGiantTarget) "ОРБИТАЛЬНАЯ ПЛАТФОРМА"
+                    else "ШТАБ УР. ${liveTargetPlanet.hqLevel}"),
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
                 maxLines = 1,
@@ -1527,7 +1539,11 @@ fun RemotePlanetActionContent(
                 listOf("ПЕРЕБРОСКА ФЛОТА" to null, "ТРАНСПОРТ" to null)
             } else {
                 listOf(
-                    (if (isColonizeTarget) "КОЛОНИЗАЦИЯ" else "ШТУРМ") to null,
+                    when {
+                        isGasGiantTarget -> "ЗАХВАТ ОРБИТЫ"
+                        isColonizeTarget -> "КОЛОНИЗАЦИЯ"
+                        else -> "ШТУРМ"
+                    } to null,
                     "РАЗВЕДКА" to null,
                     "ТРАНСПОРТ" to null,
                 )
@@ -1571,6 +1587,7 @@ fun RemotePlanetActionContent(
                 isOwnTarget -> if (tabIndex == 0) "ПЕРЕБРОСКА" else "ТРАНСПОРТ"
                 tabIndex == 1 -> "РАЗВЕДКА"
                 tabIndex == 2 -> "ТРАНСПОРТ"
+                isGasGiantTarget -> "РАЗВЕРНУТЬ ПЛАТФОРМУ"
                 targetPlanet.ownerId == null -> "КОЛОНИЗАЦИЯ"
                 else -> "ОТПРАВИТЬ ФЛОТ • АТАКА"
             }
@@ -1598,12 +1615,13 @@ fun RemotePlanetActionContent(
                             emptyMap(),
                             Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
                         )
-                        targetPlanet.ownerId == null -> onLaunchMission(
+                        targetPlanet.ownerId == null && !isGasGiantTarget -> onLaunchMission(
                             selectedOrigin, MissionType.COLONIZE, selectedFleet, selectedTroops,
                             Resources(metal = cargoMetal, gas = cargoGas, crystals = cargoCrystal),
                         )
                         else -> onLaunchMission(
-                            selectedOrigin, MissionType.ATTACK, combatSelectedFleet, selectedTroops, Resources(),
+                            selectedOrigin, MissionType.ATTACK, combatSelectedFleet,
+                            if (isGasGiantTarget) emptyMap() else selectedTroops, Resources(),
                         )
                     }
                 },
@@ -2496,7 +2514,7 @@ private fun BaseSlotRow(
     } else {
         null
     }
-    val levelCap = balanceConfig.levels.maxLevelFor(type)
+    val levelCap = PlanetBuildingRules.levelCap(planet, type, balanceConfig)
     val atMaxLevel = slot.level >= levelCap
     val upgradeCost = if (!atMaxLevel && slot.level > 0) Economy.upgradeCost(type, slot.level) else null
     val hasUpgradeRes = upgradeCost == null || planet.resources.covers(upgradeCost)
@@ -2809,7 +2827,7 @@ private fun SlotStickyUpgrade(
 ) {
     val type = slot.type ?: return
     if (slot.isUpgrading) return
-    val levelCap = balanceConfig.levels.maxLevelFor(type)
+    val levelCap = PlanetBuildingRules.levelCap(planet, type, balanceConfig)
     if (slot.level >= levelCap) {
         VisorText(
             "МАКС. УР. $levelCap · ДАЛЬШЕ НЕ ПРОКАЧИВАЕТСЯ",
@@ -2820,7 +2838,7 @@ private fun SlotStickyUpgrade(
         return
     }
     val targetLevel = slot.level + 1
-    val blockedByHq = type != BuildingType.HQ && targetLevel > planet.hqLevel
+    val blockedByHq = PlanetBuildingRules.requiresHqLevel(planet, type) && targetLevel > planet.hqLevel
     val cost = Economy.upgradeCost(type, slot.level)
     val hasRes = planet.resources.metal >= cost.metal &&
         planet.resources.gas >= cost.gas &&

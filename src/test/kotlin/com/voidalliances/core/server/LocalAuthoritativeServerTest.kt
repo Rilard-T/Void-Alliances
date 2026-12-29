@@ -273,18 +273,20 @@ class LocalAuthoritativeServerTest {
     @Test
     fun `speed up spends cores and finishes immediately`() = runTest {
         val game = server()
-        game.startUpgrade("planet_helios", slotId = 7, buildingType = BuildingType.SHIPYARD)
+        val shipyardSlot = game.getPlayerState().planet("planet_helios")!!.slots
+            .first { it.type == BuildingType.SHIPYARD }
+        game.startUpgrade("planet_helios", slotId = shipyardSlot.slotId, buildingType = BuildingType.SHIPYARD)
         val before = game.getPlayerState().player.voidCores
 
-        val after = game.speedUpWithCores("planet_helios", slotId = 7)
-        val slot = after.planet("planet_helios")!!.slot(7)!!
-        assertEquals(1, slot.level)
+        val after = game.speedUpWithCores("planet_helios", slotId = shipyardSlot.slotId)
+        val slot = after.planet("planet_helios")!!.slot(shipyardSlot.slotId)!!
+        assertEquals(shipyardSlot.level + 1, slot.level)
         assertNull(slot.upgradeCompletesAt)
         assertTrue(after.player.voidCores < before)
 
         // Повторное ускорение уже нечего завершать.
         val error = assertFailsWithGameException {
-            game.speedUpWithCores("planet_helios", slotId = 7)
+            game.speedUpWithCores("planet_helios", slotId = shipyardSlot.slotId)
         }
         assertEquals(GameErrorCode.NO_BUILD_IN_PROGRESS, error.code)
     }
@@ -590,7 +592,9 @@ class LocalAuthoritativeServerTest {
         val base = game.getPlayerState().planet("planet_helios")!!
         val terran = base.copy(biome = Biome.TERRAN)
         val volcanic = base.copy(biome = Biome.VOLCANIC)
-        assertTrue(Economy.productionPerSecond(volcanic, Faction.AEGIS).metal > Economy.productionPerSecond(terran, Faction.AEGIS).metal)
+        // XYLAR: TERRAN и VOLCANIC для него одинаково чужие по affinity,
+        // поэтому виден чистый биомный перекос в пользу профильного металла.
+        assertTrue(Economy.productionPerSecond(volcanic, Faction.XYLAR).metal > Economy.productionPerSecond(terran, Faction.XYLAR).metal)
     }
 
     @Test
@@ -987,7 +991,7 @@ class LocalAuthoritativeServerTest {
                     slots = planet.slots.map { slot ->
                         when (slot.slotId) {
                             5 -> slot.copy(level = 3) // верфь 3 уровня
-                            8 -> slot.copy(type = BuildingType.TECH_LAB, level = level)
+                            7 -> slot.copy(type = BuildingType.TECH_LAB, level = level)
                             else -> slot
                         }
                     }

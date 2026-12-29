@@ -74,7 +74,7 @@ object BusyQueueInterceptRules {
         val speedupCost = config.speedup.costForMs(remainingMs, SpeedupKind.STANDARD)
         val currentLevel = if (targetSlot.type == null) 0 else targetSlot.level
         val nextLevel = currentLevel + 1
-        val levelCap = config.levels.maxLevelFor(newType)
+        val levelCap = PlanetBuildingRules.levelCap(planet, newType, config)
         val currentHqLevel = planet.hqLevel
         val effectiveHqLevel = if (busySlot.type == BuildingType.HQ) {
             maxOf(currentHqLevel + 1, busySlot.level + 1)
@@ -82,6 +82,14 @@ object BusyQueueInterceptRules {
             currentHqLevel
         }
         val newCost = Economy.upgradeCost(newType, currentLevel)
+        val slotRuleReason = if (targetSlot.type == null) {
+            PlanetBuildingRules.slotBlockReason(planet, newSlotId)
+                ?: PlanetBuildingRules.newBuildingBlockReason(planet, newType, config)
+        } else {
+            null
+        }
+        val hqDuplicate = newType == BuildingType.HQ && targetSlot.type == null &&
+            (effectiveHqLevel > 0 || planet.slots.any { it.type == BuildingType.HQ })
 
         val ruleBlockReason = when {
             planet.ownerId == null || (expectedOwnerId != null && planet.ownerId != expectedOwnerId) ->
@@ -92,15 +100,11 @@ object BusyQueueInterceptRules {
                 "На планете активно несколько строек: сначала завершите текущие постройки"
             targetSlot.type != null && targetSlot.type != newType ->
                 "Слот уже занят зданием «${targetSlot.type.displayName}»"
+            slotRuleReason != null -> slotRuleReason
             currentLevel >= levelCap ->
                 "Достигнут максимальный уровень здания ($levelCap)"
-            newType == BuildingType.HQ && targetSlot.type == null &&
-                (effectiveHqLevel > 0 || planet.slots.any { it.type == BuildingType.HQ }) ->
-                "На планете уже есть Штаб"
-            newType == BuildingType.ORBITAL_DEFENSE && targetSlot.type == null &&
-                planet.slots.any { it.type == BuildingType.ORBITAL_DEFENSE } ->
-                "На планете уже есть Орбитальная оборона"
-            newType != BuildingType.HQ && nextLevel > effectiveHqLevel ->
+            hqDuplicate -> "На планете уже есть Штаб"
+            PlanetBuildingRules.requiresHqLevel(planet, newType) && nextLevel > effectiveHqLevel ->
                 if (effectiveHqLevel <= 0) {
                     "Требуется Штаб ур. $nextLevel (сначала постройте Штаб)"
                 } else {

@@ -7,6 +7,7 @@ import com.voidalliances.core.fleet.FlagshipTemplateOps
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.WarpBeaconOps
+import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
@@ -651,6 +652,13 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 }
                 when (request.missionType) {
                     MissionType.COLONIZE -> {
+                        if (targetPlanet.biome == Biome.GAS_GIANT) {
+                            throw GameException(
+                                GameErrorCode.INVALID_REQUEST,
+                                "Газовый гигант не имеет твёрдой поверхности: наземная колонизация невозможна — " +
+                                    "захватите его боевым флотом и разверните орбитальную платформу"
+                            )
+                        }
                         if (targetPlanet.ownerId != null) {
                             throw GameException(GameErrorCode.INVALID_REQUEST, "Колонизировать можно только нейтральную планету")
                         }
@@ -663,6 +671,13 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                     MissionType.ATTACK -> {
                         if (targetPlanet.ownerId == current.player.id) {
                             throw GameException(GameErrorCode.INVALID_REQUEST, "Нельзя атаковать собственную колонию")
+                        }
+                        if (targetPlanet.biome == Biome.GAS_GIANT && request.troops.values.any { it > 0 }) {
+                            throw GameException(
+                                GameErrorCode.INVALID_REQUEST,
+                                "Газовый гигант не имеет твёрдой поверхности: наземный десант не высаживается — " +
+                                    "захват идёт космическим боем на орбите"
+                            )
                         }
                         current.ensureAttackAllowed(targetPlanet, balanceConfig)
                     }

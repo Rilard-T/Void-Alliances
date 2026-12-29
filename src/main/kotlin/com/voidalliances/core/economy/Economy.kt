@@ -44,13 +44,28 @@ object Economy {
         biome: Biome,
         config: BalanceConfig = BalanceConfig.default()
     ): Triple<Double, Double, Double> {
-        val profile = config.biomes.profileMultiplier
-        val other = config.biomes.otherMultiplier
+        val profile = config.biomes.profileMultiplier.coerceAtLeast(0.0)
+        val other = config.biomes.otherMultiplier.coerceAtLeast(0.0)
+        val balanced = config.biomes.balancedMultiplier.coerceAtLeast(0.0)
+        // Газовый гигант не имеет твёрдой поверхности: только газ, без MTL/CRY.
+        if (biome == Biome.GAS_GIANT) return Triple(0.0, profile, 0.0)
         return when (biome.yield) {
+            BiomeYield.BALANCED -> Triple(balanced, balanced, balanced)
             BiomeYield.METAL -> Triple(profile, other, other)
             BiomeYield.GAS -> Triple(other, profile, other)
             BiomeYield.CRYSTALS -> Triple(other, other, profile)
         }
+    }
+
+    /**
+     * Биомная совместимость фракции: стартовый биом получает бонус, тот же
+     * профиль ресурса — нейтральную надбавку, чужой профиль — штраф.
+     * Множитель одинаков для всех ресурсов и входит в реальную добычу.
+     */
+    fun biomeAffinityMultiplier(biome: Biome, faction: Faction): Double = when {
+        biome == faction.startBiome -> 1.15
+        biome.yield == faction.startBiome.yield -> 1.075
+        else -> 0.85
     }
 
     /** Радиус сканирования в условных единицах (базовый + за уровень сканера). */
@@ -192,6 +207,7 @@ object Economy {
     ): Resources {
         val hqMultiplier = 1.0 + HQ_PRODUCTION_BONUS_PER_LEVEL * planet.hqLevel.coerceAtLeast(0)
         val factionMultiplier = FactionBonus.productionMultiplier(faction)
+        val affinityMultiplier = biomeAffinityMultiplier(planet.biome, faction)
         val bonus = planet.resourceBonus
         val biomeMultiplier = biomeProductionMultiplier(planet.biome, config)
 
@@ -202,8 +218,8 @@ object Economy {
             if (levels <= 0) return 0.0
             val bonusMult = (1.0 + planetBonus).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
             val resMult = resourceMultiplier.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-            return (base * levels * bonusMult * hqMultiplier * factionMultiplier * resMult / SECONDS_PER_HOUR)
-                .coerceAtLeast(0.0)
+            return (base * levels * bonusMult * hqMultiplier * factionMultiplier * affinityMultiplier * resMult /
+                SECONDS_PER_HOUR).coerceAtLeast(0.0)
         }
 
         return Resources(
@@ -320,12 +336,12 @@ object Economy {
     const val MIN_DISTANCE_UNITS = 4.0
 
     /**
-     * Минимальное время полёта: 25 секунд. Внутри одной системы и при коротких
-     * прыжках флот не делает мгновенных переходов и не застревает на 2+ минуты.
+     * Минимальное время полёта: 12 секунд. Короткий манёвр вокруг планеты
+     * не телепортируется, но и не растягивается до минут.
      */
-    const val MIN_TRAVEL_SECONDS = 25L
+    const val MIN_TRAVEL_SECONDS = 12L
 
-    /** Потолок ускоренного маршрута (разведка, PvE-аномалии): 90 секунд. */
+    /** Исторический потолок ускоренного маршрута (оставлен для совместимости и UI). */
     const val MAX_ANOMALY_TRAVEL_SECONDS = 90L
 
     /** Базовый множитель скорости перелёта, синхронный с `BalanceConfig.default().missions.travelSpeedMultiplier`. */
@@ -424,7 +440,11 @@ object Economy {
     }
 
     /**
-     * Время полёта на PvE-аномалию и в разведку (ускоренный коридор 25–90 с по дефолту).
+     * Время полёта на PvE-аномалию и в разведку.
+     *
+     * Считается той же честной формулой от дистанции и скорости самого
+     * медленного корабля, что и обычный полёт: без искусственного потолка,
+     * который уравнивал бы быстрый перехватчик и медленный транспорт.
      */
     fun anomalyTravelSeconds(
         distanceUnits: Double,
@@ -434,10 +454,7 @@ object Economy {
         techTree: TechTreeState = TechTreeState(),
     ): Long {
         if (ships.values.none { it > 0 }) return 0L
-        val minSeconds = config.missions.minTravelSeconds.coerceAtLeast(1L)
-        val maxSeconds = config.missions.maxAnomalyTravelSeconds.coerceAtLeast(minSeconds)
         return travelSeconds(distanceUnits, ships, faction, config, techTree)
-            .coerceIn(minSeconds, maxSeconds)
     }
 
     /** Бонус к скорости полёта от tier корабля (для UI-предпросмотра). */

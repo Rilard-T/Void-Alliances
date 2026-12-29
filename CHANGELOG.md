@@ -2,6 +2,12 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+## `[V64i]` — Микро-патч по итогам `qa_076e4c0` (`b3d6d20`, `V64f-02` + `V64e-02`, `core/` + `androidApp/`, без `UNLOCK`)
+- `BusyQueueInterceptRules.kt` (зеркалирование серверных предусловий `BuildingAndQueueHandler.startUpgrade` до ускорения текущей стройки с понятной русской причиной без списания `VC`), `AppActionDrawerHost.kt` + `BaseHudSection.kt` (повторная живая валидация перед `speedUpWithCores`), `MapLayers.kt` + `GalaxyHudSection.kt` (`resolveGalaxyCompassCenterPx` — мягкий отвод краевого указателя ниже баннера `ПРОЛОГ`), `BusyQueueInterceptRulesTest.kt` (+4 unit-теста). Проверки: `test --offline` (481 PASSED, 0 FAILED), `compileDebugKotlin --offline` (BUILD SUCCESSFUL), `git diff --check` чисто, `check_locks.py` OK.
+
+## `[V64g-fix]` — Скошенные параллелограммы верхних правых кнопок HUD и баланс 6 иконок (`928d29e`, `androidApp/`, разрешённая правка верхних кнопок)
+- `HudChrome.kt` (наклонные параллелограммы `\\` со скруглёнными углами в 640p-референсе; посадка в `rightWingFreeDp` без наезда 6 кнопок `ГАЛАКТИКИ` на трапецию ресурсов), `VisorIcons.kt`, `HudTunerConfig.kt` (`DEFAULTS_VERSION = 15`), `HudPreview.kt`.
+
 ## `[V64g]` — Верхние правые кнопки HUD по концепту Visor HUD (`076e4c0`, `androidApp/`, `UNLOCK=top-right-buttons`)
 - Адаптивный расчёт `rightWingFreeDp` без наезда 6 кнопок `ГАЛАКТИКИ` на `MTL/GAS/CRY/VC`, вынос точек уведомлений поверх слоя клипа (`clip = false`), набор векторных глифов `TopContracts..TopBookmark`, интеграция с `HudTunerConfig` и превью `SciFiTopBar` в `HudPreview.kt`.
 

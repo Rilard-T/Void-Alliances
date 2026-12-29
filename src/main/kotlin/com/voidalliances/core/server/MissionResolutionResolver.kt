@@ -784,7 +784,7 @@ internal class MissionResolutionResolver(
         val now = scratch.now
         val planets = scratch.planets
 
-        if (targetPlanet.ownerId == null) {
+        if (targetPlanet.ownerId == null && targetPlanet.biome != com.voidalliances.core.model.Biome.GAS_GIANT) {
             // На новой колонии остаются только высаженные войска и
             // груз: корабли (и транспорты, и боевой эскорт) не
             // пропадают, а возвращаются на базу своим ходом.
@@ -1048,16 +1048,19 @@ internal class MissionResolutionResolver(
                 else -> EmpireEventKind.BATTLE_LOST
             },
             title = when {
+                report.isPlanetCaptured && targetPlanet.biome == com.voidalliances.core.model.Biome.GAS_GIANT ->
+                    "ОРБИТАЛЬНАЯ ПЛАТФОРМА РАЗВЁРНУТА: ${targetPlanet.name.uppercase()}"
                 report.isPlanetCaptured -> "ПЛАНЕТА ЗАХВАЧЕНА: ${targetPlanet.name.uppercase()}"
                 report.homeSystemProtected ->
                     "РОДНАЯ СИСТЕМА ЗАЩИЩЕНА: ${targetPlanet.name.uppercase()}"
                 report.winnerId == state.player.id -> "БОЙ ВЫИГРАН: ${targetPlanet.name.uppercase()}"
                 else -> "ПОРАЖЕНИЕ: ${targetPlanet.name.uppercase()}"
             },
-            detail = if (report.homeSystemProtected) {
-                "РОДНАЯ СИСТЕМА · РАУНДЫ ${report.spaceRounds + report.groundRounds}"
-            } else {
-                "РАУНДЫ ${report.spaceRounds + report.groundRounds}"
+            detail = when {
+                report.orbitalCapture -> "ОРБИТАЛЬНЫЙ ЗАХВАТ · КОСМ. ${report.spaceRounds} Р."
+                report.homeSystemProtected ->
+                    "РОДНАЯ СИСТЕМА · РАУНДЫ ${report.spaceRounds + report.groundRounds}"
+                else -> "РАУНДЫ ${report.spaceRounds + report.groundRounds}"
             },
             planetId = targetPlanet.id,
             battleId = report.battleId

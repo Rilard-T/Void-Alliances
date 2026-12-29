@@ -114,6 +114,14 @@ object OfflineProgress {
         val playerId = before.player.id
         val planetsBefore = before.planets.filter { it.ownerId == playerId }.associateBy { it.id }
         val planetsAfter = after.planets.filter { it.ownerId == playerId }.associateBy { it.id }
+        val newEvents = after.empireEvents
+            .drop(before.empireEvents.size.coerceAtMost(after.empireEvents.size))
+        val events = newEvents.size
+        val raidEvents = newEvents.filter { it.kind == EmpireEventKind.PIRATE_RAID }
+        val raids = raidEvents.size
+        // Реальный расход склада за офлайн — только налёты. Срез склада о кап
+        // или миграция старого сейва не должны показываться как «−X CRY».
+        val hasRealLoss = raids > 0
         var metal = 0.0
         var gas = 0.0
         var crystals = 0.0
@@ -122,12 +130,17 @@ object OfflineProgress {
         var crystalsLost = 0.0
         planetsBefore.forEach { (id, old) ->
             val now = planetsAfter[id] ?: return@forEach
-            metal += (now.resources.metal - old.resources.metal).coerceAtLeast(0.0)
-            gas += (now.resources.gas - old.resources.gas).coerceAtLeast(0.0)
-            crystals += (now.resources.crystals - old.resources.crystals).coerceAtLeast(0.0)
-            metalLost += (old.resources.metal - now.resources.metal).coerceAtLeast(0.0)
-            gasLost += (old.resources.gas - now.resources.gas).coerceAtLeast(0.0)
-            crystalsLost += (old.resources.crystals - now.resources.crystals).coerceAtLeast(0.0)
+            val metalDelta = now.resources.metal - old.resources.metal
+            val gasDelta = now.resources.gas - old.resources.gas
+            val crystalsDelta = now.resources.crystals - old.resources.crystals
+            metal += metalDelta.coerceAtLeast(0.0)
+            gas += gasDelta.coerceAtLeast(0.0)
+            crystals += crystalsDelta.coerceAtLeast(0.0)
+            if (hasRealLoss) {
+                metalLost += (-metalDelta).coerceAtLeast(0.0)
+                gasLost += (-gasDelta).coerceAtLeast(0.0)
+                crystalsLost += (-crystalsDelta).coerceAtLeast(0.0)
+            }
         }
         var buildings = 0
         val buildingHighlights = mutableListOf<String>()
@@ -163,11 +176,6 @@ object OfflineProgress {
                 (count - old.garrison.getOrDefault(troop, 0)).coerceAtLeast(0)
             }
         }
-        val newEvents = after.empireEvents
-            .drop(before.empireEvents.size.coerceAtMost(after.empireEvents.size))
-        val events = newEvents.size
-        val raidEvents = newEvents.filter { it.kind == EmpireEventKind.PIRATE_RAID }
-        val raids = raidEvents.size
         val raidsRepelled = raidEvents.count { it.title.contains("ОТРАЖ") }
         val raidsBreached = raids - raidsRepelled
         val missionEvents = newEvents.filter { it.kind in MISSION_COMPLETION_KINDS }

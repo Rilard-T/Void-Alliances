@@ -71,31 +71,35 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 "Слот $slotId занят зданием ${slot.type}; снести здание нельзя"
             )
         }
+        // Лимит слотов и запреты биома действуют только для НОВОГО строительства:
+        // уже построенные здания старых сейвов можно прокачивать как раньше.
+        if (slot.type == null) {
+            com.voidalliances.core.economy.PlanetBuildingRules.slotBlockReason(planet, slotId)?.let { reason ->
+                throw GameException(GameErrorCode.INVALID_REQUEST, reason)
+            }
+            com.voidalliances.core.economy.PlanetBuildingRules
+                .newBuildingBlockReason(planet, buildingType, ctx.balance())?.let { reason ->
+                    throw GameException(GameErrorCode.INVALID_REQUEST, reason)
+                }
+        }
         // Потолок уровней настраивается в балансе: штаб и обычные здания
-        // растут раздельно. Уже более высокий уровень из старого сейва не
-        // понижается — блокируется только следующая прокачка.
-        val levelCap = ctx.balance().levels.maxLevelFor(buildingType)
+        // растут раздельно; у орбитальной платформы газового гиганта свой потолок.
+        // Уже более высокий уровень из старого сейва не понижается —
+        // блокируется только следующая прокачка.
+        val levelCap = com.voidalliances.core.economy.PlanetBuildingRules.levelCap(planet, buildingType, ctx.balance())
         if (slot.level >= levelCap) {
             throw GameException(
                 GameErrorCode.MAX_LEVEL_REACHED,
                 "Достигнут максимальный уровень здания: $levelCap"
             )
         }
-        // На планете может быть только один HQ: запрещаем постройку второго HQ в пустом слоте,
-        // но разрешаем улучшение уже существующего штаба выше 2-го уровня.
-        if (buildingType == BuildingType.HQ && slot.type == null && planet.hqLevel > 0) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "На планете уже есть штаб")
-        }
-        if (buildingType == BuildingType.ORBITAL_DEFENSE && slot.type == null &&
-            planet.slots.any { it.type == BuildingType.ORBITAL_DEFENSE }
-        ) {
-            throw GameException(GameErrorCode.INVALID_REQUEST, "На планете уже есть орбитальная оборона")
-        }
 
         val targetLevel = slot.level + 1
         // Правило: уровень любого здания не может превышать уровень HQ на этой планете.
-        // Для самого HQ правило не применяется — он и есть точка отсчёта.
-        if (buildingType != BuildingType.HQ && targetLevel > planet.hqLevel) {
+        // Для самого HQ и орбитальной платформы газового гиганта правило не применяется.
+        if (com.voidalliances.core.economy.PlanetBuildingRules.requiresHqLevel(planet, buildingType) &&
+            targetLevel > planet.hqLevel
+        ) {
             throw GameException(
                 GameErrorCode.HQ_LEVEL_TOO_LOW,
                 "Уровень $targetLevel превышает уровень штаба ${planet.hqLevel}"
@@ -406,7 +410,8 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
 
         val orbitalSlot = planet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Орбитальный слот не найден")
-        val levelCap = ctx.balance().levels.maxLevelFor(BuildingType.ORBITAL_DEFENSE)
+        val levelCap = com.voidalliances.core.economy.PlanetBuildingRules
+            .levelCap(planet, BuildingType.ORBITAL_DEFENSE, ctx.balance())
         val queued = planet.orbitalDefenseBuildQueue.sumOf { it.remainingCount }
         if (orbitalSlot.level + queued + count > levelCap) {
             throw GameException(
