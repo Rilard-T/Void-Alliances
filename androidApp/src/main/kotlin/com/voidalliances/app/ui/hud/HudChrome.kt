@@ -2979,13 +2979,13 @@ fun HudBackButton(
 }
 
 /**
- * [V62a] Спокойный чип в стиле нового HUD для блоков `ПРОЛОГ`, `ПРОТЕКТОРАТ`
- * и `ВАРП-МАЯК`.
+ * [V62a/V65d-2] Компактный тактический Visor-чип в стиле `ОПЕРАЦИИ` для блоков
+ * `ПРОЛОГ`, `ПРОТЕКТОРАТ` и `ВАРП-МАЯК · ПОСТРОИТЬ` (строго вне `@LOCKED`).
  *
- * Тёмно-синее матовое стекло `#081624` (`bgAlpha`, дефолт `0.84`) и
- * приглушённый стальной кант `#3D5B70` (`borderAlpha`, дефолт `0.42`) без
- * яркой неоново-синей обводки. Все поля `HudElementTune` применяются вживую,
- * `target` регистрирует блок для `🎯` и `✋`.
+ * Выраженная скошенная подложка тёмного визорного стекла `#0D2736 -> #071722`,
+ * контрастная рамка `1.2 dp`, верхний световой блик и левый акцентный маркер,
+ * чтобы ярлык над нижней панелью читался как полноценный элемент HUD, а не
+ * голый текст поверх космоса.
  */
 @Composable
 fun HudCalmChip(
@@ -3001,19 +3001,20 @@ fun HudCalmChip(
     target: TunerTarget? = null,
 ) {
     val shape = ChamferedPanelShape(
-        topLeft = 10.dp,
-        topRight = 0.dp,
-        bottomRight = 10.dp,
-        bottomLeft = 0.dp,
+        topLeft = 11.dp,
+        topRight = 2.dp,
+        bottomRight = 11.dp,
+        bottomLeft = 2.dp,
     )
-    val bg = tune.bgAlpha.coerceIn(0f, 1f)
-    val border = tune.borderAlpha.coerceIn(0f, 1f)
+    val effectiveBg = maxOf(tune.bgAlpha.coerceIn(0f, 1f), 0.90f)
+    val effectiveBorder = maxOf(tune.borderAlpha.coerceIn(0f, 1f), 0.72f)
+    val accentTone = forceBorderColor ?: indicatorColor ?: VISOR_STEEL_EDGE
     var m = modifier
         .offset(x = tune.offsetX.dp, y = tune.offsetY.dp)
         .then(if (tune.width > 0f) Modifier.width(tune.width.dp) else Modifier)
         .then(
             if (tune.height > 0f) Modifier.height(tune.height.dp)
-            else Modifier.heightIn(min = 34.dp),
+            else Modifier.heightIn(min = 40.dp),
         )
         .graphicsLayer {
             alpha = tune.alpha.coerceIn(0f, 1f)
@@ -3030,24 +3031,38 @@ fun HudCalmChip(
         Box(
             Modifier
                 .matchParentSize()
-                .tunerGlow(tune.glowAlpha, 4f, 6f)
+                .tunerGlow(maxOf(tune.glowAlpha, 0.14f), 4f, 6f)
                 .bgScaled(tune)
                 .clip(shape)
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            CALM_GLASS_TOP.copy(alpha = bg),
-                            CALM_GLASS_BOTTOM.copy(alpha = bg),
+                            VISOR_GLASS_TOP.copy(alpha = effectiveBg),
+                            VISOR_GLASS_BOTTOM.copy(alpha = (effectiveBg + 0.04f).coerceAtMost(0.98f)),
                         ),
                     ),
                 )
-                .then(
-                    when {
-                        forceBorderColor != null -> Modifier.border(1.dp, forceBorderColor.copy(alpha = 0.65f), shape)
-                        border > 0.001f -> Modifier.border(1.dp, VISOR_STEEL_EDGE.copy(alpha = border), shape)
-                        else -> Modifier
-                    },
-                ),
+                .border(
+                    width = 1.2.dp,
+                    color = accentTone.copy(alpha = if (forceBorderColor != null) 0.85f else effectiveBorder),
+                    shape = shape,
+                )
+                .drawBehind {
+                    val stroke = 1.dp.toPx()
+                    val y = 1.dp.toPx()
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                accentTone.copy(alpha = 0.42f),
+                                Color.Transparent,
+                            ),
+                        ),
+                        start = Offset(12.dp.toPx(), y),
+                        end = Offset((size.width - 8.dp.toPx()).coerceAtLeast(13.dp.toPx()), y),
+                        strokeWidth = stroke,
+                    )
+                },
         )
         Row(
             Modifier
@@ -3056,18 +3071,34 @@ fun HudCalmChip(
                     translationY = tune.contentOffsetY.dp.toPx()
                 }
                 .padding(
-                    horizontal = (12f + tune.paddingH).coerceAtLeast(0f).dp,
-                    vertical = (6f + tune.paddingV).coerceAtLeast(0f).dp,
+                    horizontal = (12f + tune.paddingH).coerceAtLeast(6f).dp,
+                    vertical = (7f + tune.paddingV).coerceAtLeast(4f).dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(16.dp)
+                    .background(accentTone.copy(alpha = 0.90f), RoundedCornerShape(1.5.dp)),
+            )
             if (leadingVector != null) {
-                HudGlyph(
-                    imageVector = leadingVector,
-                    size = (12f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp,
-                    tint = indicatorColor ?: HudTokens.BorderActive,
-                )
+                val iconBoxShape = CutCornerShape(4.dp)
+                Box(
+                    Modifier
+                        .size((20f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp)
+                        .clip(iconBoxShape)
+                        .background(CALM_GLASS_BOTTOM.copy(alpha = 0.92f), iconBoxShape)
+                        .border(0.8.dp, accentTone.copy(alpha = 0.55f), iconBoxShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    HudGlyph(
+                        imageVector = leadingVector,
+                        size = (12.5f * tune.iconScale.coerceIn(0.50f, 2.00f)).dp,
+                        tint = indicatorColor ?: HudTokens.BorderActive,
+                    )
+                }
             } else if (indicatorColor != null) {
                 Box(
                     Modifier

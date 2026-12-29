@@ -1,8 +1,11 @@
 package com.voidalliances.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +21,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,18 +36,25 @@ import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.app.ui.hud.HudStatTag
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FleetTroopOverview
 import com.voidalliances.core.fleet.FleetTroopSummary
@@ -54,6 +64,7 @@ import com.voidalliances.core.fleet.TransportRunTimings
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.CargoAutoRoute
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FactionBonus
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoadoutTemplate
 import com.voidalliances.core.model.FlagshipNames
@@ -260,21 +271,25 @@ fun FleetTroopScreen(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                // Шапка и вкладки закреплены: прокручивается только список карточек.
+                // [V65d-2] Компактный сегментный переключатель ФЛАГМАНЫ | ТРАНСПОРТ в шапке окна
+                // вместо двух гигантских кнопок на пол-экрана.
                 VisorModalHeader(
                     title = "ФЛОТ",
-                    subtitle = "ФЛАГМАНЫ $flagshipCount / $flagshipLimit · НОСИТЕЛИ И ДЕСАНТ",
+                    subtitle = "Флагманы: $flagshipCount / $flagshipLimit · Корабли: ${totals.shipCount} · Гарнизон: ${totals.garrisonCount}",
                     hudIcon = HudIcons.Fleet,
                     onClose = onClose,
                     accent = VisorColors.AccentPrimary,
-                )
-                VisorTabStrip(
-                    tabs = FleetTab.entries.map { it.label to null },
-                    selectedIndex = FleetTab.entries.indexOf(tab).coerceAtLeast(0),
-                    accent = accent,
-                    onSelect = { idx -> tab = FleetTab.entries[idx] },
-                    height = 22.dp,
-                    modifier = Modifier.fillMaxWidth(),
+                    trailingExtra = {
+                        VisorTabStrip(
+                            tabs = FleetTab.entries.map { it.label to null },
+                            selectedIndex = FleetTab.entries.indexOf(tab).coerceAtLeast(0),
+                            accent = accent,
+                            onSelect = { idx -> tab = FleetTab.entries[idx] },
+                            height = 26.dp,
+                            fillWidth = false,
+                            segmentPadding = 11.dp,
+                        )
+                    },
                 )
 
                 when (tab) {
@@ -355,6 +370,8 @@ fun FleetTroopScreen(
                                     name = FlagshipNames.nameOf(state.player, entry.planetId, entry.ship),
                                     accent = accent,
                                     now = now,
+                                    playerFaction = state.player.faction,
+                                    veteranRules = state.balanceConfig.flagshipVeteran,
                                     otherColonyEscorts = otherColonyEscorts,
                                     otherColonyTroops = otherColonyTroops,
                                     condition = com.voidalliances.core.model.FlagshipConditions.of(
@@ -440,7 +457,7 @@ fun FleetTroopScreen(
                             if (flagshipEntries.isEmpty() && flagshipMissions.isEmpty() && garrisonOnly.isEmpty()) {
                                 item(key = "fleet-empty") {
                                     VisorText(
-                                        "НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ",
+                                        "Нет подконтрольных колоний",
                                         style = VisorType.micro,
                                         color = VisorColors.TextSecondary,
                                     )
@@ -453,95 +470,28 @@ fun FleetTroopScreen(
                         val transportSummaries = remember(summaries) {
                             summaries.filter { FleetLoadout.transportShips(it.ships).isNotEmpty() }
                         }
-                        val transportListState = rememberLazyListState()
-                        LaunchedEffect(transportDonorId, transportSummaries) {
-                            val donorId = transportDonorId
-                            if (donorId != null) {
-                                val index = transportSummaries.indexOfFirst { it.planetId == donorId }
-                                // Строки 0–1 — авто-маршруты и активные рейсы, дальше карточки колоний.
-                                if (index >= 0) transportListState.scrollToItem(index + 2)
-                            }
-                        }
-                        LazyColumn(
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .scrollEdgeFade(),
-                            state = transportListState,
-                            contentPadding = PaddingValues(bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            item(key = "cargo-auto-routes") {
-                                CargoAutoRoutesBlock(
-                                    routes = cargoRoutes,
-                                    limit = cargoRouteLimit,
-                                    state = state,
-                                    accent = accent,
-                                    onToggle = onToggleCargoRoute,
-                                    onDelete = onDeleteCargoRoute,
-                                )
-                            }
-                            item(key = "cargo-runs") {
-                                ActiveTransportRuns(
-                                    missions = transportMissions,
-                                    state = state,
-                                    now = now,
-                                    accent = accent,
-                                )
-                            }
-                            if (transportSummaries.isEmpty()) {
-                                val transportsInTransit = transportMissions
-                                    .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
-                                item(key = "cargo-empty") {
-                                    VisorText(
-                                        when {
-                                            summaries.isEmpty() -> "НЕТ КОЛОНИЙ ПОД КОНТРОЛЕМ"
-                                            transportsInTransit > 0 -> "0 СВОБОДНЫХ ТРАНСПОРТОВ — ДОЖДИТЕСЬ ВОЗВРАТА ИЗ РЕЙСА"
-                                            else -> "НЕТ ТРАНСПОРТОВ НА КОЛОНИЯХ — ПОСТРОЙТЕ ТРАНСПОРТ В ВЕРФИ"
-                                        },
-                                        style = VisorType.micro,
-                                        color = VisorColors.TextSecondary,
-                                        maxLines = 2,
-                                    )
-                                }
-                            } else {
-                                items(transportSummaries, key = { "cargo-${it.planetId}" }) { summary ->
-                                    TransportColonyCard(
-                                        summary = summary,
-                                        state = state,
-                                        now = now,
-                                        accent = accent,
-                                        targets = ownedPlanets.filter { it.id != summary.planetId },
-                                        initialTargetId = if (summary.planetId == transportDonorId) {
-                                            transportTargetId
-                                        } else {
-                                            null
-                                        },
-                                        highlighted = summary.planetId == transportDonorId,
-                                        expanded = expandedTransportId == summary.planetId,
-                                        onToggleExpanded = {
-                                            expandedTransportId = if (expandedTransportId == summary.planetId) {
-                                                null
-                                            } else {
-                                                summary.planetId
-                                            }
-                                        },
-                                        onLaunchTransport = onLaunchTransport,
-                                        onCreateAutoRoute = { targetId, cargo ->
-                                            onCreateCargoRoute(
-                                                CargoAutoRoute(
-                                                    fromPlanetId = summary.planetId,
-                                                    toPlanetId = targetId,
-                                                    metalAmount = cargo.metal,
-                                                    gasAmount = cargo.gas,
-                                                    crystalAmount = cargo.crystals,
-                                                )
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                        TransportTabWorkspace(
+                            summaries = summaries,
+                            transportSummaries = transportSummaries,
+                            ownedPlanets = ownedPlanets,
+                            transportMissions = transportMissions,
+                            cargoRoutes = cargoRoutes,
+                            cargoRouteLimit = cargoRouteLimit,
+                            state = state,
+                            now = now,
+                            accent = accent,
+                            preferredOriginId = transportDonorId,
+                            preferredTargetId = transportTargetId,
+                            onSelectOrigin = { id ->
+                                transportDonorId = id
+                                expandedTransportId = id
+                            },
+                            onToggleCargoRoute = onToggleCargoRoute,
+                            onDeleteCargoRoute = onDeleteCargoRoute,
+                            onLaunchTransport = onLaunchTransport,
+                            onCreateCargoRoute = onCreateCargoRoute,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
                     }
                 }
             }
@@ -707,13 +657,13 @@ private fun FlagshipSummaryWell(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             VisorText(
                 "ФЛАГМАНЫ $flagshipCount / $flagshipLimit" +
-                    if (queuedFlagships > 0) " · $queuedFlagships СТРОИТСЯ" else "",
+                    if (queuedFlagships > 0) " · строится: $queuedFlagships" else "",
                 style = VisorType.label,
                 color = if (limitReached) VisorColors.Warning else VisorColors.AccentHighlight,
             )
             VisorText(
-                "КОРАБЛИ ${totals.shipCount} · ДЕСАНТ НА ПЛАНЕТАХ ${totals.garrisonCount} · " +
-                    "В ПОЛЁТЕ ${totals.inTransitShipCount} КОР. / ${totals.inTransitTroopCount} ДЕС.",
+                "Корабли: ${totals.shipCount} · десант на планетах: ${totals.garrisonCount} · " +
+                    "в полёте: ${totals.inTransitShipCount} кор. / ${totals.inTransitTroopCount} дес.",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
                 maxLines = 2,
@@ -821,6 +771,49 @@ private fun FlagshipsInFlight(
 }
 
 /**
+ * [V65d-2] Строка пассивной роли и ауры флагмана из реальных данных модели
+ * (`ShipClass.CARRIER`, бонус фракции `FactionBonus` и ранг `FlagshipVeterancy`).
+ */
+private fun flagshipRoleAndAuraLine(
+    faction: Faction,
+    veteranXp: Int,
+    rules: BalanceConfig.FlagshipVeteranRules,
+): String {
+    val factionTrait = when (faction) {
+        Faction.AEGIS -> {
+            val pct = ((FactionBonus.AEGIS_SHIELD_MULTIPLIER - 1.0) * 100.0).toInt()
+            "доктрина Эгиды: броня и щит +$pct%"
+        }
+        Faction.XYLAR -> {
+            val pct = ((FactionBonus.XYLAR_DAMAGE_MULTIPLIER - 1.0) * 100.0).toInt()
+            "доктрина Ксилара: урон +$pct%"
+        }
+        Faction.VESPERA -> {
+            val pct = ((FactionBonus.VESPERA_SPEED_MULTIPLIER - 1.0) * 100.0).toInt()
+            "доктрина Весперы: скорость +$pct%"
+        }
+        Faction.PIRATES -> ""
+    }
+    val bonuses = FlagshipVeterancy.bonusesForXp(veteranXp, rules)
+    val aura = if (bonuses.rank <= 0) {
+        "аура ранга со ${rules.rank1Xp} оп."
+    } else {
+        val parts = buildList {
+            if (bonuses.repairPercent > 0) add("ремонт −${bonuses.repairPercent}%")
+            if (bonuses.warpPercent > 0) add("варп +${bonuses.warpPercent}%")
+            if (bonuses.lootPercent > 0) add("трофеи +${bonuses.lootPercent}%")
+            if (bonuses.escortSavePercent > 0) add("спасение эскорта +${bonuses.escortSavePercent}%")
+        }
+        "аура: " + parts.joinToString(", ")
+    }
+    return buildString {
+        append("Носитель ангара и десанта · аварийный варп")
+        if (factionTrait.isNotEmpty()) append(" · $factionTrait")
+        append(" · $aura")
+    }
+}
+
+/**
  * Карточка конкретного флагмана: имя, позиция, эскорт, обмен десантом,
  * апгрейд тира, переименование и переброска на свою планету.
  */
@@ -839,6 +832,8 @@ private fun FlagshipEntryCard(
     onRelocate: (String) -> Unit,
     onPlanChange: (Map<TroopType, Int>) -> Unit,
     now: Long = 0L,
+    playerFaction: Faction = Faction.AEGIS,
+    veteranRules: BalanceConfig.FlagshipVeteranRules = BalanceConfig.FlagshipVeteranRules(),
     condition: com.voidalliances.core.model.FlagshipCondition =
         com.voidalliances.core.model.FlagshipCondition(),
     repairCost: Resources = Resources(),
@@ -867,17 +862,20 @@ private fun FlagshipEntryCard(
     val upgradeCost = nextTier?.let { FlagshipUpgrade.cost(entry.ship, it) }
     val affordable = upgradeCost != null && entry.planetResources.covers(upgradeCost)
     val atMaxTier = entry.ship.tier == ShipTier.MK3
-    // [V62e-4c] Пока флагман повреждён/ремонтируется, апгрейд и переброска
-    // недоступны и в сервере, и в UI.
     val flagshipRepairLock = condition.damaged && !condition.isCombatReady(now)
+
+    val shipStats = remember(entry.ship, playerFaction) { entry.ship.statsFor(playerFaction) }
+    val hullPct = (100 - condition.damagePercent).coerceIn(0, 100)
+    val currentHp = shipStats.hp * (hullPct / 100.0)
+    val rank = FlagshipVeterancy.rankFor(condition.veteranXp, veteranRules)
+    val rankTitle = FlagshipVeterancy.titleForRank(rank)
+    val nextRankXp = FlagshipVeterancy.nextRankXp(condition.veteranXp, veteranRules)
+    val safeXp = condition.veteranXp.coerceAtLeast(0)
 
     VisorPanelShell(
         accent = VisorColors.AccentPrimary,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
     ) {
-        // [QA-06] Свёрнутая шапка аккордеона: имя, планета, бейдж тира,
-        // компактные контурные иконки метрик HUD v2.1 (эскорт и десант без трюма),
-        // бейдж РЕМОНТ, карандаш быстрого переименования и стрелка раскрытия.
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -888,76 +886,154 @@ private fun FlagshipEntryCard(
                 accent = VisorColors.AccentPrimary,
                 fill = VisorColors.HudGlass.copy(alpha = 0.88f),
                 border = VisorColors.HudSteel.copy(alpha = 0.40f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HudGlyph(icon = HudIcons.Fleet, size = 18.dp, tint = HudColors.Accent)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // [V65d-2] Компактный силуэт/эмблема флагмана с тиром корпуса.
+                    val emblemShape = remember { CutCornerShape(6.dp) }
+                    Column(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .clip(emblemShape)
+                            .background(VisorColors.BgDeep.copy(alpha = 0.92f), emblemShape)
+                            .border(
+                                1.dp,
+                                if (condition.damaged) VisorColors.Warning.copy(alpha = 0.70f)
+                                else VisorColors.AccentPrimary.copy(alpha = 0.55f),
+                                emblemShape,
+                            )
+                            .padding(vertical = 5.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        VisorIcon(
+                            imageVector = VisorIcons.shipSilhouette(ShipClass.CARRIER),
+                            tint = if (condition.damaged) VisorColors.Warning else VisorColors.AccentHighlight,
+                            size = 24.dp,
+                        )
+                        VisorText(
+                            entry.ship.tier.name,
+                            style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
+                            color = VisorColors.AccentHighlight,
+                        )
+                    }
+
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             VisorText(
                                 name.uppercase(Locale.US),
                                 style = VisorType.label,
                                 color = VisorColors.TextPrimary,
-                                maxLines = 2,
+                                maxLines = 1,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
-                            VisorBadge(text = entry.ship.tier.name, color = VisorColors.AccentHighlight)
                             VisorBadge(
-                                text = FlagshipVeterancy.badgeText(condition.veteranXp),
+                                text = "РАНГ ${rank + 1} · ${rankTitle.uppercase(Locale.US)}",
                                 color = VisorColors.VoidCores,
                             )
                             if (condition.damaged) {
                                 VisorBadge(text = "РЕМОНТ", color = VisorColors.Warning)
                             }
-                        }
-                        VisorText(
-                            "${entry.planetName.uppercase(Locale.US)} · ОРБИТА ${entry.orbit}" +
-                                if (entry.count > 1) " · НОСИТЕЛЕЙ ${entry.count}" else "",
-                            style = VisorType.micro,
-                            color = VisorColors.TextSecondary,
-                            maxLines = 1,
-                        )
-                        if (FlagshipVeterancy.nextRankXp(condition.veteranXp) != null) {
-                            VisorProgressBar(
-                                fraction = FlagshipVeterancy.progress(condition.veteranXp),
-                                fillColor = VisorColors.AccentHighlight,
-                                height = 3.dp,
+                            VisorText(
+                                "${entry.planetName} · орбита ${entry.orbit}" +
+                                    if (entry.count > 1) " · ×${entry.count}" else "",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                                maxLines = 1,
                             )
                         }
+
+                        // Пассивная роль и аура из реальных данных модели.
                         VisorText(
-                            FlagshipVeterancy.bonusLine(condition.veteranXp),
+                            flagshipRoleAndAuraLine(playerFaction, safeXp, veteranRules),
                             style = VisorType.micro,
                             color = VisorColors.TextSecondary,
                             maxLines = 2,
                         )
-                        // [V62e-3] Строка статуса/HP флагмана занимает всю ширину
-                        // шапки: значения `0 / 2` и `0 / 280` не обрезаются.
+
+                        // [V65d-2] Понятные русские подписи и иконки у всех четырёх счётчиков флагмана.
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HudStatTag(
-                                icon = HudIcons.Fleet,
-                                text = "${entry.escortSlots} / ${entry.escortCapacity}",
-                                tint = HudColors.Accent,
-                                iconSize = 13.dp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            HudStatTag(
-                                icon = HudIcons.Target,
-                                text = "${entry.troopUsedText} / ${entry.troopCapacityText}",
-                                tint = HudColors.Accent,
-                                iconSize = 13.dp,
-                                modifier = Modifier.weight(1f),
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.ShieldDefense,
+                                    tint = if (condition.damaged) VisorColors.Warning else VisorColors.AccentHighlight,
+                                    size = 12.dp,
+                                )
+                                VisorText(
+                                    "Корпус ${formatWhole(currentHp)}/${formatWhole(shipStats.hp)} · Щит ${formatWhole(shipStats.shield)}",
+                                    style = VisorType.micro,
+                                    color = if (condition.damaged) VisorColors.Warning else VisorColors.TextPrimary,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.EscortShip,
+                                    tint = VisorColors.AccentPrimary,
+                                    size = 12.dp,
+                                )
+                                VisorText(
+                                    "Ангар ${entry.escortSlots}/${entry.escortCapacity} сл.",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VisorIcon(
+                                    imageVector = VisorIcons.Helmet,
+                                    tint = VisorColors.Gas,
+                                    size = 12.dp,
+                                )
+                                VisorText(
+                                    "Десант ${entry.troopUsedText}/${entry.troopCapacityText}",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                )
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HudGlyph(
+                                    icon = HudIcons.Bolt,
+                                    tint = VisorColors.VoidCores,
+                                    size = 11.dp,
+                                )
+                                VisorText(
+                                    if (nextRankXp != null) "Опыт $safeXp/$nextRankXp" else "Опыт $safeXp (макс.)",
+                                    style = VisorType.micro,
+                                    color = VisorColors.VoidCores,
+                                )
+                            }
+                        }
+
+                        if (nextRankXp != null) {
+                            VisorProgressBar(
+                                fraction = FlagshipVeterancy.progress(safeXp, veteranRules),
+                                fillColor = VisorColors.VoidCores,
+                                height = 3.dp,
                             )
                         }
                     }
@@ -1012,7 +1088,7 @@ private fun FlagshipEntryCard(
         // [FL-04] Переброска на свою планету: выбор цели чипами и одна кнопка.
         if (moving) {
             VisorText(
-                "КУДА ПЕРЕБРОСИТЬ · СВОЯ ПЛАНЕТА · ДЕСАНТ И ЭСКОРТ ЛЕТЯТ С НОСИТЕЛЕМ",
+                "Выберите свою колонию назначения — десант и эскорт летят вместе с носителем",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
                 maxLines = 2,
@@ -1154,7 +1230,7 @@ private fun FlagshipEntryCard(
         // честная подсказка, где десант берётся.
         if (entry.garrison.values.sum() == 0 && entry.plan.values.sum() == 0) {
             VisorText(
-                "ДЕСАНТ ОБУЧАЕТСЯ В КАЗАРМЕ",
+                "Десант обучается в казарме колонии",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )
@@ -1444,24 +1520,24 @@ private fun EscortHangarSection(
 
     // Короткая и понятная причина, почему погрузка сейчас недоступна.
     // [V62e-4c] Явно называем планету флагмана и подсказываем, где есть корабли.
-    val noneHere = "НА ${entry.planetName.uppercase(Locale.US)} НЕТ СВОБОДНЫХ КОРАБЛЕЙ" +
+    val noneHere = "на ${entry.planetName} нет свободных боевых кораблей" +
         if (otherColonyEscorts.isEmpty()) {
             ""
         } else {
-            " (ЕСТЬ НА " + otherColonyEscorts.joinToString(", ") { "${it.first}: ${it.second}" } + ")"
+            " (есть на " + otherColonyEscorts.joinToString(", ") { "${it.first}: ${it.second}" } + ")"
         }
     val hangarFull = entry.escortFree == 0 && entry.escortCapacity > 0
     val reason = when {
         hangarFull -> null
         available.isEmpty() && onboard.isEmpty() -> noneHere
-        available.isEmpty() -> "ВСЕ БОЕВЫЕ КОРАБЛИ УЖЕ В АНГАРЕ"
+        available.isEmpty() -> "все боевые корабли планеты уже в ангаре"
         else -> null
     }
     VisorText(
         when {
-            hangarFull -> "АНГАР УКОМПЛЕКТОВАН · ${entry.escortSlots}/${entry.escortCapacity}"
-            reason != null -> "ЗАГРУЗКА НЕДОСТУПНА: $reason"
-            else -> "В АНГАР ИДУТ ПЕРЕХВАТЧИКИ, ИСТРЕБИТЕЛИ И БОМБАРДИРОВЩИКИ"
+            hangarFull -> "Ангар укомплектован · ${entry.escortSlots}/${entry.escortCapacity} слотов"
+            reason != null -> "Погрузка недоступна: $reason"
+            else -> "В ангар загружаются перехватчики, истребители и бомбардировщики"
         },
         style = VisorType.micro,
         color = when {
@@ -1740,7 +1816,7 @@ private fun CargoAutoRoutesBlock(
             ) {
                 if (routes.isEmpty()) {
                     VisorText(
-                        "НЕТ АВТО-МАРШРУТОВ · ВЫБЕРИТЕ КОЛОНИЮ, ЦЕЛЬ И ГРУЗ, ЗАТЕМ «СДЕЛАТЬ АВТО-МАРШРУТОМ»",
+                        "Автомаршрутов пока нет — выберите колонию назначения и груз ниже, затем нажмите «СОЗДАТЬ АВТОМАРШРУТ»",
                         style = VisorType.micro,
                         color = VisorColors.TextSecondary,
                         maxLines = 2,
@@ -1860,345 +1936,598 @@ private fun ActiveTransportRuns(
 }
 
 /**
- * Компактная карточка колонии для `sensorLandscape` 800×360: заголовок,
- * число транспортов и трюм, чипы планеты назначения, груз и РОВНО ОДНА
- * кнопка отправки внизу.
+ * [V65d-2] Рабочая панель «ФЛОТ → ТРАНСПОРТ» с честной вместимостью ползунков,
+ * автоматическим подбором минимально необходимого числа транспортов и закреплённой
+ * (sticky) нижней панелью с временем полёта и кнопками отправки / автомаршрута.
  */
 @Composable
-private fun TransportColonyCard(
-    summary: FleetTroopSummary,
+private fun TransportTabWorkspace(
+    summaries: List<FleetTroopSummary>,
+    transportSummaries: List<FleetTroopSummary>,
+    ownedPlanets: List<Planet>,
+    transportMissions: List<FleetMission>,
+    cargoRoutes: List<CargoAutoRoute>,
+    cargoRouteLimit: Int,
     state: GameState,
     now: Long,
     accent: Color,
-    targets: List<Planet>,
-    initialTargetId: String? = null,
-    highlighted: Boolean = false,
-    /** [QA-06] Карточка раскрыта (аккордеон: одна за раз). */
-    expanded: Boolean = false,
-    onToggleExpanded: () -> Unit = {},
+    preferredOriginId: String?,
+    preferredTargetId: String?,
+    onSelectOrigin: (String) -> Unit,
+    onToggleCargoRoute: (routeId: String, enabled: Boolean) -> Unit,
+    onDeleteCargoRoute: (routeId: String) -> Unit,
     onLaunchTransport: (String, String, Map<ShipType, Int>, Resources) -> Unit,
-    onCreateAutoRoute: (targetPlanetId: String, cargo: Resources) -> Unit = { _, _ -> },
+    onCreateCargoRoute: (CargoAutoRoute) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val cargoShips = FleetLoadout.transportShips(summary.ships)
-    val resources = state.planet(summary.planetId)?.resources ?: Resources.ZERO
-    val totalTransports = cargoShips.values.sum()
-    val totalHold = FleetLoadout.cargoCapacity(cargoShips)
-    // null — «все доступные»: после возврата транспортов выбор сам расширится.
-    var transportCount by remember(summary.planetId) { mutableStateOf<Int?>(null) }
-    val sendCount = (transportCount ?: totalTransports).coerceIn(0, totalTransports)
-    val sendShips = takeTransportShips(cargoShips, sendCount)
-    val capacity = FleetLoadout.cargoCapacity(sendShips)
-    var targetId by remember(summary.planetId, initialTargetId) { mutableStateOf(initialTargetId) }
-    var metal by remember(summary.planetId) { mutableStateOf(0.0) }
-    var gas by remember(summary.planetId) { mutableStateOf(0.0) }
-    var crystals by remember(summary.planetId) { mutableStateOf(0.0) }
-    val cargo = FleetLoadout.clampCargo(
+    val activeOriginSummary = remember(transportSummaries, preferredOriginId) {
+        transportSummaries.firstOrNull { it.planetId == preferredOriginId }
+            ?: transportSummaries.firstOrNull()
+    }
+    val originId = activeOriginSummary?.planetId
+    val cargoShips = remember(activeOriginSummary) {
+        activeOriginSummary?.let { FleetLoadout.transportShips(it.ships) }.orEmpty()
+    }
+    val totalTransports = remember(cargoShips) { cargoShips.values.sum() }
+    val totalHold = remember(cargoShips) { FleetLoadout.cargoCapacity(cargoShips) }
+    val resources = originId?.let { state.planet(it)?.resources } ?: Resources.ZERO
+    val targets = remember(ownedPlanets, originId) {
+        ownedPlanets.filter { it.id != originId }
+    }
+
+    var targetId by remember(originId, preferredTargetId, targets.map { it.id }) {
+        val candidate = preferredTargetId?.takeIf { id -> targets.any { it.id == id } }
+            ?: targets.firstOrNull()?.id
+        mutableStateOf(candidate)
+    }
+    // Ручное число транспортов, если игрок явно выставил больше минимально требуемого (либо 0 при пустом грузе).
+    var manualTransportCount by remember(originId) { mutableStateOf<Int?>(null) }
+    var metal by remember(originId) { mutableStateOf(0.0) }
+    var gas by remember(originId) { mutableStateOf(0.0) }
+    var crystals by remember(originId) { mutableStateOf(0.0) }
+
+    // Держим черновик груза в пределах реального склада и суммарного трюма доступных транспортов базы.
+    val baseClampedCargo = FleetLoadout.clampCargo(
         Resources(metal = metal, gas = gas, crystals = crystals),
         resources,
-        capacity,
+        totalHold,
     )
-    val free = (capacity - cargo.totalUnits).coerceAtLeast(0.0)
+    val hasCargo = baseClampedCargo.totalUnits > Resources.EPSILON
+    val minRequiredTransports = remember(cargoShips, baseClampedCargo.totalUnits, totalTransports) {
+        minTransportsNeeded(cargoShips, baseClampedCargo.totalUnits)
+    }
+    // Если груз набран — автоматически берём как минимум minRequiredTransports (либо больше, если задано вручную).
+    val sendCount = when (val manual = manualTransportCount) {
+        null -> if (totalTransports > 0) minRequiredTransports.coerceIn(1, totalTransports) else 0
+        else -> if (hasCargo) {
+            maxOf(manual, minRequiredTransports).coerceIn(1, totalTransports)
+        } else {
+            manual.coerceIn(0, totalTransports)
+        }
+    }
+    val sendShips = remember(cargoShips, sendCount) { takeTransportShips(cargoShips, sendCount) }
+    val selectedCapacity = remember(sendShips) { FleetLoadout.cargoCapacity(sendShips) }
+    val cargo = FleetLoadout.clampCargo(baseClampedCargo, resources, selectedCapacity)
+    val emptyRun = cargo.totalUnits <= Resources.EPSILON
 
-    fun apply(next: Resources) {
-        val fitted = FleetLoadout.clampCargo(next, resources, capacity)
+    fun updateCargo(nextRequested: Resources) {
+        // Сдвиг ползунка или степпера честно ограничен вместимостью всех доступных транспортов базы (totalHold)
+        // и автоматически подставляет минимально необходимое число транспортов (не сбрасывая ручной выбор, если он больше).
+        val fitted = FleetLoadout.clampCargo(nextRequested, resources, totalHold)
         metal = fitted.metal
         gas = fitted.gas
         crystals = fitted.crystals
+        if (fitted.totalUnits > Resources.EPSILON) {
+            val needed = minTransportsNeeded(cargoShips, fitted.totalUnits)
+            val currentManual = manualTransportCount
+            if (currentManual != null && currentManual < needed) {
+                manualTransportCount = null
+            }
+        }
     }
 
     fun resetDraft() {
-        targetId = null
-        transportCount = null
+        manualTransportCount = null
         metal = 0.0
         gas = 0.0
         crystals = 0.0
     }
 
-    val selected = targetId
-    val blocked = when {
-        sendCount <= 0 -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН ТРАНСПОРТ"
-        selected == null -> "ВЫБЕРИТЕ ПЛАНЕТУ НАЗНАЧЕНИЯ"
-        capacity <= 0.0 -> "НУЛЕВОЙ ТРЮМ — НУЖЕН ТРАНСПОРТ"
-        else -> null
+    val selectedTarget = targetId?.takeIf { id -> targets.any { it.id == id } }
+    val timings = if (originId != null && selectedTarget != null && sendCount > 0) {
+        FleetLoadout.transportRunTimings(state, originId, selectedTarget, sendShips)
+    } else {
+        null
     }
-    val emptyRun = cargo.totalUnits <= Resources.EPSILON
+    val canLaunch = originId != null && selectedTarget != null && sendCount > 0 && selectedCapacity > 0.0
+    val canCreateRoute = canLaunch && !emptyRun
 
-    VisorPanelShell(
-        accent = VisorColors.AccentPrimary,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .scrollEdgeFade(),
+            contentPadding = PaddingValues(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            VisorPressableBox(
-                onClick = onToggleExpanded,
-                accent = VisorColors.AccentPrimary,
-                fill = VisorColors.HudGlass.copy(alpha = 0.88f),
-                border = VisorColors.HudSteel.copy(alpha = 0.40f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HudGlyph(icon = HudIcons.Box, size = 18.dp, tint = HudColors.Accent)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            item(key = "cargo-overview-row") {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 560.dp) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                CargoAutoRoutesBlock(
+                                    routes = cargoRoutes,
+                                    limit = cargoRouteLimit,
+                                    state = state,
+                                    accent = accent,
+                                    onToggle = onToggleCargoRoute,
+                                    onDelete = onDeleteCargoRoute,
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                ActiveTransportRuns(
+                                    missions = transportMissions,
+                                    state = state,
+                                    now = now,
+                                    accent = accent,
+                                )
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            CargoAutoRoutesBlock(
+                                routes = cargoRoutes,
+                                limit = cargoRouteLimit,
+                                state = state,
+                                accent = accent,
+                                onToggle = onToggleCargoRoute,
+                                onDelete = onDeleteCargoRoute,
+                            )
+                            ActiveTransportRuns(
+                                missions = transportMissions,
+                                state = state,
+                                now = now,
+                                accent = accent,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (transportSummaries.isEmpty()) {
+                val transportsInTransit = transportMissions
+                    .sumOf { mission -> FleetLoadout.transportShips(mission.ships).values.sum() }
+                item(key = "cargo-empty") {
+                    VisorStatWell(Modifier.fillMaxWidth()) {
+                        HudGlyph(HudIcons.Box, 15.dp, HudColors.TextSecondary)
                         VisorText(
-                            "${summary.planetName.uppercase(Locale.US)} · ${summary.systemName.uppercase(Locale.US)}",
-                            style = VisorType.label,
-                            color = VisorColors.TextPrimary,
-                        )
-                        VisorText(
-                            "ТРАНСПОРТОВ $totalTransports · ТРЮМ ${wholeAmount(totalHold)} · " +
-                                "В РЕЙС $sendCount",
+                            when {
+                                summaries.isEmpty() -> "Нет подконтрольных колоний"
+                                transportsInTransit > 0 -> "Свободных транспортов сейчас нет — дождитесь возврата из рейса ($transportsInTransit в пути)"
+                                else -> "На орбитах колоний нет грузовых транспортов — закажите транспорт на верфи"
+                            },
                             style = VisorType.micro,
                             color = VisorColors.TextSecondary,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else if (activeOriginSummary != null) {
+                item(key = "cargo-planner-${activeOriginSummary.planetId}") {
+                    VisorPanelShell(
+                        accent = VisorColors.AccentPrimary,
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                    ) {
+                        // Маршрут: колония-отправитель -> колония назначения + число транспортов.
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                "ОТКУДА:",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                            )
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                transportSummaries.forEach { donor ->
+                                    val donorCount = FleetLoadout.transportShips(donor.ships).values.sum()
+                                    VisorChip(
+                                        label = "${shortLabel(donor.planetName.uppercase(Locale.US), 16)} ($donorCount)",
+                                        selected = donor.planetId == activeOriginSummary.planetId,
+                                        accent = VisorColors.AccentPrimary,
+                                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                        onClick = { onSelectOrigin(donor.planetId) },
+                                        modifier = Modifier.heightIn(min = 24.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VisorText(
+                                "КУДА:",
+                                style = VisorType.micro,
+                                color = VisorColors.TextSecondary,
+                            )
+                            if (targets.isEmpty()) {
+                                VisorText(
+                                    "Нет других колоний для отправки рейса",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextSecondary,
+                                )
+                            } else {
+                                Row(
+                                    Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    targets.forEach { target ->
+                                        VisorChip(
+                                            label = shortLabel(target.name.uppercase(Locale.US), 18),
+                                            selected = target.id == selectedTarget,
+                                            accent = VisorColors.AccentPrimary,
+                                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                                            onClick = { targetId = target.id },
+                                            modifier = Modifier.heightIn(min = 24.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        FleetStepperRow {
+                            HudGlyph(icon = HudIcons.Box, size = 14.dp, tint = HudColors.Accent)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                VisorText(
+                                    "Транспортов в рейс: $sendCount из $totalTransports" +
+                                        if (manualTransportCount == null) " (автоподбор по грузу)" else "",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextPrimary,
+                                )
+                                VisorText(
+                                    "Загрузка трюма: ${wholeAmount(cargo.totalUnits)} / ${wholeAmount(selectedCapacity)} (доступно на базе ${wholeAmount(totalHold)})",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextSecondary,
+                                )
+                            }
+                            VisorSecondaryButton(
+                                label = "−",
+                                enabled = sendCount > 0,
+                                onClick = {
+                                    val nextCount = (sendCount - 1).coerceAtLeast(0)
+                                    manualTransportCount = nextCount
+                                    val nextCap = FleetLoadout.cargoCapacity(takeTransportShips(cargoShips, nextCount))
+                                    val clamped = FleetLoadout.clampCargo(
+                                        Resources(metal = metal, gas = gas, crystals = crystals),
+                                        resources,
+                                        nextCap,
+                                    )
+                                    metal = clamped.metal
+                                    gas = clamped.gas
+                                    crystals = clamped.crystals
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                modifier = Modifier.widthIn(min = 34.dp).heightIn(min = 28.dp),
+                            )
+                            VisorSecondaryButton(
+                                label = "+",
+                                enabled = sendCount < totalTransports,
+                                onClick = { manualTransportCount = (sendCount + 1).coerceAtMost(totalTransports) },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                modifier = Modifier.widthIn(min = 34.dp).heightIn(min = 28.dp),
+                            )
+                            VisorSecondaryButton(
+                                label = "АВТО",
+                                enabled = manualTransportCount != null,
+                                onClick = { manualTransportCount = null },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 28.dp),
+                            )
+                            VisorSecondaryButton(
+                                label = "ВСЕ",
+                                enabled = sendCount < totalTransports,
+                                onClick = { manualTransportCount = totalTransports },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.widthIn(min = 44.dp).heightIn(min = 28.dp),
+                            )
+                        }
+
+                        VisorProgressBar(
+                            fraction = if (selectedCapacity > 0.0) {
+                                (cargo.totalUnits / selectedCapacity).toFloat().coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            },
+                            fillColor = VisorColors.AccentHighlight,
+                            height = 4.dp,
+                        )
+
+                        val maxMetal = minOf(resources.metal, (totalHold - cargo.gas - cargo.crystals).coerceAtLeast(0.0))
+                        val maxGas = minOf(resources.gas, (totalHold - cargo.metal - cargo.crystals).coerceAtLeast(0.0))
+                        val maxCrystals = minOf(resources.crystals, (totalHold - cargo.metal - cargo.gas).coerceAtLeast(0.0))
+
+                        TransportCargoRow(
+                            icon = HudIcons.Metal,
+                            label = "MTL",
+                            barColor = VisorColors.Metal,
+                            amount = cargo.metal,
+                            stock = resources.metal,
+                            maxLoadable = maxMetal,
+                            step = 100.0,
+                            onAmountChange = { updateCargo(Resources(metal = it, gas = cargo.gas, crystals = cargo.crystals)) },
+                        )
+                        TransportCargoRow(
+                            icon = HudIcons.Fuel,
+                            label = "GAS",
+                            barColor = VisorColors.Gas,
+                            amount = cargo.gas,
+                            stock = resources.gas,
+                            maxLoadable = maxGas,
+                            step = 100.0,
+                            onAmountChange = { updateCargo(Resources(metal = cargo.metal, gas = it, crystals = cargo.crystals)) },
+                        )
+                        TransportCargoRow(
+                            icon = HudIcons.Crystal,
+                            label = "CRY",
+                            barColor = VisorColors.Crystals,
+                            amount = cargo.crystals,
+                            stock = resources.crystals,
+                            maxLoadable = maxCrystals,
+                            step = 50.0,
+                            onAmountChange = { updateCargo(Resources(metal = cargo.metal, gas = cargo.gas, crystals = it)) },
                         )
                     }
                 }
             }
-            if (highlighted) VisorBadge(text = "ОТПРАВИТЕЛЬ", color = VisorColors.AccentHighlight)
-            VisorIconButton(
-                icon = if (expanded) VisorIcons.ChevronUp else VisorIcons.ChevronDown,
-                contentDescription = if (expanded) "СВЕРНУТЬ КАРТОЧКУ" else "РАСКРЫТЬ КАРТОЧКУ",
-                onClick = onToggleExpanded,
-                accent = VisorColors.AccentPrimary,
-            )
         }
 
-        if (!expanded) return@VisorPanelShell
-
-        // [V62e-3] На широком экране — сбалансированные 2 колонки: слева маршрут
-        // и число транспортов, справа груз и кнопки запуска. На узком — 1 колонка.
-        val routeControls: @Composable () -> Unit = {
-            if (targets.isEmpty()) {
+        // [V65d-2] Закреплённая (sticky) нижняя панель с расчётным временем полёта и кнопками запуска.
+        VisorStatWell(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
                 VisorText(
-                    "НЕТ ДРУГИХ КОЛОНИЙ — ГРУЗОВОЙ РЕЙС ОТПРАВИТЬ НЕКУДА",
+                    when {
+                        transportSummaries.isEmpty() -> "Транспорты недоступны"
+                        selectedTarget == null -> "Выберите планету назначения"
+                        sendCount <= 0 -> "Наберите груз ползунком или добавьте транспорт (+)"
+                        timings != null && emptyRun ->
+                            "Перегон без груза · в пути ${formatDuration(timings.outboundMs)} (останется на орбите)"
+                        timings != null ->
+                            "В пути ${formatDuration(timings.outboundMs)} · разгрузка ${formatDuration(timings.orbitMs)} · возврат ${formatDuration(timings.returnMs)}"
+                        else -> "Расчёт маршрута…"
+                    },
                     style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    maxLines = 2,
+                    color = if (canLaunch) VisorColors.TextPrimary else VisorColors.Warning,
+                    maxLines = 1,
                 )
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    targets.forEach { target ->
-                        VisorChip(
-                            label = shortLabel(target.name.uppercase(Locale.US), 20),
-                            selected = target.id == selected,
-                            accent = VisorColors.AccentPrimary,
-                            onClick = { targetId = target.id },
-                        )
-                    }
-                }
-            }
-            // [V62d-3] Та же плотная строка степпера, что у эскорта, десанта и груза.
-            FleetStepperRow {
                 VisorText(
-                    "ТРАНСПОРТОВ В РЕЙС",
-                    style = VisorType.micro,
-                    color = VisorColors.TextSecondary,
-                    modifier = Modifier.weight(1f),
-                )
-                VisorSecondaryButton(
-                    label = "−",
-                    enabled = sendCount > 0,
-                    onClick = { transportCount = (sendCount - 1).coerceAtLeast(0) },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
-                )
-                VisorSecondaryButton(
-                    label = "+",
-                    enabled = sendCount < totalTransports,
-                    onClick = { transportCount = (sendCount + 1).coerceAtMost(totalTransports) },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                    modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
-                )
-                VisorSecondaryButton(
-                    label = "ВСЕ",
-                    enabled = sendCount < totalTransports,
-                    onClick = { transportCount = null },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.widthIn(min = 52.dp).heightIn(min = 34.dp),
-                )
-            }
-            val timings = selected?.let {
-                FleetLoadout.transportRunTimings(state, summary.planetId, it, sendShips)
-            }
-            if (timings != null) {
-                // [QA-06] Пустой перегон идёт в один конец: транспорты остаются на
-                // планете назначения, поэтому ложного «ВОЗВРАТ: ...» больше нет.
-                VisorText(
-                    if (emptyRun) {
-                        "В ПУТИ: ${formatDuration(timings.outboundMs)} · ОСТАНЕТСЯ НА ПЛАНЕТЕ"
+                    if (transportSummaries.isEmpty()) {
+                        "Транспорт не входит в боевой строй и перевозит MTL, GAS и CRY между колониями"
                     } else {
-                        transportTimingLine(timings)
+                        "Груз: ${wholeAmount(cargo.totalUnits)} / ${wholeAmount(selectedCapacity)} · транспортов: $sendCount из $totalTransports"
                     },
                     style = VisorType.micro,
                     color = VisorColors.TextSecondary,
-                    maxLines = 2,
+                    maxLines = 1,
                 )
             }
-        }
-
-        val cargoControls: @Composable () -> Unit = {
-            VisorText(
-                "ГРУЗ ${wholeAmount(cargo.totalUnits)} / ${wholeAmount(capacity)} · " +
-                    "СКЛАД MTL ${wholeAmount(resources.metal)} · " +
-                    "GAS ${wholeAmount(resources.gas)} · " +
-                    "CRY ${wholeAmount(resources.crystals)}",
-                style = VisorType.micro,
-                color = if (capacity > 0.0 && free <= 0.0) VisorColors.Warning else VisorColors.TextSecondary,
-                maxLines = 2,
-            )
-            VisorProgressBar(
-                fraction = if (capacity > 0.0) (cargo.totalUnits / capacity).toFloat().coerceIn(0f, 1f) else 0f,
-                fillColor = VisorColors.AccentHighlight,
-            )
-            TransportCargoRow(
-                icon = HudIcons.Metal,
-                label = "MTL",
-                color = VisorColors.TextPrimary,
-                amount = cargo.metal,
-                stock = resources.metal,
-                free = (capacity - cargo.gas - cargo.crystals).coerceAtLeast(0.0),
-                step = 100.0,
-                onClickDelta = { apply(Resources(metal = it, gas = cargo.gas, crystals = cargo.crystals)) },
-            )
-            TransportCargoRow(
-                icon = HudIcons.Fuel,
-                label = "GAS",
-                color = VisorColors.TextPrimary,
-                amount = cargo.gas,
-                stock = resources.gas,
-                free = (capacity - cargo.metal - cargo.crystals).coerceAtLeast(0.0),
-                step = 100.0,
-                onClickDelta = { apply(Resources(metal = cargo.metal, gas = it, crystals = cargo.crystals)) },
-            )
-            TransportCargoRow(
-                icon = HudIcons.Crystal,
-                label = "CRY",
-                color = VisorColors.TextPrimary,
-                amount = cargo.crystals,
-                stock = resources.crystals,
-                free = (capacity - cargo.metal - cargo.gas).coerceAtLeast(0.0),
-                step = 50.0,
-                onClickDelta = { apply(Resources(metal = cargo.metal, gas = cargo.gas, crystals = it)) },
-            )
-            if (blocked != null) {
-                VisorText(blocked, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
-            } else {
-                VisorText(
-                    if (emptyRun) "Перегон без груза: транспорт просто сменит планету."
-                    else "К ОТПРАВКЕ: ${wholeAmount(cargo.totalUnits)} ГРУЗА · $sendCount ТРАНСПОРТ(ОВ)",
-                    style = VisorType.micro,
-                    color = VisorColors.Gas,
-                    maxLines = 2,
-                )
-            }
-            // Ровно одна кнопка отправки на карточку.
-            VisorGlassButton(
-                label = if (emptyRun) "ПЕРЕГНАТЬ ПУСТЫМ" else "ОТПРАВИТЬ РЕЙС",
+            VisorSecondaryButton(
+                label = "СОЗДАТЬ АВТОМАРШРУТ",
                 accent = accent,
-                enabled = blocked == null,
+                enabled = canCreateRoute,
                 onClick = {
-                    if (selected != null && blocked == null) {
-                        onLaunchTransport(summary.planetId, selected, sendShips, cargo)
+                    if (originId != null && selectedTarget != null && canCreateRoute) {
+                        onCreateCargoRoute(
+                            CargoAutoRoute(
+                                fromPlanetId = originId,
+                                toPlanetId = selectedTarget,
+                                metalAmount = cargo.metal,
+                                gasAmount = cargo.gas,
+                                crystalAmount = cargo.crystals,
+                            ),
+                        )
                         resetDraft()
                     }
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.heightIn(min = 30.dp),
             )
-            // Тот же выбранный маршрут и груз превращаются в повторяемый рейс:
-            // отдельные списки планет и объёмов не дублируются.
-            if (!emptyRun && blocked == null && selected != null) {
-                VisorSecondaryButton(
-                    label = "СДЕЛАТЬ АВТО-МАРШРУТОМ",
-                    enabled = true,
-                    accent = accent,
-                    onClick = {
-                        onCreateAutoRoute(selected, cargo)
+            VisorPrimaryButton(
+                label = "ОТПРАВИТЬ ФЛОТ",
+                accent = accent,
+                enabled = canLaunch,
+                onClick = {
+                    if (originId != null && selectedTarget != null && canLaunch) {
+                        onLaunchTransport(originId, selectedTarget, sendShips, cargo)
                         resetDraft()
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
-                )
-            }
-        }
-
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth >= 600.dp) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) { routeControls() }
-                    Column(
-                        Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) { cargoControls() }
-                }
-            } else {
-                Column(
-                    Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    routeControls()
-                    cargoControls()
-                }
-            }
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.heightIn(min = 30.dp),
+            )
         }
     }
 }
 
-/** Одна строка груза: контурная иконка `24×24`, `−` / `+` / `МАКС` в пределах склада и свободного трюма. */
+/** Минимальное число доступных транспортов на орбите для перевозки [cargoUnits] единиц груза. */
+private fun minTransportsNeeded(ships: Map<ShipType, Int>, cargoUnits: Double): Int {
+    val total = ships.values.sum()
+    if (total <= 0) return 0
+    if (cargoUnits <= Resources.EPSILON) return 1
+    for (count in 1..total) {
+        val cap = FleetLoadout.cargoCapacity(takeTransportShips(ships, count))
+        if (cap + Resources.EPSILON >= cargoUnits) return count
+    }
+    return total
+}
+
+/** Тактический ползунок загрузки ресурса: честный потолок `maxLoadable` (не выше трюма доступных транспортов и склада). */
+@Composable
+private fun VisorCargoSlider(
+    value: Double,
+    maxValue: Double,
+    fillColor: Color,
+    onValueChange: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val safeMax = maxValue.coerceAtLeast(0.0)
+    val fraction = if (safeMax > Resources.EPSILON) (value / safeMax).toFloat().coerceIn(0f, 1f) else 0f
+    val currentMax by rememberUpdatedState(safeMax)
+    val currentOnChange by rememberUpdatedState(onValueChange)
+    var trackWidthPx by remember { mutableStateOf(1f) }
+    val enabled = safeMax > Resources.EPSILON
+
+    fun emitAt(xPx: Float) {
+        val max = currentMax
+        if (max <= Resources.EPSILON) return
+        val ratio = (xPx / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val raw = max * ratio.toDouble()
+        val snapped = when {
+            ratio >= 0.99f -> max
+            ratio <= 0.01f -> 0.0
+            else -> kotlin.math.round(raw)
+        }
+        currentOnChange(snapped.coerceIn(0.0, max))
+    }
+
+    Canvas(
+        modifier = modifier
+            .height(22.dp)
+            .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset -> emitAt(offset.x) }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset -> emitAt(offset.x) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        emitAt(change.position.x)
+                    },
+                )
+            },
+    ) {
+        val trackH = 6.dp.toPx()
+        val cy = size.height * 0.5f
+        val top = cy - trackH * 0.5f
+        val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        drawRoundRect(
+            color = VisorColors.ProgressTrack,
+            topLeft = Offset(0f, top),
+            size = Size(size.width, trackH),
+            cornerRadius = corner,
+        )
+        val fillW = (size.width * fraction).coerceIn(0f, size.width)
+        if (fillW > 0.5f) {
+            drawRoundRect(
+                color = if (enabled) fillColor else VisorColors.TextSecondary.copy(alpha = 0.35f),
+                topLeft = Offset(0f, top),
+                size = Size(fillW, trackH),
+                cornerRadius = corner,
+            )
+        }
+        val thumbR = 5.5.dp.toPx()
+        val thumbX = fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
+        drawCircle(
+            color = if (enabled) VisorColors.BgDeep else VisorColors.HudGlass,
+            radius = thumbR,
+            center = Offset(thumbX, cy),
+        )
+        drawCircle(
+            color = if (enabled) fillColor else VisorColors.BorderSubtle,
+            radius = thumbR - 1.2.dp.toPx(),
+            center = Offset(thumbX, cy),
+        )
+    }
+}
+
+/** Одна строка груза: иконка ресурса, честный ползунок по трюму базы и степперы `−` / `+` / `МАКС`. */
 @Composable
 private fun TransportCargoRow(
     icon: Int,
     label: String,
+    barColor: Color,
     amount: Double,
     stock: Double,
-    free: Double,
+    maxLoadable: Double,
     step: Double,
-    color: Color,
-    onClickDelta: (Double) -> Unit,
+    onAmountChange: (Double) -> Unit,
 ) {
     FleetStepperRow {
-        HudGlyph(icon = icon, size = 14.dp, tint = HudColors.Accent)
-        VisorText(
-            "$label ${wholeAmount(amount)} / ${wholeAmount(stock)}",
-            style = VisorType.micro,
-            color = color,
+        HudGlyph(icon = icon, size = 14.dp, tint = barColor)
+        Column(
+            modifier = Modifier.widthIn(min = 104.dp, max = 140.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            VisorText(
+                "$label ${wholeAmount(amount)} / ${wholeAmount(maxLoadable)}",
+                style = VisorType.micro,
+                color = VisorColors.TextPrimary,
+                maxLines = 1,
+            )
+            VisorText(
+                "Склад: ${wholeAmount(stock)}",
+                style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
+                color = VisorColors.TextSecondary,
+                maxLines = 1,
+            )
+        }
+        VisorCargoSlider(
+            value = amount,
+            maxValue = maxLoadable,
+            fillColor = barColor,
+            onValueChange = onAmountChange,
             modifier = Modifier.weight(1f),
         )
         VisorSecondaryButton(
             label = "−",
             enabled = amount > 0.0,
-            onClick = { onClickDelta((amount - step).coerceAtLeast(0.0)) },
+            onClick = { onAmountChange((amount - step).coerceAtLeast(0.0)) },
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-            modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
+            modifier = Modifier.widthIn(min = 32.dp).heightIn(min = 28.dp),
         )
         VisorSecondaryButton(
             label = "+",
-            enabled = free > 0.0 && stock > amount,
-            onClick = { onClickDelta(minOf(amount + step, amount + free, stock)) },
+            enabled = amount + Resources.EPSILON < maxLoadable,
+            onClick = { onAmountChange((amount + step).coerceAtMost(maxLoadable)) },
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-            modifier = Modifier.widthIn(min = 38.dp).heightIn(min = 34.dp),
+            modifier = Modifier.widthIn(min = 32.dp).heightIn(min = 28.dp),
         )
         VisorSecondaryButton(
             label = "МАКС",
-            enabled = free > 0.0 && stock > amount,
-            onClick = { onClickDelta(minOf(stock, amount + free)) },
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-            modifier = Modifier.widthIn(min = 60.dp).heightIn(min = 34.dp),
+            enabled = amount + Resources.EPSILON < maxLoadable,
+            onClick = { onAmountChange(maxLoadable) },
+            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp),
+            modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 28.dp),
         )
     }
 }

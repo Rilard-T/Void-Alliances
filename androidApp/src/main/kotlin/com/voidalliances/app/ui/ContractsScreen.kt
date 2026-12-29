@@ -157,10 +157,16 @@ fun ContractsScreen(
                     "АКТИВ: НЕТ"
                 }
                 val headerSubtitle = if (sectionTab == 0) {
-                    "СЕРИЯ ${dailyBoard.completedCount}/${dailyBoard.seriesThreshold} · ОБНОВЛЕНИЕ ЧЕРЕЗ " +
+                    val threshold = (dailyBoard.seriesThreshold.takeIf { it > 0 } ?: state.balanceConfig.dailyContracts.seriesThreshold).coerceAtLeast(1)
+                    val bonusVc = if (dailyBoard.tasks.isNotEmpty()) {
+                        dailyBoard.seriesBonusVoidCores
+                    } else {
+                        state.balanceConfig.dailyContracts.seriesBonusVoidCores
+                    }
+                    "Серия ${dailyBoard.completedCount}/$threshold (приз +$bonusVc VC) · обновление через " +
                         dailyResetCountdownLabel(now, state.balanceConfig, dayDurationMs)
                 } else {
-                    "РЕП ${standing.reputation} · ДОВ ${standing.trustTier}/5" +
+                    "Репутация ${standing.reputation} · доверие ${standing.trustTier}/5" +
                         standingCooldownSuffix(standing, now) + " · $activeSummary"
                 }
                 VisorModalHeader(
@@ -270,6 +276,7 @@ fun ContractsScreen(
                         item(key = "daily_series") {
                             DailySeriesCard(
                                 board = dailyBoard,
+                                dailyRules = state.balanceConfig.dailyContracts,
                                 countdownLabel = dailyResetCountdownLabel(now, state.balanceConfig, dayDurationMs),
                                 onClaimBonus = { onClaimDailySeriesBonus(targetPlanetId) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -278,7 +285,7 @@ fun ContractsScreen(
                         if (sortedDailyTasks.isEmpty()) {
                             item(key = "daily_empty") {
                                 VisorText(
-                                    "ЕЖЕДНЕВНЫЕ ЗАДАЧИ ОБНОВЛЯЮТСЯ...",
+                                    "Ежедневные задачи обновляются…",
                                     style = VisorType.micro,
                                     color = VisorColors.TextDim,
                                     maxLines = 2,
@@ -376,10 +383,10 @@ fun ContractsScreen(
                                 VisorText(
                                     when {
                                         refreshRemaining > 0L ->
-                                            "НОВЫЕ КОНТРАКТЫ ЧЕРЕЗ ${durationLabel(refreshRemaining)} · ИЛИ ОБНОВИТЬ ОКНО ЗА $refreshCost VC"
+                                            "Новые контракты появятся через ${durationLabel(refreshRemaining)} — или обновите окно за $refreshCost VC"
                                         standing.cooldownUntil > now ->
-                                            "СЛОТ СВОБОДЕН: СВЯЗНОЙ НА КУЛДАУНЕ ДО ${timeLabel(standing.cooldownUntil, now)}"
-                                        else -> "НЕТ ПРЕДЛОЖЕНИЙ: ОБНОВИТЕ ОКНО ЗА VC"
+                                            "Слот свободен: связной на паузе ещё ${timeLabel(standing.cooldownUntil, now)}"
+                                        else -> "Нет активных предложений — обновите окно связного за VC"
                                     },
                                     style = VisorType.micro,
                                     color = VisorColors.TextDim,
@@ -858,7 +865,7 @@ private fun ContractCard(
                 VisorBadge(text = "+${contract.reputationGain} РЕП.", color = VisorColors.AccentHighlight)
             }
             VisorText(
-                "НА СКЛАДЕ КОЛОНИИ: ${formatAmount(available)} ${contract.resource.shortLabel}",
+                "На складе колонии: ${formatAmount(available)} ${contract.resource.shortLabel}",
                 style = VisorType.micro,
                 color = if (available >= 1.0) VisorColors.TextSecondary else VisorColors.Danger,
                 maxLines = 2,
@@ -1116,17 +1123,32 @@ private fun dailyResetCountdownLabel(
     return "${hours}ч ${minutes}м"
 }
 
-/** Верхний компактный блок «ДНЕВНАЯ СЕРИЯ» на вкладке ежедневных контрактов. */
+/** Верхний компактный блок «СЕРИЯ K / 3» на вкладке ежедневных контрактов с явным призом серии из `DailyContractRules`. */
 @Composable
 private fun DailySeriesCard(
     board: DailyContractBoard,
+    dailyRules: com.voidalliances.core.balance.BalanceConfig.DailyContractRules,
     countdownLabel: String,
     onClaimBonus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val threshold = board.seriesThreshold.coerceAtLeast(1)
+    val threshold = (board.seriesThreshold.takeIf { it > 0 } ?: dailyRules.seriesThreshold).coerceAtLeast(1)
     val fraction = (board.completedCount.toFloat() / threshold).coerceIn(0f, 1f)
-    val remaining = (board.seriesThreshold - board.completedCount).coerceAtLeast(0)
+    val remaining = (threshold - board.completedCount).coerceAtLeast(0)
+    val bonusVoidCores = if (board.tasks.isNotEmpty()) {
+        board.seriesBonusVoidCores
+    } else {
+        dailyRules.seriesBonusVoidCores
+    }
+    val bonusResources = if (board.tasks.isNotEmpty()) {
+        board.seriesBonusResources
+    } else {
+        Resources(
+            metal = dailyRules.seriesBonusMetal,
+            gas = dailyRules.seriesBonusGas,
+            crystals = dailyRules.seriesBonusCrystals,
+        )
+    }
     VisorPanelShell(
         modifier = modifier,
         accent = when {
@@ -1151,19 +1173,19 @@ private fun DailySeriesCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText(
-                        "ДНЕВНАЯ СЕРИЯ",
+                        "СЕРИЯ ${board.completedCount} / $threshold",
                         style = VisorType.label,
-                        color = VisorColors.TextPrimary,
+                        color = if (board.completedCount >= threshold) VisorColors.Gas else VisorColors.TextPrimary,
                         maxLines = 1,
                     )
+                    if (bonusVoidCores > 0) {
+                        VisorBadge(
+                            text = "ПРИЗ $threshold/$threshold: +$bonusVoidCores VC",
+                            color = if (board.seriesBonusClaimed) VisorColors.Gas else VisorColors.VoidCores,
+                        )
+                    }
                     VisorText(
-                        "${board.completedCount} / ${board.seriesThreshold}",
-                        style = VisorType.micro,
-                        color = if (board.completedCount >= board.seriesThreshold) VisorColors.Gas else VisorColors.AccentHighlight,
-                        maxLines = 1,
-                    )
-                    VisorText(
-                        "· Обновление через $countdownLabel",
+                        "Обновление через $countdownLabel",
                         style = VisorType.micro,
                         color = VisorColors.TextSecondary,
                         maxLines = 1,
@@ -1176,10 +1198,24 @@ private fun DailySeriesCard(
                     fillColor = if (board.seriesBonusClaimed) VisorColors.Gas else VisorColors.AccentHighlight,
                     height = 4.dp,
                 )
-                DailyRewardRow(
-                    resources = board.seriesBonusResources,
-                    voidCores = board.seriesBonusVoidCores,
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VisorText(
+                        "Приз за закрытие $threshold / $threshold:",
+                        style = VisorType.micro,
+                        color = VisorColors.TextSecondary,
+                        maxLines = 1,
+                    )
+                    DailyRewardRow(
+                        resources = bonusResources,
+                        voidCores = bonusVoidCores,
+                        plusPrefix = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             when {
                 board.seriesBonusClaimed -> VisorBadge(
@@ -1187,16 +1223,16 @@ private fun DailySeriesCard(
                     color = VisorColors.Gas,
                 )
                 board.canClaimSeriesBonus -> VisorPrimaryButton(
-                    label = "ЗАБРАТЬ БОНУС",
+                    label = if (bonusVoidCores > 0) "ЗАБРАТЬ +$bonusVoidCores VC" else "ЗАБРАТЬ БОНУС",
                     onClick = onClaimBonus,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                     modifier = Modifier.heightIn(min = 28.dp),
                 )
-                else -> VisorPrimaryButton(
-                    label = "ЕЩЁ $remaining",
+                else -> VisorSecondaryButton(
+                    label = "ЕЩЁ $remaining ДО ПРИЗА",
                     enabled = false,
                     onClick = {},
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
                     modifier = Modifier.heightIn(min = 28.dp),
                 )
             }
@@ -1297,7 +1333,9 @@ private fun DailyRewardRow(
     resources: Resources,
     voidCores: Int,
     modifier: Modifier = Modifier,
+    plusPrefix: Boolean = false,
 ) {
+    val prefix = if (plusPrefix) "+" else ""
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1306,13 +1344,13 @@ private fun DailyRewardRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (resources.metal > 0.5) {
-            HudStatTag(HudIcons.Metal, formatAmount(resources.metal), textColor = HudColors.TextPrimary, iconSize = 12.dp)
+            HudStatTag(HudIcons.Metal, "$prefix${formatAmount(resources.metal)}", textColor = HudColors.TextPrimary, iconSize = 12.dp)
         }
         if (resources.gas > 0.5) {
-            HudStatTag(HudIcons.Fuel, formatAmount(resources.gas), textColor = HudColors.TextPrimary, iconSize = 12.dp)
+            HudStatTag(HudIcons.Fuel, "$prefix${formatAmount(resources.gas)}", textColor = HudColors.TextPrimary, iconSize = 12.dp)
         }
         if (resources.crystals > 0.5) {
-            HudStatTag(HudIcons.Crystal, formatAmount(resources.crystals), textColor = HudColors.TextPrimary, iconSize = 12.dp)
+            HudStatTag(HudIcons.Crystal, "$prefix${formatAmount(resources.crystals)}", textColor = HudColors.TextPrimary, iconSize = 12.dp)
         }
         if (voidCores > 0) {
             Row(
@@ -1325,7 +1363,7 @@ private fun DailyRewardRow(
                     tint = VisorColors.VoidCores,
                 )
                 VisorText(
-                    "$voidCores VC",
+                    "+$voidCores VC",
                     style = VisorType.micro,
                     color = VisorColors.VoidCores,
                     maxLines = 1,

@@ -433,9 +433,9 @@ fun ActiveOperationsHud(
                 mission.cargo.metal + mission.cargo.gas + mission.cargo.crystals
                 ).toLong()
             val composition = buildList {
-                if (shipTotal > 0) add("КОРАБЛИ $shipTotal")
-                if (troopTotal > 0) add("ДЕСАНТ $troopTotal")
-                if (cargoUnits > 0L) add("ГРУЗ $cargoUnits")
+                if (shipTotal > 0) add("Корабли: $shipTotal")
+                if (troopTotal > 0) add("десант: $troopTotal")
+                if (cargoUnits > 0L) add("груз: $cargoUnits")
             }.joinToString(" · ")
             val etaRemMs = when {
                 showArrived -> orbitRemaining
@@ -639,7 +639,7 @@ fun ActiveOperationsHud(
                         if (operations.isEmpty()) {
                             // Короткое аккуратное состояние вместо громоздкой пустоты.
                             VisorText(
-                                "АКТИВНЫХ ОПЕРАЦИЙ НЕТ",
+                                "Активных операций сейчас нет",
                                 style = VisorType.micro,
                                 color = VisorColors.TextSecondary,
                                 modifier = Modifier.padding(vertical = 4.dp),
@@ -812,14 +812,8 @@ private fun OperationRow(
                 }
             }
             if (recallLabel != null) {
-                // Минимум 36–40 dp по высоте: ВЕРНУТЬ легко нажать большим пальцем.
-                VisorSecondaryButton(
-                    label = recallLabel,
-                    accent = VisorColors.AccentPrimary,
-                    onClick = onRecall,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    modifier = Modifier.widthIn(min = 68.dp).heightIn(min = 38.dp),
-                )
+                // [V65d-2] Компактная кнопка отзыва справа с двухшаговой защитой от случайного тапа при скролле.
+                SafeFleetRecallControl(onConfirmRecall = onRecall)
             }
             if (actionLabel != null) {
                 VisorSecondaryButton(
@@ -943,7 +937,7 @@ private fun OperationsHudWindow(
             Spacer(Modifier.height(8.dp))
             if (operations.isEmpty()) {
                 BasicText(
-                    text = "АКТИВНЫХ ОПЕРАЦИЙ НЕТ",
+                    text = "Активных операций сейчас нет",
                     style = TextStyle(fontSize = 13.sp, color = HudTokens.TextSecondary),
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
                 )
@@ -1100,7 +1094,7 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        val recall = op.recallLabel?.replace("ВЕРНУТЬ", "ОТМЕНА")
+        val recall = op.recallLabel
         val action = op.actionLabel?.replace("УСКОР.", "УСКОРИТЬ")?.replace("ФОРСАЖ", "УСКОРИТЬ")
         if (recall != null || action != null) {
             Row(
@@ -1109,13 +1103,8 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (recall != null) {
-                    // [V62e-7b] Единый стиль опасных кнопок: VisorDangerButton, как «ВЕРНУТЬ».
-                    VisorDangerButton(
-                        label = recall,
-                        onClick = op.onRecall,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.heightIn(min = 34.dp).widthIn(min = 102.dp),
-                    )
+                    // [V65d-2] Компактный отзыв справа с защитой от мисклика при прокрутке списка ОПЕРАЦИИ · N.
+                    SafeFleetRecallControl(onConfirmRecall = op.onRecall)
                 }
                 if (action != null) {
                     HudOperationButton(
@@ -1126,6 +1115,56 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * [V65d-2] Компактный правый контрол отзыва эскадры с двухшаговым подтверждением (3.5 с):
+ * исключает случайный разворот флота одним касанием во время прокрутки списка `ОПЕРАЦИИ · N`.
+ */
+@Composable
+private fun SafeFleetRecallControl(
+    onConfirmRecall: () -> Unit,
+) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) {
+        if (armed) {
+            kotlinx.coroutines.delay(3_500L)
+            armed = false
+        }
+    }
+    if (!armed) {
+        VisorSecondaryButton(
+            label = "↩ ОТОЗВАТЬ",
+            accent = VisorColors.BorderStrong,
+            labelColor = VisorColors.TextSecondary,
+            borderColor = VisorColors.BorderStrong.copy(alpha = 0.75f),
+            onClick = { armed = true },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.heightIn(min = 26.dp),
+        )
+    } else {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisorSecondaryButton(
+                label = "НЕТ",
+                accent = VisorColors.BorderSubtle,
+                onClick = { armed = false },
+                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                modifier = Modifier.heightIn(min = 26.dp),
+            )
+            VisorDangerButton(
+                label = "ВЕРНУТЬ ↩",
+                onClick = {
+                    armed = false
+                    onConfirmRecall()
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                modifier = Modifier.heightIn(min = 26.dp),
+            )
         }
     }
 }

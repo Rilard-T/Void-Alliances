@@ -45,11 +45,73 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.Resources
+import com.voidalliances.core.tech.TechEffect
 import com.voidalliances.core.tech.TechResearch
 import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.tech.TechTreeState
 import com.voidalliances.core.tech.Technology
 import java.util.Locale
+import kotlin.math.roundToInt
+
+private enum class TechCategoryFilter(val label: String) {
+    ALL("ВСЕ"),
+    ECONOMY("ДОБЫЧА"),
+    FLEET("ФЛОТ И БОЙ"),
+    BASE("БАЗА И СКАНЕР"),
+    ;
+
+    fun matches(effect: TechEffect): Boolean = when (this) {
+        ALL -> true
+        ECONOMY -> effect == TechEffect.PRODUCTION_MTL ||
+            effect == TechEffect.PRODUCTION_GAS ||
+            effect == TechEffect.PRODUCTION_CRY
+        FLEET -> effect == TechEffect.FLIGHT_SPEED || effect == TechEffect.DEFENSE
+        BASE -> effect == TechEffect.BUILD_SPEED || effect == TechEffect.SCANNER_RANGE || effect == TechEffect.NONE
+    }
+}
+
+private fun activeTechBonusesLine(tree: TechTreeState): String {
+    val parts = buildList {
+        val mtl = (TechTree.metalProductionBonus(tree) * 100.0).roundToInt()
+        val gas = (TechTree.gasProductionBonus(tree) * 100.0).roundToInt()
+        val cry = (TechTree.crystalsProductionBonus(tree) * 100.0).roundToInt()
+        val build = (TechTree.buildSpeedBonus(tree) * 100.0).roundToInt()
+        val flight = (TechTree.flightSpeedBonus(tree) * 100.0).roundToInt()
+        val def = (TechTree.defenseBonus(tree) * 100.0).roundToInt()
+        val scan = (TechTree.scannerRangeBonus(tree) * 100.0).roundToInt()
+        if (mtl > 0) add("MTL +$mtl%")
+        if (gas > 0) add("GAS +$gas%")
+        if (cry > 0) add("CRY +$cry%")
+        if (build > 0) add("стройка +$build%")
+        if (flight > 0) add("флот +$flight%")
+        if (def > 0) add("оборона +$def%")
+        if (scan > 0) add("сканер +$scan%")
+    }
+    return if (parts.isEmpty()) "Активные бонусы: нет" else "Бонусы: " + parts.joinToString(" · ")
+}
+
+private fun techBonusProgressionText(effect: TechEffect, tree: TechTreeState, completed: Boolean): String {
+    val step = (TechTree.BONUS_PER_TECH * 100.0).roundToInt()
+    fun line(name: String, curPct: Int, extra: String = ""): String = if (completed) {
+        "Активный бонус: $name +$curPct%$extra"
+    } else {
+        "Бонус: $name +$curPct% → +${curPct + step}%$extra"
+    }
+    return when (effect) {
+        TechEffect.NONE -> "Базовая технология"
+        TechEffect.PRODUCTION_MTL -> line("добыча MTL", (TechTree.metalProductionBonus(tree) * 100.0).roundToInt())
+        TechEffect.PRODUCTION_GAS -> line("добыча GAS", (TechTree.gasProductionBonus(tree) * 100.0).roundToInt())
+        TechEffect.PRODUCTION_CRY -> line("добыча CRY", (TechTree.crystalsProductionBonus(tree) * 100.0).roundToInt())
+        TechEffect.BUILD_SPEED -> line("скорость стройки", (TechTree.buildSpeedBonus(tree) * 100.0).roundToInt())
+        TechEffect.FLIGHT_SPEED -> line(
+            "скорость флотов",
+            (TechTree.flightSpeedBonus(tree) * 100.0).roundToInt(),
+            if (!completed && TechTree.effectCount(tree, TechEffect.FLIGHT_SPEED) == 0) " (+1 к лимиту флагманов)" else "",
+        )
+        TechEffect.DEFENSE -> line("прочность и оборона", (TechTree.defenseBonus(tree) * 100.0).roundToInt())
+        TechEffect.SCANNER_RANGE -> line("дальность сканера", (TechTree.scannerRangeBonus(tree) * 100.0).roundToInt())
+    }
+}
 
 /**
  * Панель «ТЕХНОЛОГИИ»: исследование технологий с оплатой со склада выбранной
@@ -110,6 +172,11 @@ fun TechScreen(
     val activeResearch = tree.research
     val inProgressId = TechTree.inProgress(tree)
     val completed = TechTree.completed(tree)
+    var categoryFilter by remember { mutableStateOf(TechCategoryFilter.ALL) }
+    val filteredTechnologies = remember(categoryFilter) {
+        TechTree.technologies.filter { categoryFilter.matches(it.effect) }
+    }
+    val activeBonusesSummary = remember(tree) { activeTechBonusesLine(tree) }
     val availableTechs = remember(tree, techLabLevel, state.player.faction) {
         val idleTree = tree.copy(research = null)
         TechTree.technologies.filter { tech ->
@@ -126,7 +193,7 @@ fun TechScreen(
             accent = accent,
             containerAlpha = 0.98f,
             consumeClicks = true,
-            contentPadding = PaddingValues(10.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             fillHeight = true,
             frameRes = com.voidalliances.app.R.drawable.hud_modal_frame_large,
             modifier = Modifier
@@ -134,22 +201,58 @@ fun TechScreen(
                 .fillMaxHeight(visorModalHeightFraction()),
         ) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // [V65d-2] Сжатая 2-строчная верхняя зона: шапка со сводкой активных бонусов и ресурсами склада +
+                // единая компактная полоса категорий и переключения колонии-склада.
                 VisorModalHeader(
                     title = "ТЕХНОЛОГИИ",
-                    subtitle = "ИЗУЧЕНО ${completed.size} / ${TechTree.technologies.size} · МАКС. ЛАБ.: УР. $techLabLevel",
+                    subtitle = "Изучено ${completed.size}/${TechTree.technologies.size} · Лаборатория ур. $techLabLevel · $activeBonusesSummary",
                     hudIcon = HudIcons.Science,
                     onClose = onClose,
                     accent = VisorColors.AccentPrimary,
+                    trailingExtra = if (selectedPlanet != null) {
+                        {
+                            VisorStatWell(
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                            ) {
+                                HudStatTag(HudIcons.Metal, formatAmount(selectedPlanet.resources.metal), textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Fuel, formatAmount(selectedPlanet.resources.gas), textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Crystal, formatAmount(selectedPlanet.resources.crystals), textColor = HudColors.TextPrimary)
+                                HudStatTag(HudIcons.Core, "${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 )
 
-                // [QA-08] Подпись «СКЛАД:» закреплена слева, чипы колоний скроллятся справа.
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VisorText("СКЛАД:", style = VisorType.micro, color = VisorColors.TextSecondary)
+                        TechCategoryFilter.entries.forEach { cat ->
+                            VisorChip(
+                                label = cat.label,
+                                selected = categoryFilter == cat,
+                                accent = VisorColors.AccentPrimary,
+                                onClick = { categoryFilter = cat },
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                modifier = Modifier.heightIn(min = 22.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(VisorColors.BorderSubtle),
+                    )
+                    if (ownedPlanets.isNotEmpty()) {
+                        VisorText("Склад:", style = VisorType.micro, color = VisorColors.TextSecondary)
                         Row(
                             Modifier
                                 .weight(1f)
@@ -166,7 +269,7 @@ fun TechScreen(
                                     leading = {
                                         Box(
                                             Modifier
-                                                .size(6.dp)
+                                                .size(5.dp)
                                                 .background(
                                                     if (canAffordAny) VisorColors.AccentHighlight else VisorColors.TextSecondary.copy(alpha = 0.45f),
                                                     CircleShape,
@@ -174,44 +277,25 @@ fun TechScreen(
                                         )
                                     },
                                     onClick = { planetId = planet.id },
-                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
-                                    modifier = Modifier.heightIn(min = 24.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 22.dp),
                                 )
-                            }
-                        }
-                    }
-                    if (selectedPlanet != null) {
-                        VisorStatWell(Modifier.fillMaxWidth()) {
-                            HudGlyph(HudIcons.Box, 14.dp, HudColors.Accent)
-                            Row(
-                                Modifier
-                                    .weight(1f)
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                HudStatTag(HudIcons.Metal, "MTL ${formatAmount(selectedPlanet.resources.metal)}", textColor = HudColors.TextPrimary)
-                                HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(selectedPlanet.resources.gas)}", textColor = HudColors.TextPrimary)
-                                HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(selectedPlanet.resources.crystals)}", textColor = HudColors.TextPrimary)
-                                HudStatTag(HudIcons.Core, "VC ${state.player.voidCores}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
                             }
                         }
                     } else {
                         VisorText(
-                            "НЕТ ПОДКОНТРОЛЬНЫХ КОЛОНИЙ · ИССЛЕДОВАНИЯ НЕДОСТУПНЫ",
+                            "Нет подконтрольных колоний — исследования недоступны",
                             style = VisorType.micro,
                             color = VisorColors.Danger,
-                            maxLines = 2,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
-                // Тонкий разделитель отделяет шапку склада от каталога.
-                Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
 
                 LazyColumn(
-                    // [V56] Адаптивная высота и плотный шаг: на экране помещается 3–4 технологии.
                     Modifier.fillMaxWidth().weight(1f).scrollEdgeFade(),
-                    contentPadding = PaddingValues(bottom = 18.dp),
+                    contentPadding = PaddingValues(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (activeResearch != null) {
@@ -219,6 +303,7 @@ fun TechScreen(
                             ActiveResearchCard(
                                 research = activeResearch,
                                 tech = TechTree.byId(activeResearch.techId),
+                                tree = tree,
                                 sourcePlanetName = activeResearch.sourcePlanetId?.let { id ->
                                     state.planet(id)?.name
                                 },
@@ -232,16 +317,7 @@ fun TechScreen(
                         }
                     }
 
-                    item(key = "divider") {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(VisorColors.Hairline),
-                        )
-                    }
-
-                    items(TechTree.technologies, key = { it.id }) { tech ->
+                    items(filteredTechnologies, key = { it.id }) { tech ->
                         val isCompleted = tech.id in completed
                         val isInProgress = inProgressId == tech.id
                         val techBlockReason = if (!isCompleted && !isInProgress) {
@@ -249,8 +325,6 @@ fun TechScreen(
                         } else {
                             null
                         }
-                        // [QA-08] ЗАНЯТО — только из-за чужого активного исследования:
-                        // требования, лаборатория и фракция остаются «ЗАКРЫТО».
                         val requirementsBlocked = if (!isCompleted && !isInProgress) {
                             TechTree.researchBlockReason(
                                 tree.copy(research = null),
@@ -277,6 +351,9 @@ fun TechScreen(
                         val needsTechLab = !isCompleted && !isInProgress && techLabLevel < tech.requiredTechLabLevel
                         TechCard(
                             tech = tech,
+                            tree = tree,
+                            playerFaction = state.player.faction,
+                            techLabLevel = techLabLevel,
                             accent = accent,
                             selectedPlanetName = selectedPlanet?.name,
                             completed = isCompleted,
@@ -308,6 +385,7 @@ fun TechScreen(
 private fun ActiveResearchCard(
     research: TechResearch,
     tech: Technology?,
+    tree: TechTreeState,
     sourcePlanetName: String?,
     now: Long,
     voidCores: Long,
@@ -321,75 +399,77 @@ private fun ActiveResearchCard(
     val progress = (1.0 - remaining.toDouble() / totalDuration.toDouble()).toFloat().coerceIn(0f, 1f)
     val speedupCost = speedupRules.costForMs(remaining, SpeedupKind.STANDARD)
     val etaClock = formatCompletionClock(remaining, now)
-    VisorPanelShell(accent = VisorColors.AccentHighlight) {
+    VisorPanelShell(
+        accent = VisorColors.AccentHighlight,
+        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+    ) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HudGlyph(icon = HudIcons.Science, size = 16.dp, tint = HudColors.Accent)
+            HudGlyph(icon = HudIcons.Science, size = 15.dp, tint = HudColors.Accent)
             VisorText(
-                "В РАБОТЕ: ${tech?.name ?: research.techId}",
+                "Исследуется: ${tech?.name ?: research.techId}",
                 style = VisorType.label,
                 color = VisorColors.AccentHighlight,
-                maxLines = 2,
+                maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            Column(horizontalAlignment = Alignment.End) {
-                VisorBadge(text = formatTechDuration(remaining), color = VisorColors.AccentHighlight)
-                if (etaClock.isNotEmpty()) {
-                    VisorText(
-                        etaClock,
-                        style = VisorType.micro,
-                        color = VisorColors.TextSecondary,
-                        maxLines = 1,
-                    )
-                }
+            if (etaClock.isNotEmpty()) {
+                VisorText(
+                    etaClock,
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 1,
+                )
             }
+            VisorBadge(text = formatTechDuration(remaining), color = VisorColors.AccentHighlight)
         }
         VisorProgressBar(
             fraction = progress,
             fillColor = VisorColors.AccentHighlight,
             height = 4.dp,
         )
-        val detail = buildString {
-            if (tech != null) append(tech.effect.displayName)
-            if (sourcePlanetName != null) {
-                if (isNotEmpty()) append(" · ")
-                append("ОПЛАТА: ${sourcePlanetName.uppercase(Locale.US)}")
-            }
-        }
-        if (detail.isNotEmpty()) {
-            VisorText(
-                detail,
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-                maxLines = 2,
-            )
-        }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val detail = buildString {
+                if (tech != null) append(techBonusProgressionText(tech.effect, tree, completed = false))
+                if (sourcePlanetName != null) {
+                    if (isNotEmpty()) append(" · ")
+                    append("оплата: $sourcePlanetName")
+                }
+            }
+            VisorText(
+                detail,
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
             if (onSpeedUp != null) {
                 VisorSecondaryButton(
                     label = formatSpeedupLabel(speedupCost, compact = true),
                     accent = VisorColors.AccentPrimary,
                     enabled = voidCores >= speedupCost,
                     leading = if (speedupCost > 0L) {
-                        { HudGlyph(icon = HudIcons.Core, size = 12.dp, tint = VisorColors.VoidCores) }
+                        { HudGlyph(icon = HudIcons.Core, size = 11.dp, tint = VisorColors.VoidCores) }
                     } else {
                         null
                     },
                     onClick = onSpeedUp,
-                    modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.heightIn(min = 25.dp),
                 )
             }
             VisorDangerButton(
                 label = "ОТМЕНИТЬ",
                 onClick = onCancel,
-                modifier = Modifier.weight(1f).heightIn(min = 26.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                modifier = Modifier.heightIn(min = 25.dp),
             )
         }
     }
@@ -398,6 +478,9 @@ private fun ActiveResearchCard(
 @Composable
 private fun TechCard(
     tech: Technology,
+    tree: TechTreeState,
+    playerFaction: Faction,
+    techLabLevel: Int,
     accent: Color,
     selectedPlanetName: String?,
     completed: Boolean,
@@ -415,10 +498,13 @@ private fun TechCard(
     val hasPlanet = selectedPlanetName != null
     val hasResources = hasPlanet && missingResources == null && missingCores <= 0L
     val canStart = !completed && !inProgress && techBlockReason == null && hasResources
+    val completedSet = tree.completed
+    val missingPrereqs = tech.prerequisites.filter { it !in completedSet }
+    val factionMismatch = tech.faction != null && tech.faction != playerFaction
 
     val (badgeText, badgeColor) = when {
-        completed -> "ИЗУЧЕНО" to VisorColors.AccentHighlight
-        inProgress -> "В РАБОТЕ" to VisorColors.AccentPrimary
+        completed -> "ИЗУЧЕНО" to VisorColors.Gas
+        inProgress -> "В РАБОТЕ" to VisorColors.AccentHighlight
         busyWithOtherResearch -> "ЗАНЯТО" to VisorColors.Warning
         techBlockReason != null -> "ЗАКРЫТО" to VisorColors.TextSecondary
         !hasResources -> "НЕХВАТКА" to VisorColors.Danger
@@ -433,11 +519,11 @@ private fun TechCard(
 
     VisorPanelShell(
         accent = cardAccent,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HudGlyph(
@@ -452,23 +538,56 @@ private fun TechCard(
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            VisorBadge(text = tech.effect.displayName, color = VisorColors.AccentPrimary)
+            VisorBadge(
+                text = "ВРЕМЯ ${formatTechDuration(tech.researchTimeMs)}",
+                color = VisorColors.AccentPrimary,
+            )
             VisorBadge(text = badgeText, color = badgeColor)
         }
 
+        // Обычный регистр: описание + текущий и следующий бонус.
         VisorText(
-            sentenceCase(tech.description) + " · ВРЕМЯ ${formatTechDuration(tech.researchTimeMs)} · ЛАБ ${tech.requiredTechLabLevel}" +
-                (tech.faction?.let { " · ${it.displayNameRu.uppercase(Locale.US)}" } ?: "") +
-                (if (tech.prerequisites.isNotEmpty()) {
-                    " · ТРЕБ.: " + tech.prerequisites.joinToString(", ") { TechTree.byId(it)?.name ?: it }
-                } else {
-                    ""
-                }),
+            "${sentenceCase(tech.description)} ${techBonusProgressionText(tech.effect, tree, completed)}.",
             style = VisorType.micro,
-            color = VisorColors.TextSecondary,
+            color = if (completed) VisorColors.Gas else VisorColors.TextPrimary.copy(alpha = 0.90f),
             maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
+
+        // Явные зависимости: уровень лаборатории, предшествующие технологии и фракция.
+        val dependencyLine = buildList {
+            if (tech.requiredTechLabLevel > 0) {
+                if (techLabLevel < tech.requiredTechLabLevel) {
+                    add("Требуется лаборатория ур. ${tech.requiredTechLabLevel} (сейчас ур. $techLabLevel)")
+                } else {
+                    add("Лаборатория ур. ${tech.requiredTechLabLevel} ✓")
+                }
+            }
+            if (tech.prerequisites.isNotEmpty()) {
+                val names = tech.prerequisites.joinToString(", ") { id ->
+                    val title = TechTree.byId(id)?.name ?: id
+                    if (id in completedSet) "«$title» ✓" else "«$title»"
+                }
+                add("Зависимости: $names")
+            }
+            if (tech.faction != null) {
+                add(
+                    if (factionMismatch) "Только для фракции «${tech.faction.displayNameRu}»"
+                    else "Фракция: ${tech.faction.displayNameRu} ✓",
+                )
+            }
+        }.joinToString(" · ")
+
+        if (dependencyLine.isNotEmpty()) {
+            val hasUnmetDependency = !completed && (needsTechLab || missingPrereqs.isNotEmpty() || factionMismatch)
+            VisorText(
+                dependencyLine,
+                style = VisorType.micro,
+                color = if (hasUnmetDependency) VisorColors.Warning else VisorColors.TextSecondary,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
 
         Row(
             Modifier.fillMaxWidth(),
@@ -490,6 +609,14 @@ private fun TechCard(
                     if (tech.cost.gas > 0.5) HudStatTag(HudIcons.Fuel, "GAS ${formatAmount(tech.cost.gas)}", textColor = HudColors.TextPrimary)
                     if (tech.cost.crystals > 0.5) HudStatTag(HudIcons.Crystal, "CRY ${formatAmount(tech.cost.crystals)}", textColor = HudColors.TextPrimary)
                     if (tech.vcCost > 0L) HudStatTag(HudIcons.Core, "VC ${tech.vcCost}", tint = VisorColors.VoidCores, textColor = VisorColors.VoidCores)
+                    if (!completed && !inProgress && missingResources != null) {
+                        VisorText(
+                            "Не хватает: $missingResources",
+                            style = VisorType.micro,
+                            color = VisorColors.Danger,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             if (!completed && !inProgress) {

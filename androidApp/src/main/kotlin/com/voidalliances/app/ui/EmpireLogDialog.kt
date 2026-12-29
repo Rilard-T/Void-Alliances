@@ -41,24 +41,62 @@ import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
+import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.TroopType
+import java.util.Locale
 
 fun formatEventTime(timestamp: Long, now: Long): String {
+    if (timestamp <= 0L) return "—"
     val diff = (now - timestamp).coerceAtLeast(0L)
+    val hasWallClock = timestamp >= 1_000_000_000_000L
+    val clock = if (hasWallClock) {
+        java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date(timestamp))
+    } else {
+        null
+    }
     return when {
-        diff < 60_000L -> "только что"
-        diff < 3_600_000L -> "${diff / 60_000L} мин назад"
-        else -> java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(timestamp))
+        diff < 60_000L -> if (clock != null) "только что · $clock" else "только что"
+        diff < 3_600_000L -> {
+            val mins = (diff / 60_000L).coerceAtLeast(1L)
+            if (clock != null) "${mins}м назад · $clock" else "${mins}м назад"
+        }
+        diff < 86_400_000L -> {
+            val hours = (diff / 3_600_000L).coerceAtLeast(1L)
+            if (clock != null) "${hours}ч назад · $clock" else "${hours}ч назад"
+        }
+        hasWallClock -> java.text.SimpleDateFormat("dd.MM · HH:mm", Locale.getDefault()).format(java.util.Date(timestamp))
+        else -> "${(diff / 3_600_000L).coerceAtLeast(1L)}ч назад"
     }
 }
 
-/** Заменяет сырые имена enum построек, корпусов, войск и фракций в записях журнала на русские названия. */
+private val PRESERVED_UPPER_CODES = setOf("MTL", "GAS", "CRY", "VC", "MK1", "MK2", "MK3", "ПВО", "ШТАБ")
+
+/** Заменяет сырые имена enum построек, корпусов, войск, фракций и технических кодов в журнале на чистый русский язык. */
 private fun localizeEmpireEventText(raw: String): String {
+    if (raw.isBlank()) return raw
     var result = localizeAllianceText(raw)
-    // [V62e-5a] Имя флагмана по умолчанию — «ФЛАГМАН», а ядро добавляет
-    // префикс «Флагман»: в журнале убираем дубль «ФЛАГМАН ФЛАГМАН».
     result = result.replace(Regex("""ФЛАГМАН\s+ФЛАГМАН\b""", RegexOption.IGNORE_CASE), "ФЛАГМАН")
+    result = result.replace(Regex("""\bHQ\b""", RegexOption.IGNORE_CASE), "ШТАБ")
+    result = result.replace(Regex("""\bvoidCores\b""", RegexOption.IGNORE_CASE), "VC")
+    result = result.replace(Regex("""([+\-]?\d+)\s*SC\b""", RegexOption.IGNORE_CASE), "$1 звёзд")
+    result = result.replace(Regex("""([+\-]?\d+)\s*XP\b""", RegexOption.IGNORE_CASE), "$1 оп.")
+    Faction.entries.forEach { faction ->
+        if (result.contains(faction.displayName, ignoreCase = true)) {
+            result = result.replace(faction.displayName, faction.displayNameRu, ignoreCase = true)
+        }
+        if (result.contains(faction.name)) {
+            result = result.replace(Regex("\\b${Regex.escape(faction.name)}\\b"), faction.displayNameRu)
+        }
+    }
+    MissionType.entries
+        .sortedByDescending { it.name.length }
+        .forEach { mType ->
+            if (result.contains(mType.name)) {
+                result = result.replace(Regex("\\b${Regex.escape(mType.name)}\\b"), mType.displayName)
+            }
+        }
     BuildingType.entries
         .sortedByDescending { it.name.length }
         .forEach { type ->
@@ -81,6 +119,34 @@ private fun localizeEmpireEventText(raw: String): String {
             }
         }
     return result
+}
+
+/** Приводит тело события журнала к спокойному регистру предложения без тотального ALL CAPS. */
+private fun formatJournalBody(raw: String): String {
+    if (raw.isBlank()) return raw
+    val tokens = raw.trim().split(Regex("\\s+"))
+    val transformed = tokens.map { token ->
+        val core = token.trim(',', '.', ':', ';', '!', '?', '«', '»', '(', ')', '—', '·', '"', '+')
+        when {
+            core.isEmpty() -> token
+            core.uppercase(Locale.US) in PRESERVED_UPPER_CODES ->
+                token.replace(core, core.uppercase(Locale.US))
+            // Единицы с цифрой вроде `45С` -> `45с`, `УР.3` -> `ур. 3`.
+            Regex("""^\d+[А-ЯЁ]+$""").matches(core) -> token.lowercase(Locale("ru"))
+            core.uppercase(Locale("ru")).startsWith("УР.") ->
+                token.lowercase(Locale("ru")).replace("ур.", "ур. ").replace("  ", " ")
+            // Кириллические слова в КАПСЕ (включая короткие ИЗ, НА, КОР., ДЕС., ШТ., МИН).
+            core.any { it in 'А'..'Я' || it == 'Ё' } && core.none { it in 'а'..'я' || it == 'ё' } ->
+                token.lowercase(Locale("ru"))
+            // Латинские имена планет/систем в КАПСЕ (`HELIOS`, `PRIME`) -> `Helios`, `Prime`.
+            core.length >= 2 && core.all { it in 'A'..'Z' } ->
+                token.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) }
+            else -> token
+        }
+    }.joinToString(" ")
+    return transformed.replaceFirstChar { ch ->
+        if (ch.isLowerCase()) ch.titlecase(Locale("ru")) else ch.toString()
+    }
 }
 
 private val ZERO_MIN_REGEX = Regex("""\b0\s*МИН\b""", RegexOption.IGNORE_CASE)
@@ -234,7 +300,7 @@ private fun groupConsecutiveLogEvents(events: List<EmpireEvent>): List<GroupedEm
             last.event.planetId == evt.planetId &&
             last.event.battleId == null && evt.battleId == null &&
             sameDetailOrUnits
-        if (canMerge && last != null) {
+        if (canMerge) {
             val mergedUnits = if (evtUnits != null && (last.totalUnits != null || lastUnits != null)) {
                 (last.totalUnits ?: lastUnits ?: 0) + evtUnits
             } else {
@@ -285,7 +351,7 @@ internal fun EmpireLogDialog(
             ) {
                 VisorModalHeader(
                     title = "ЖУРНАЛ СОБЫТИЙ",
-                    subtitle = "ЗАПИСЕЙ В ЛЕНТЕ: ${visibleEvents.size}",
+                    subtitle = "Записей в ленте: ${visibleEvents.size}",
                     hudIcon = HudIcons.Codex,
                     onClose = onClose,
                     accent = VisorColors.AccentPrimary,
@@ -320,7 +386,7 @@ internal fun EmpireLogDialog(
                         item(key = "empty-events") {
                             VisorStatWell(Modifier.fillMaxWidth()) {
                                 HudGlyph(HudIcons.Codex, 15.dp, HudColors.TextSecondary)
-                                VisorText("СОБЫТИЙ ПОКА НЕТ", style = VisorType.micro, color = VisorColors.TextSecondary)
+                                VisorText("Событий в выбранной категории пока нет", style = VisorType.micro, color = VisorColors.TextSecondary)
                             }
                         }
                     } else {
@@ -335,83 +401,114 @@ internal fun EmpireLogDialog(
                             val baseTitle = localizeEmpireEventText(event.title)
                             val displayMultiplier = if (grouped.count > 1) (grouped.totalUnits ?: grouped.count) else 1
                             val displayTitle = if (grouped.count > 1) "$baseTitle ×$displayMultiplier" else baseTitle
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(rowShape)
-                                    .background(VisorColors.HudCard.copy(alpha = 0.86f), rowShape)
-                                    .border(1.dp, VisorColors.BorderSubtle.copy(alpha = 0.85f), rowShape)
-                                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .width(3.dp)
-                                        .height(26.dp)
-                                        .background(eventColor.copy(alpha = 0.85f), RoundedCornerShape(2.dp)),
-                                )
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                            val clickableBattleId = event.battleId
+                            val rawDetail = localizeEmpireEventText(event.detail)
+                            val mergedDetail = if (grouped.count > 1 && grouped.totalUnits != null) {
+                                LOG_UNITS_REGEX.replace(rawDetail) { "${grouped.totalUnits} шт." }
+                            } else {
+                                rawDetail
+                            }
+                            val cleanedDetail = if (event.kind == EmpireEventKind.PIRATE_RAID_WARNING) {
+                                mergedDetail.replace(RAID_THREAT_DUPLICATE_PREFIX_REGEX, "")
+                            } else {
+                                mergedDetail
+                            }
+                            val rawSubtitle = when {
+                                cleanedDetail.isNotBlank() && baseTitle.startsWith(event.kind.displayName, ignoreCase = true) -> cleanedDetail
+                                cleanedDetail.isNotBlank() -> "${event.kind.displayName} · $cleanedDetail"
+                                else -> event.kind.displayName
+                            }
+                            val formattedBody = formatJournalBody(rawSubtitle)
+
+                            val rowContent: @Composable () -> Unit = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    Box(
+                                        Modifier
+                                            .width(3.dp)
+                                            .height(28.dp)
+                                            .background(eventColor.copy(alpha = 0.88f), RoundedCornerShape(2.dp)),
+                                    )
                                     HudGlyph(
                                         icon = empireEventIcon(event.kind),
-                                        size = 13.dp,
+                                        size = 15.dp,
                                         tint = eventColor,
                                     )
-                                    VisorText(
-                                        formatEventTime(event.timestamp, now),
-                                        style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
-                                        color = VisorColors.TextSecondary,
-                                        maxLines = 1,
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            VisorText(
+                                                displayTitle,
+                                                style = VisorType.label.copy(
+                                                    fontSize = 9.5.sp,
+                                                    lineHeight = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                color = if (isDanger) Color(0xFFFFC2C2) else VisorColors.TextPrimary,
+                                                maxLines = 1,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            VisorText(
+                                                formatEventTime(event.timestamp, now),
+                                                style = VisorType.micro,
+                                                color = VisorColors.HudTextSoft,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        VisorText(
+                                            formattedBody,
+                                            style = VisorType.body.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                            color = VisorColors.TextSecondary,
+                                            maxLines = 2,
+                                        )
+                                    }
+                                    if (clickableBattleId != null) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            VisorBadge(text = "ОТЧЁТ", color = VisorColors.AccentPrimary)
+                                            VisorText(
+                                                "›",
+                                                style = VisorType.title.copy(fontSize = 15.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold),
+                                                color = VisorColors.AccentHighlight,
+                                            )
+                                        }
+                                    }
                                 }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                            }
+
+                            if (clickableBattleId != null) {
+                                VisorPressableBox(
+                                    onClick = { onOpenBattleReport(clickableBattleId) },
+                                    accent = VisorColors.AccentPrimary,
+                                    shape = rowShape,
+                                    fill = VisorColors.HudCard.copy(alpha = 0.90f),
+                                    border = VisorColors.ActionBorder.copy(alpha = 0.65f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    VisorText(
-                                        displayTitle,
-                                        style = VisorType.label.copy(
-                                            fontSize = 9.5.sp,
-                                            lineHeight = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        color = if (isDanger) Color(0xFFFFC2C2) else VisorColors.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                    val rawDetail = localizeEmpireEventText(event.detail)
-                                    val mergedDetail = if (grouped.count > 1 && grouped.totalUnits != null) {
-                                        LOG_UNITS_REGEX.replace(rawDetail) { "${grouped.totalUnits} ШТ." }
-                                    } else {
-                                        rawDetail
-                                    }
-                                    val detail = if (event.kind == EmpireEventKind.PIRATE_RAID_WARNING) {
-                                        mergedDetail.replace(RAID_THREAT_DUPLICATE_PREFIX_REGEX, "")
-                                    } else {
-                                        mergedDetail
-                                    }
-                                    val subtitle = when {
-                                        detail.isNotBlank() && baseTitle.startsWith(event.kind.displayName, ignoreCase = true) -> detail
-                                        detail.isNotBlank() -> "${event.kind.displayName} · $detail"
-                                        else -> event.kind.displayName
-                                    }
-                                    VisorText(
-                                        subtitle,
-                                        style = VisorType.micro.copy(fontSize = 8.sp, lineHeight = 9.5.sp),
-                                        color = VisorColors.TextSecondary,
-                                        maxLines = 1,
-                                    )
+                                    rowContent()
                                 }
-                                if (event.battleId != null) {
-                                    VisorSecondaryButton(
-                                        label = "ОТЧЁТ",
-                                        accent = VisorColors.AccentPrimary,
-                                        onClick = { onOpenBattleReport(event.battleId) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                        modifier = Modifier.heightIn(min = 22.dp),
-                                    )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(rowShape)
+                                        .background(VisorColors.HudCard.copy(alpha = 0.86f), rowShape)
+                                        .border(1.dp, VisorColors.BorderSubtle.copy(alpha = 0.85f), rowShape)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                ) {
+                                    rowContent()
                                 }
                             }
                         }
