@@ -1,7 +1,7 @@
 package com.voidalliances.app.render
 
 /**
- * Single sun direction shared by every planet sphere (`PlanetRenderer`,
+ * Single sun direction shared by every planet sphere (`StarSystemRenderer`,
  * `StarSystemRenderer`, `BattleRenderer`).
  *
  * The light is deliberately oblique: mostly sideways (+x), a little above the

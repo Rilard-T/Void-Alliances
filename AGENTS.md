@@ -6,7 +6,7 @@
 
 ## 1. Обзор проекта и стек
 - **Жанр:** 4X космическая стратегия (*Void Alliances: Starlight*) в ландшафтной ориентации (`sensorLandscape`).
-- **Технологический стек:** Kotlin, Jetpack Compose, OpenGL ES (`StarSystemRenderer`, `PlanetRenderer`, `StarSystem3DView`), kotlinx.serialization, Gradle (offline-first).
+- **Технологический стек:** Kotlin, Jetpack Compose, OpenGL ES (`StarSystemRenderer`, `StarSystem3DView`), kotlinx.serialization, Gradle (offline-first).
 - **Модули и документация:**
   - `src/main/kotlin/com/voidalliances/core/` — чистая игровая логика, симуляция, модели, правила баланса, дерево технологий (`core/tech/TechTree.kt`), NPC-контракты (`core/contracts`), сервер и транспорт.
   - `src/test/kotlin/com/voidalliances/core/` — unit-тесты ядра.
