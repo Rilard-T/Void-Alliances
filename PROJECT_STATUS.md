@@ -9,6 +9,10 @@
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt`.
 
 ## Последние этапы
+- **`[Гигиена VisorStyle]` — чистая декомпозиция `VisorStyle.kt` (3307 строк) на 8 модулей `com.voidalliances.app.ui` (без `UNLOCK=`):**
+  - Корень `VisorStyle.kt` (`VisorColors`, `VisorType`, палитры, `UiThemeMode`, локали, `format*`, формы) + 7 файлов: `VisorSurfacePrimitives.kt`, `VisorHeaderAndText.kt`, `VisorProfileDialog.kt`, `VisorCosmeticDialogs.kt`, `VisorPressAndButtons.kt`, `VisorChipsAndWidgets.kt`, `VisorTabStripAndLocalization.kt`.
+  - Логика, тексты, цвета, сигнатуры и публичный API не менялись; `private → internal` только для `formatEchoRatePerHour`, `LocalInsideModalBackdrop`, `LocalVisorModalCompact`, `VisorPressSurface`. Обновлены `repo-map.md` и `PROJECT_STATUS.md`.
+  - Проверки: `./gradlew test` — **551 PASSED, 0 FAILED**; `./gradlew -p androidApp compileDebugKotlin` — BUILD SUCCESSFUL; `git diff --check` чисто; `python3 scripts/check_locks.py` OK.
 - **`[Гигиена V66–V67]` — удаление подтверждённо мёртвого UI/кода и синхронизация `repo-map.md` (без `UNLOCK=`):**
   - Удалены 3 файла с нулём внешних вызовов: `AdaptiveHudScaffold.kt`, `hud/HudPreview.kt`, `render/PlanetLighting.kt`; из `repo-map.md` убраны их упоминания.
   - Удалены невызываемые хелперы: `BattleReplayHud.kt` (`defaultLinePoint`, `isAttackerSquad`, `holoUnitPosition`, `bezierPoint`), `ContractsScreen.kt` (`BoxDivider`, `brokerFaction`, `formatResources`), `TechScreen.kt` (`formatTechCost`, `formatTechStock`), `HudChrome.kt` вне `@LOCKED` (`TopButtonPng`, `topButtonSrcRect`, `dockIcon`), `HudChromeBits.kt` (`SystemProtectorateBadge`), `CommanderProfile.kt` (`formatMultiplier`).
@@ -19,11 +23,6 @@
   - **C. Доктрины `8%`, биомы и ИИ-кластеры (`Faction.kt`, `Economy.kt`, `GalaxyGenerator.kt`):** все `FactionBonus` приведены к `1.08` (`+8%`); `biomeAffinityMultiplier` смягчён до `1.08 / 1.04 / 0.92`; `system_antares` убран из `alliance_aegis`, `system_spica` добавлен в `alliance_xylar`.
   - **D. Логистика, флагманы и вехи (`BalanceConfig.kt`, `Ship.kt`, `CommanderProgression.kt`):** `CargoRouteRules.minIntervalMs` 300→60 с, трюм `CARGO MK1` 800→1 000; `FlagshipLimitRules.combinedLimitFor` уважает потолок `commanderLimitFor` без обхода через `maxOf`; добавлены ресурсные пакеты вех на уровни `4–8, 10, 12, 15, 18`.
   - Проверки: `test --offline --rerun-tasks` — **551 PASSED, 0 FAILED** (+7 регрессионных тестов в `V68BalanceAuditTest.kt`, обновлены 10 старых тестов); `-p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `git diff --check` чисто; `check_locks.py` OK.
-- **`[V67d]` — Устранение 500-мс холостого `persist`, ленивый `ActiveOperationsHud` и дочистка 120 Гц Compose (`2253cfb`, `core/` + `androidApp/`, без `UNLOCK=`):**
-  - **A. Тик и троттлинг `persist` (`VoidAlliancesApp.kt`, `MainActivity.kt`, `LocalAuthoritativeServer.kt`, `LocalAuthoritativeServerTest.kt`):** убран дублирующий 500-мс цикл `getPlayerState()` из `VoidAlliancesApp.kt`; единый 1000-мс `startAutoTick` запускается в `MainActivity` строго между `onResume`/`onPause`. В `LocalAuthoritativeServer`: no-op `getPlayerState()` не пересобирает `clientState` и не публикует `_state`; все мутации игрока и значимые завершения пишутся на диск немедленно; чисто ресурсные фоновые тики троттлятся интервалом 15 с + `flushPersist()` в `MainActivity.flushSaveSync()`.
-  - **B. Ленивый `ActiveOperationsHud.kt` и `HudChrome.kt` / сцены (`StarSystem3DView.kt`, `BaseHudSection.kt`, `ActionDrawerObjects.kt`, `SystemHudSection.kt`, `GalaxyHudSection.kt`):** в свёрнутом `ActiveOperationsHud` считаются только `totalOps`/`hasThreat`; `PrologueHudChip`/`HudCalmChip` перенесены в `drawBehind`/`graphicsLayer`; `UnifiedBottomDock`/`VisorEdges`/`GlassPanelBg` кэшируют графику; 7+ выборок `scene` и списки верхних баров стабилизированы через `remember`.
-  - Проверки: `test --offline --rerun-tasks` — **544 PASSED, 0 FAILED**; `-p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `git diff --check` чисто; `check_locks.py` OK.
-
 ## Следующий шаг
 - Полевая проверка `V67d` + `V68` на Galaxy S23 после сборки APK в GitHub Actions.
 - Правки в `StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt` выполнять только с явным `UNLOCK`.
