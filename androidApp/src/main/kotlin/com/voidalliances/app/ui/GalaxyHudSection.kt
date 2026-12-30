@@ -54,6 +54,7 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.PirateCitadel
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.net.GameApiService
+import com.voidalliances.core.raid.RaidAttackerKind
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.tutorial.PrologueTracker
 import java.util.Locale
@@ -263,6 +264,7 @@ internal fun GalaxyHudSection(
                                 state.anomalies.count { it.isActiveAt(now) },
                             citadelCount = discoveredCitadels.size,
                             cargoRouteCount = activeCargoRouteCount,
+                            skirmishCount = state.aiSkirmishes.size,
                             showCosmos = hudState.galaxyShowCosmos,
                             hasControlledTerritories = hasControlledTerritories,
                             allianceCount = state.alliances.size,
@@ -310,8 +312,13 @@ internal fun GalaxyHudSection(
                             now,
                             raidPlanet?.name,
                         )
+                        val raidPrefix = if (v41Raid.attackerKind == RaidAttackerKind.AI_ALLIANCE) {
+                            "Налёт (${raidIntel.attackerLabel.ifBlank { v41Raid.attackerLabel.ifBlank { "ПИРАТЫ" } }})"
+                        } else {
+                            "Налёт"
+                        }
                         HudChip(
-                            text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
+                            text = "$raidPrefix · $raidPlanetName · ${raidIntel.threatLabel}",
                             accent = raidIntel.powerLabel,
                             badge = HudTokens.BadgeAlert,
                             compact = true,
@@ -558,6 +565,7 @@ internal fun GalaxyHudSection(
                                 flightCount = state.fleets.count { it.ownerId == state.player.id },
                                 threatCount = state.activeRaids.count { it.arrivesAt > now } +
                                     state.anomalies.count { it.isActiveAt(now) },
+                                skirmishCount = state.aiSkirmishes.size,
                             )
                         }
                     }
@@ -574,8 +582,13 @@ internal fun GalaxyHudSection(
                             now,
                             raidPlanet?.name,
                         )
+                        val raidPrefix = if (soonestRaid.attackerKind == RaidAttackerKind.AI_ALLIANCE) {
+                            "Налёт (${raidIntel.attackerLabel.ifBlank { soonestRaid.attackerLabel.ifBlank { "ПИРАТЫ" } }})"
+                        } else {
+                            "Налёт"
+                        }
                         HudChip(
-                            text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
+                            text = "$raidPrefix · $raidPlanetName · ${raidIntel.threatLabel}",
                             accent = raidIntel.powerLabel,
                             badge = HudColors.Alert,
                             compact = true,

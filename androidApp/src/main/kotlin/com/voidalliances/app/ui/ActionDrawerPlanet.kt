@@ -60,6 +60,7 @@ import com.voidalliances.app.ui.hud.tunerTarget
 import com.voidalliances.app.ui.hud.HudText
 import com.voidalliances.app.ui.hud.hudPanel
 import com.voidalliances.core.raid.ActiveRaid
+import com.voidalliances.core.raid.RaidAttackerKind
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.tech.TechTreeState
 import androidx.compose.animation.AnimatedVisibility
@@ -215,10 +216,19 @@ fun PlanetActionContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 13.dp)
+                val raidHeader = if (incomingRaid.attackerKind == RaidAttackerKind.AI_ALLIANCE) {
+                    val attacker = raidIntel.attackerLabel.ifBlank {
+                        incomingRaid.attackerLabel.ifBlank { "ПИРАТЫ" }
+                    }
+                    "НАЛЁТ · $attacker · ${raidIntel.timingLabel}"
+                } else {
+                    "НАЛЁТ ПИРАТОВ · ${raidIntel.timingLabel}"
+                }
                 VisorText(
-                    "НАЛЁТ ПИРАТОВ · ${raidIntel.timingLabel}",
+                    raidHeader,
                     style = VisorType.micro,
                     color = VisorColors.PirateRaid,
+                    maxLines = 2,
                     modifier = Modifier.weight(1f),
                 )
                 VisorBadge(text = raidIntel.powerLabel, color = VisorColors.PirateRaid)

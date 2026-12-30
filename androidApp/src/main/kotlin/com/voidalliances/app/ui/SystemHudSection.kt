@@ -53,6 +53,7 @@ import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.StarSystem
 import com.voidalliances.core.net.GameApiService
+import com.voidalliances.core.raid.RaidAttackerKind
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.tutorial.PrologueTracker
 import java.util.Locale
@@ -206,8 +207,13 @@ internal fun SystemHudSection(
                             now,
                             raidPlanet?.name,
                         )
+                        val raidPrefix = if (v41Raid.attackerKind == RaidAttackerKind.AI_ALLIANCE) {
+                            "Налёт (${raidIntel.attackerLabel.ifBlank { v41Raid.attackerLabel.ifBlank { "ПИРАТЫ" } }})"
+                        } else {
+                            "Налёт"
+                        }
                         HudChip(
-                            text = "Налёт · $raidPlanetName · ${raidIntel.threatLabel}",
+                            text = "$raidPrefix · $raidPlanetName · ${raidIntel.threatLabel}",
                             accent = raidIntel.powerLabel,
                             badge = HudTokens.BadgeAlert,
                             compact = true,
@@ -534,10 +540,19 @@ internal fun SystemHudSection(
                             ) {
                                 VisorIcon(VisorIcons.FactionPirates, tint = VisorColors.PirateRaid, size = 12.dp)
                                 VisorBadge(text = "НАЛЁТ", color = VisorColors.PirateRaid)
+                                val raidTargetText = if (soonestRaid.attackerKind == RaidAttackerKind.AI_ALLIANCE) {
+                                    val attacker = raidIntel.attackerLabel.ifBlank {
+                                        soonestRaid.attackerLabel.ifBlank { "ПИРАТЫ" }
+                                    }
+                                    "$attacker → $raidPlanetName · ${raidIntel.threatLabel}"
+                                } else {
+                                    "$raidPlanetName · ${raidIntel.threatLabel}"
+                                }
                                 VisorText(
-                                    "$raidPlanetName · ${raidIntel.threatLabel}",
+                                    raidTargetText,
                                     style = VisorType.micro,
                                     color = VisorColors.TextPrimary,
+                                    maxLines = 1,
                                     modifier = Modifier.weight(1f),
                                 )
                                 VisorText(raidIntel.powerLabel, style = VisorType.micro, color = VisorColors.PirateRaid)

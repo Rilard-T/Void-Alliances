@@ -63,6 +63,7 @@ import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.summarizeBarracksQueue
+import com.voidalliances.core.raid.RaidAttackerKind
 import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
 
@@ -208,16 +209,27 @@ fun ActiveOperationsHud(
             val arrivalText = intel.etaMs
                 ?.let { "ПРИБЫТИЕ · ${formatDuration(it)}" }
                 ?: "ПРИБЫТИЕ · СРОК НЕИЗВЕСТЕН"
+            val isAiAllianceRaid = raid.attackerKind == RaidAttackerKind.AI_ALLIANCE
+            val attackerLabel = intel.attackerLabel.ifBlank { raid.attackerLabel.ifBlank { "ПИРАТЫ" } }
             add(
                 ActiveOperationEntry(
                     key = "raid_${raid.id}",
                     tag = "НАЛЁТ",
                     tagColor = VisorColors.PirateRaid,
                     icon = VisorIcons.FactionPirates,
-                    title = "$planetName · ${intel.powerLabel}",
+                    title = if (isAiAllianceRaid) {
+                        "$attackerLabel → $planetName · ${intel.powerLabel}"
+                    } else {
+                        "$planetName · ${intel.powerLabel}"
+                    },
                     status = arrivalText,
                     etaClock = intel.etaMs?.let { formatCompletionClock(it, wallNowMs).ifEmpty { null } },
-                    detail = intel.compositionLabel ?: "Оценка угрозы: ${intel.powerLabel}",
+                    detail = intel.compositionLabel
+                        ?: if (isAiAllianceRaid) {
+                            "$attackerLabel · Оценка угрозы: ${intel.powerLabel}"
+                        } else {
+                            "Оценка угрозы: ${intel.powerLabel}"
+                        },
                     accent = VisorColors.PirateRaid,
                 ),
             )

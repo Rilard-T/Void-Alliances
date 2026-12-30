@@ -8,6 +8,7 @@ import com.voidalliances.app.render.ScreenProjection
 import com.voidalliances.app.render.rememberProjectionFrame
 import com.voidalliances.app.render.rememberProjectionSnapshotState
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.model.AiSkirmishKind
 import com.voidalliances.core.model.AllianceRules
 import com.voidalliances.core.model.AnomalyType
 import com.voidalliances.core.model.Biome
@@ -100,6 +101,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -1643,6 +1645,16 @@ private data class GalaxyMissionRoute(
     val citadelTarget: Boolean,
 )
 
+/** [V69b] Маршрут активной стычки ИИ-альянсов на 2D-карте Галактики (0 аллокаций в Canvas). */
+private data class GalaxyAiSkirmishRoute(
+    val fromIdx: Int,
+    val toIdx: Int,
+    val color: Color,
+    val departedAtMs: Long,
+    val resolvesAtMs: Long,
+    val tag: String,
+)
+
 /** Подпись фона (сектор, зона альянса): ставится последней и только на свободное место. */
 private data class GalaxyBackdropLabel(
     val text: String,
@@ -2633,6 +2645,57 @@ fun GalaxyMapLayer(
             systemsById = systemsById,
             systemIndexById = systemIndexById,
         )
+    }
+
+    // [V69b] Активные стычки ИИ-альянсов и переиспользуемый пунктир (0 аллокаций в Canvas).
+    val aiSkirmishDashStroke = remember(density) {
+        Stroke(
+            width = with(density) { 1.35.dp.toPx() },
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(
+                floatArrayOf(
+                    with(density) { 5.dp.toPx() },
+                    with(density) { 4.dp.toPx() },
+                ),
+                0f,
+            ),
+        )
+    }
+    val aiSkirmishRoutes = remember(state.aiSkirmishes, state.alliances, systemIndexById) {
+        if (state.aiSkirmishes.isEmpty()) {
+            emptyList()
+        } else {
+            val alliancesById = state.alliances.associateBy { it.id }
+            state.aiSkirmishes.mapNotNull { skirmish ->
+                val fromIdx = systemIndexById[skirmish.fromSystemId] ?: return@mapNotNull null
+                val toIdx = systemIndexById[skirmish.toSystemId] ?: return@mapNotNull null
+                if (fromIdx == toIdx) return@mapNotNull null
+                val alliance = alliancesById[skirmish.attackerAllianceId]
+                val leaderFaction = alliance?.member(skirmish.attackerLeaderId)?.faction
+                    ?: alliance?.member(alliance.leaderId)?.faction
+                val color = when {
+                    skirmish.kind == AiSkirmishKind.PIRATE_RAID -> VisorColors.PirateRaid
+                    leaderFaction == Faction.AEGIS -> GalaxyAlliancePalette.AEGIS_ACCORD
+                    leaderFaction == Faction.VESPERA -> GalaxyAlliancePalette.VESPERA_COMPACT
+                    leaderFaction == Faction.XYLAR -> GalaxyAlliancePalette.XYLAR_VANGUARD
+                    alliance != null -> GalaxyAlliancePalette.colorForSlot(GalaxyAlliancePalette.paletteSlot(alliance))
+                    else -> GalaxyAlliancePalette.FALLBACK_RIVAL
+                }
+                val tag = when (skirmish.kind) {
+                    AiSkirmishKind.RELAY_CONTEST -> "РЕЛЕ"
+                    AiSkirmishKind.PIRATE_RAID -> "РЕЙД"
+                    AiSkirmishKind.BORDER_RAID -> "СТЫЧКА"
+                }
+                GalaxyAiSkirmishRoute(
+                    fromIdx = fromIdx,
+                    toIdx = toIdx,
+                    color = color,
+                    departedAtMs = skirmish.departedAtMs,
+                    resolvesAtMs = skirmish.resolvesAtMs,
+                    tag = tag,
+                )
+            }
+        }
     }
 
     // [V66b-1/V67c] Результаты поиска с быстрыми фильтрами; квантизация `now` (5с)
@@ -3792,6 +3855,82 @@ fun GalaxyMapLayer(
                             color = color,
                             attempts = 2,
                         )
+                    }
+                }
+            }
+
+            // --- 7a. [V69b] Пунктирные маршруты стычек ИИ-альянсов (0 аллокаций, только слой Активность, не в Демо) ---
+            if (showActivity && !demoMode && aiSkirmishRoutes.isNotEmpty()) {
+                val skirmishMarkerSize = (if (lod == GalaxyZoomLod.MACRO) 4.5.dp else 6.dp).toPx()
+                val skirmishLabelOffsetY = 18.dp.toPx()
+                val skirmishVisibleMargin = 64.dp.toPx()
+                for (i in aiSkirmishRoutes.indices) {
+                    val route = aiSkirmishRoutes[i]
+                    if (route.fromIdx !in sysScreenX.indices || route.toIdx !in sysScreenX.indices) continue
+                    val ax = sysScreenX[route.fromIdx]
+                    val ay = sysScreenY[route.fromIdx]
+                    val bx = sysScreenX[route.toIdx]
+                    val by = sysScreenY[route.toIdx]
+                    if (!isGalaxySegmentVisible(ax, ay, bx, by, w, h, margin)) continue
+                    reusableShapePath.reset()
+                    reusableShapePath.moveTo(ax, ay)
+                    reusableShapePath.lineTo(bx, by)
+                    drawPath(
+                        path = reusableShapePath,
+                        color = route.color.copy(alpha = 0.78f),
+                        style = aiSkirmishDashStroke,
+                    )
+                    val dirX = bx - ax
+                    val dirY = by - ay
+                    val len = hypot(dirX, dirY).coerceAtLeast(1e-3f)
+                    val ux = dirX / len
+                    val uy = dirY / len
+                    val progress = if (route.resolvesAtMs > route.departedAtMs) {
+                        ((now - route.departedAtMs).toFloat() /
+                            (route.resolvesAtMs - route.departedAtMs).toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0.5f
+                    }
+                    val px = ax + dirX * progress
+                    val py = ay + dirY * progress
+                    val nx = -uy
+                    val ny = ux
+                    reusableShapePath.reset()
+                    reusableShapePath.moveTo(px + ux * skirmishMarkerSize, py + uy * skirmishMarkerSize)
+                    reusableShapePath.lineTo(
+                        px - ux * skirmishMarkerSize * 0.85f + nx * skirmishMarkerSize * 0.85f,
+                        py - uy * skirmishMarkerSize * 0.85f + ny * skirmishMarkerSize * 0.85f,
+                    )
+                    reusableShapePath.lineTo(
+                        px - ux * skirmishMarkerSize * 0.35f,
+                        py - uy * skirmishMarkerSize * 0.35f,
+                    )
+                    reusableShapePath.lineTo(
+                        px - ux * skirmishMarkerSize * 0.85f - nx * skirmishMarkerSize * 0.85f,
+                        py - uy * skirmishMarkerSize * 0.85f - ny * skirmishMarkerSize * 0.85f,
+                    )
+                    reusableShapePath.close()
+                    drawPath(
+                        reusableShapePath,
+                        color = Color(0xFF040811).copy(alpha = 0.82f),
+                        style = if (lod == GalaxyZoomLod.MACRO) {
+                            atmosphereCache.missionChevronOutlineFarStroke
+                        } else {
+                            atmosphereCache.missionChevronOutlineNearStroke
+                        },
+                    )
+                    drawPath(reusableShapePath, color = route.color.copy(alpha = 0.92f))
+                    if (lod != GalaxyZoomLod.MACRO && isScreenPointVisible(px, py, skirmishVisibleMargin)) {
+                        clipRect(safeLeft, safeTop, safeRight, safeBottom) {
+                            drawLabel(
+                                text = route.tag,
+                                centerX = px,
+                                topY = py - skirmishLabelOffsetY,
+                                style = atmosphereCache.missionTagStyle,
+                                color = route.color,
+                                attempts = 2,
+                            )
+                        }
                     }
                 }
             }

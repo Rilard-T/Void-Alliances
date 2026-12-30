@@ -233,13 +233,14 @@ private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
     EmpireEventKind.PLANET_CAPTURED,
     EmpireEventKind.PIRATE_RAID,
     EmpireEventKind.PIRATE_RAID_WARNING,
-    EmpireEventKind.AI_SKIRMISH,
     EmpireEventKind.AI_PIRATE_CLASH,
-    EmpireEventKind.AI_RAID_WARNING,
     EmpireEventKind.AI_RAID,
     EmpireEventKind.ANOMALY_RAIDED,
     EmpireEventKind.ANOMALY_FAILED,
     -> HudIcons.Target
+    EmpireEventKind.AI_SKIRMISH,
+    EmpireEventKind.AI_RAID_WARNING,
+    -> HudIcons.Bolt
     EmpireEventKind.ANOMALY_SCOUTED,
     EmpireEventKind.SPY_COMPLETED,
     -> HudIcons.Search
@@ -264,10 +265,10 @@ private fun empireEventAccent(kind: EmpireEventKind): Color = when (kind) {
     EmpireEventKind.BATTLE_LOST,
     EmpireEventKind.ANOMALY_FAILED,
     -> VisorColors.Danger
+    EmpireEventKind.AI_SKIRMISH -> VisorColors.RivalAccent
     EmpireEventKind.BATTLE_WON,
     EmpireEventKind.PLANET_CAPTURED,
     EmpireEventKind.ANOMALY_RAIDED,
-    EmpireEventKind.AI_SKIRMISH,
     EmpireEventKind.AI_PIRATE_CLASH,
     -> VisorColors.Warning
     EmpireEventKind.BUILDING_COMPLETED,
@@ -422,7 +423,10 @@ internal fun EmpireLogDialog(
                             } else {
                                 rawDetail
                             }
-                            val cleanedDetail = if (event.kind == EmpireEventKind.PIRATE_RAID_WARNING) {
+                            val cleanedDetail = if (
+                                event.kind == EmpireEventKind.PIRATE_RAID_WARNING ||
+                                event.kind == EmpireEventKind.AI_RAID_WARNING
+                            ) {
                                 mergedDetail.replace(RAID_THREAT_DUPLICATE_PREFIX_REGEX, "")
                             } else {
                                 mergedDetail
@@ -501,13 +505,25 @@ internal fun EmpireLogDialog(
                                 }
                             }
 
+                            val rowFill = if (isDanger) {
+                                Color(0xFF1F0D14).copy(alpha = 0.90f)
+                            } else {
+                                VisorColors.HudCard.copy(alpha = if (clickableBattleId != null) 0.90f else 0.86f)
+                            }
+                            val rowBorder = if (isDanger) {
+                                VisorColors.Danger.copy(alpha = 0.58f)
+                            } else if (clickableBattleId != null) {
+                                VisorColors.ActionBorder.copy(alpha = 0.65f)
+                            } else {
+                                VisorColors.BorderSubtle.copy(alpha = 0.85f)
+                            }
                             if (clickableBattleId != null) {
                                 VisorPressableBox(
                                     onClick = { onOpenBattleReport(clickableBattleId) },
-                                    accent = VisorColors.AccentPrimary,
+                                    accent = if (isDanger) VisorColors.Danger else VisorColors.AccentPrimary,
                                     shape = rowShape,
-                                    fill = VisorColors.HudCard.copy(alpha = 0.90f),
-                                    border = VisorColors.ActionBorder.copy(alpha = 0.65f),
+                                    fill = rowFill,
+                                    border = rowBorder,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
@@ -518,8 +534,8 @@ internal fun EmpireLogDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(rowShape)
-                                        .background(VisorColors.HudCard.copy(alpha = 0.86f), rowShape)
-                                        .border(1.dp, VisorColors.BorderSubtle.copy(alpha = 0.85f), rowShape)
+                                        .background(rowFill, rowShape)
+                                        .border(1.dp, rowBorder, rowShape)
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                 ) {
                                     rowContent()

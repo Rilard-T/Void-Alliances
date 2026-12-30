@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +35,7 @@ internal fun GalaxyMapLegend(
     threatCount: Int,
     citadelCount: Int = 0,
     cargoRouteCount: Int = 0,
+    skirmishCount: Int = 0,
     showCosmos: Boolean = false,
     hasControlledTerritories: Boolean = false,
     allianceCount: Int = 0,
@@ -92,16 +94,18 @@ internal fun GalaxyMapLegend(
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (flightCount + threatCount + citadelCount + cargoRouteCount == 0) {
+                if (flightCount + threatCount + citadelCount + cargoRouteCount + skirmishCount == 0) {
                     VisorText(
                         "Активных угроз и перелётов нет",
                         style = VisorType.micro.copy(fontSize = 10.sp, lineHeight = 13.sp),
                         color = VisorColors.TextSecondary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 } else {
                     if (flightCount > 0) GalaxyLegendItem(VisorColors.Warning, "ПЕРЕЛЁТЫ · $flightCount")
                     if (cargoRouteCount > 0) GalaxyLegendItem(VisorColors.Gas, "АВТО-СНАБЖ. · $cargoRouteCount")
+                    if (skirmishCount > 0) GalaxyLegendItem(VisorColors.RivalAccent, "СТЫЧКИ · $skirmishCount")
                     if (citadelCount > 0) GalaxyLegendItem(VisorColors.PirateRaid, "ЦИТАДЕЛИ · $citadelCount")
                     if (threatCount > 0) GalaxyLegendItem(VisorColors.PirateRaid, "УГРОЗЫ · $threatCount")
                 }
@@ -128,6 +132,7 @@ private fun GalaxyLegendItem(color: Color, label: String) {
             style = VisorType.micro.copy(fontSize = 10.sp, lineHeight = 12.5.sp),
             color = VisorColors.TextPrimary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

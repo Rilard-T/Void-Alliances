@@ -1226,7 +1226,12 @@ fun VoidAlliancesApp(
                 state.empireEvents.any {
                     !isEmptyOfflineSummaryEvent(it) &&
                         it.id !in seenEmpireEventIds &&
-                        (it.kind == EmpireEventKind.PIRATE_RAID || it.kind == EmpireEventKind.PIRATE_RAID_WARNING)
+                        (
+                            it.kind == EmpireEventKind.PIRATE_RAID ||
+                                it.kind == EmpireEventKind.PIRATE_RAID_WARNING ||
+                                it.kind == EmpireEventKind.AI_RAID ||
+                                it.kind == EmpireEventKind.AI_RAID_WARNING
+                            )
                 }
             }
             val activeSystemName = remember(state.systems, activeSystemId) {
