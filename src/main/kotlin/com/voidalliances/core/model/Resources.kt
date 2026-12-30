@@ -55,6 +55,15 @@ data class Resources(
         serverTimestamp = serverTimestamp
     )
 
+    /** Компактная игровая строка ресурсов для ошибок и журналов (не меняет [toString]). */
+    fun formatCompact(): String {
+        fun part(value: Double): String {
+            val safe = if (value.isFinite()) value else 0.0
+            return kotlin.math.round(safe).toLong().toString()
+        }
+        return "MTL ${part(metal)} · GAS ${part(gas)} · CRY ${part(crystals)}"
+    }
+
     /** Хватает ли ресурсов на оплату [cost]. Эпсилон гасит ошибку Double. */
     fun covers(cost: Resources): Boolean =
         cost.metal.isFinite() && cost.gas.isFinite() && cost.crystals.isFinite() &&

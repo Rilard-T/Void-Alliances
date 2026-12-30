@@ -411,7 +411,7 @@ private fun ActiveResearchCard(
         ) {
             HudGlyph(icon = HudIcons.Science, size = 15.dp, tint = HudColors.Accent)
             VisorText(
-                "Исследуется: ${tech?.name ?: research.techId}",
+                "Исследуется: ${tech?.name ?: TechTree.byId(research.techId)?.name ?: "Технология"}",
                 style = VisorType.label,
                 color = VisorColors.AccentHighlight,
                 maxLines = 1,

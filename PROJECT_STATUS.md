@@ -9,6 +9,11 @@
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt`.
 
 ## Последние этапы
+- **`[V68b-1]` — аудит отображения enum/`Resources` и вёрстка под `fontScale = 1.3f` (без `UNLOCK=`):**
+  - **A. Ядро (`core/`):** убраны внутренние `GOFA`-термины из пользовательских текстов; `ShipType`/`AnomalyType`/`MissionType`/`BuildingType`/`CommanderXpSource` выводятся через `displayName`; добавлен `Resources.formatCompact()` (`MTL … · GAS … · CRY …`) и применён в ошибках флота, флагмана, стройки, ремонта, технологий и событий; в текстах ошибок вместо id планеты/заказа — имена и понятные подсказки; `voidCores` → `VC (премиум-валюта)`, `stellarCredits` → `SC (кредиты)`.
+  - **B. Доктрины и предупреждение:** `+6%/+7%` в профиле и подписи доктрин в стартовом диалоге считаются динамически из `FactionBonus` (`+8%`); устранено предупреждение компилятора в `BattleReplayHud.kt`; fallback названия исследования в `TechScreen.kt`; вкладка/подпись `РАСА` → `ВИД` в `DevMenuDialog.kt`.
+  - **C. Вёрстка `fontScale = 1.3f`:** `ActionDrawerPlanet.kt` (кнопки/строки/ellipsis), `FleetTroopScreen.kt` (статус и причина паузы авто-маршрута), `VisorChipsAndWidgets.kt` (тост), `VisorProfileDialog.kt` (вехи), `GalaxySearchFilter.kt` (вкладки, списки, владелец), `DebugLogOverlay.kt` и `ThermalMonitorOverlay.kt` (шапка и строки телеметрии).
+  - Проверки: `test --offline --rerun-tasks` — **551 PASSED, 0 FAILED**; `-p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL (0 предупреждений в `BattleReplayHud.kt`); `git diff --check` чисто; `python scripts/check_locks.py` OK.
 - **`[Гигиена VisorStyle]` — чистая декомпозиция `VisorStyle.kt` (3307 строк) на 8 модулей `com.voidalliances.app.ui` (без `UNLOCK=`):**
   - Корень `VisorStyle.kt` (`VisorColors`, `VisorType`, палитры, `UiThemeMode`, локали, `format*`, формы) + 7 файлов: `VisorSurfacePrimitives.kt`, `VisorHeaderAndText.kt`, `VisorProfileDialog.kt`, `VisorCosmeticDialogs.kt`, `VisorPressAndButtons.kt`, `VisorChipsAndWidgets.kt`, `VisorTabStripAndLocalization.kt`.
   - Логика, тексты, цвета, сигнатуры и публичный API не менялись; `private → internal` только для `formatEchoRatePerHour`, `LocalInsideModalBackdrop`, `LocalVisorModalCompact`, `VisorPressSurface`. Обновлены `repo-map.md` и `PROJECT_STATUS.md`.

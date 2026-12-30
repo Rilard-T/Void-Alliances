@@ -107,7 +107,8 @@ class GasGiantGofaRulesTest {
             defenderFaction = Faction.AEGIS
         )
         assertEquals(CombatOddsVerdict.CRITICAL, odds.verdict)
-        assertTrue(odds.advice.contains("GOFA"))
+        assertTrue(odds.advice.contains("нельзя захватить"))
+        assertFalse(odds.advice.contains("GOFA"))
 
         val resolution = CombatEngine().resolve(
             BattleSetup(

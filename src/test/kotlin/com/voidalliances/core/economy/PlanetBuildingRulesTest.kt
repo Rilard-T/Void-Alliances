@@ -126,6 +126,7 @@ class PlanetBuildingRulesTest {
             )
         }
         assertTrue(colonizeError.message.orEmpty().contains("неколонизируем"))
+        assertFalse(colonizeError.message.orEmpty().contains("GOFA"))
 
         val attackError = assertFailsWith<Exception> {
             game.launchFleet(

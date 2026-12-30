@@ -13,6 +13,7 @@ import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameState
+import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.equippedWith
 import com.voidalliances.core.progression.CommanderProgression
 import com.voidalliances.core.progression.CommanderXpSource
@@ -378,11 +379,16 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
         TechTree.researchBlockReason(current.techTree, techId, techLabLevel, current.player.faction)?.let { reason ->
             throw GameException(GameErrorCode.INVALID_REQUEST, reason)
         }
-        val missing = TechTree.missingResourcesLabel(tech.cost, target.resources)
-        if (missing != null) {
+        val missingLabel = TechTree.missingResourcesLabel(tech.cost, target.resources)
+        if (missingLabel != null) {
+            val missing = Resources(
+                metal = (tech.cost.metal - target.resources.metal).coerceAtLeast(0.0),
+                gas = (tech.cost.gas - target.resources.gas).coerceAtLeast(0.0),
+                crystals = (tech.cost.crystals - target.resources.crystals).coerceAtLeast(0.0)
+            )
             throw GameException(
                 GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Недостаточно ресурсов на складе ${target.name}: не хватает $missing"
+                "Недостаточно ресурсов на складе ${target.name}: не хватает ${missing.formatCompact()}"
             )
         }
         if (tech.vcCost > 0L && current.player.voidCores < tech.vcCost) {

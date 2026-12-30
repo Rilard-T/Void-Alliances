@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1825,8 +1826,7 @@ private fun CargoAutoRoutesBlock(
                         val directionArrow = if (bidirectional) "↔" else "→"
                         val targetCaptured = route.pausedReason == CargoRouteOps.PAUSE_TARGET_CAPTURED
                         val statusBadge = when {
-                            route.paused && targetCaptured -> "ПАУЗА · ЦЕЛЬ ПОТЕРЯНА"
-                            route.paused -> "ПАУЗА" + (route.pausedReason?.let { " · $it" } ?: "")
+                            route.paused -> "ПАУЗА"
                             inFlight -> "В ПУТИ"
                             else -> "АКТИВЕН"
                         }
@@ -1860,7 +1860,8 @@ private fun CargoAutoRoutesBlock(
                                     "${fromName.uppercase(Locale.US)} $directionArrow ${toName.uppercase(Locale.US)}",
                                     style = VisorType.label,
                                     color = VisorColors.TextPrimary,
-                                    maxLines = 1,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (route.reservePercent > 0) {
@@ -1874,20 +1875,31 @@ private fun CargoAutoRoutesBlock(
                                 "Туда: ${cargoResourcesLine(route.requestedCargo)}",
                                 style = VisorType.micro,
                                 color = VisorColors.TextSecondary,
-                                maxLines = 1,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             if (bidirectional) {
                                 VisorText(
                                     "Обратно: ${cargoResourcesLine(route.returnCargo)}",
                                     style = VisorType.micro,
                                     color = VisorColors.AccentHighlight,
-                                    maxLines = 1,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             VisorBadge(
                                 text = statusBadge,
                                 color = statusColor,
                             )
+                            if (route.paused && !route.pausedReason.isNullOrBlank()) {
+                                VisorText(
+                                    route.pausedReason,
+                                    style = VisorType.micro,
+                                    color = statusColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2172,7 +2184,7 @@ private fun TransportTabWorkspace(
                                 style = VisorType.micro,
                                 color = VisorColors.TextSecondary,
                                 maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                         }

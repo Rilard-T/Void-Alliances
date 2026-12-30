@@ -89,7 +89,7 @@ fun DevMenuDialog(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
     var actionSeq by remember { mutableIntStateOf(0) }
-    val tabs = listOf("РЕСУРСЫ", "РАСА", "СОБЫТИЯ", "БАЛАНС")
+    val tabs = listOf("РЕСУРСЫ", "ВИД", "СОБЫТИЯ", "БАЛАНС")
 
     BackHandler(onBack = onDismiss)
 
@@ -469,7 +469,7 @@ private fun DevFactionTab(
     onSelectFaction: (Faction) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        VisorText("РАСА (ТЕКУЩАЯ: ${state.player.faction.shortTag()})", style = VisorType.micro, color = VisorColors.TextDim)
+        VisorText("ВИД (ТЕКУЩИЙ: ${state.player.faction.shortTag()})", style = VisorType.micro, color = VisorColors.TextDim)
         listOf(
             Faction.AEGIS,
             Faction.XYLAR,

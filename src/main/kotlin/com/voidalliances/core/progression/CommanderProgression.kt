@@ -14,16 +14,16 @@ import kotlinx.serialization.Serializable
  * даёт ровно базовый опыт события и никогда не добавляет бонус (см.
  * [CommanderProgression.VC_SPEEDUP_XP_BONUS]).
  */
-enum class CommanderXpSource(val baseXp: Int) {
-    BUILDING_COMPLETE(25),
-    BUILDING_REPAIR(15),
-    TECH_COMPLETE(50),
-    DAILY_CONTRACT(20),
-    FACTION_CONTRACT(35),
-    BATTLE_PARTICIPATION(15),
-    BATTLE_VICTORY(30),
-    GAS_ANOMALY(20),
-    RECON(2)
+enum class CommanderXpSource(val baseXp: Int, val displayName: String) {
+    BUILDING_COMPLETE(25, "Строительство"),
+    BUILDING_REPAIR(15, "Ремонт зданий"),
+    TECH_COMPLETE(50, "Исследование"),
+    DAILY_CONTRACT(20, "Ежедневный контракт"),
+    FACTION_CONTRACT(35, "Контракт фракции"),
+    BATTLE_PARTICIPATION(15, "Участие в бою"),
+    BATTLE_VICTORY(30, "Победа в бою"),
+    GAS_ANOMALY(20, "Газовая аномалия"),
+    RECON(2, "Разведка")
 }
 
 /**
@@ -219,7 +219,7 @@ object CommanderProgression {
                 timestamp = now,
                 kind = EmpireEventKind.PROLOGUE_STEP,
                 title = "УРОВЕНЬ КОМАНДИРА $level · ${titleForLevel(level).uppercase()}",
-                detail = "ОПЫТ $afterXp · ${source.name}$rewardText",
+                detail = "ОПЫТ $afterXp · ${source.displayName}$rewardText",
                 planetId = capital?.id
             )
         }

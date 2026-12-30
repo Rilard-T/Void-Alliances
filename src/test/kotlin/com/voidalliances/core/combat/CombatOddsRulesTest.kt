@@ -130,8 +130,8 @@ class CombatOddsRulesTest {
         )
         assertEquals(CombatOddsVerdict.CRITICAL, gasEstimate.verdict)
         assertTrue(
-            gasEstimate.advice.contains("нельзя захватить") && gasEstimate.advice.contains("GOFA"),
-            "Газовый гигант по GOFA не захватывается: ${gasEstimate.advice}"
+            gasEstimate.advice.contains("нельзя захватить") && !gasEstimate.advice.contains("GOFA"),
+            "Газовый гигант не захватывается, без внутреннего термина: ${gasEstimate.advice}"
         )
 
         val solidEstimate = CombatOddsRules.estimatePlanetAssault(

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -232,7 +233,8 @@ internal fun GalaxyNavSearchPanel(
                     onQueryChange("")
                 },
                 accent = accent,
-                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
+                modifier = Modifier.weight(1f),
             )
             VisorTab(
                 label = "Поиск",
@@ -242,7 +244,8 @@ internal fun GalaxyNavSearchPanel(
                     onQueryChange("")
                 },
                 accent = accent,
-                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 3.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
+                modifier = Modifier.weight(1f),
             )
             VisorTab(
                 label = "Закладки",
@@ -252,7 +255,8 @@ internal fun GalaxyNavSearchPanel(
                     onQueryChange("")
                 },
                 accent = accent,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
+                modifier = Modifier.weight(1f),
             )
         }
 
@@ -322,7 +326,7 @@ internal fun GalaxyNavSearchPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp)
-                    .heightIn(max = 124.dp),
+                    .heightIn(max = 168.dp),
                 contentPadding = PaddingValues(bottom = 12.dp),
             ) {
                 if (filteredColonies.isEmpty()) {
@@ -378,7 +382,7 @@ internal fun GalaxyNavSearchPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp)
-                    .heightIn(max = 124.dp),
+                    .heightIn(max = 168.dp),
                 contentPadding = PaddingValues(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -448,6 +452,8 @@ internal fun GalaxyNavSearchPanel(
                                     style = VisorType.micro.copy(fontSize = 7.5.sp),
                                     color = row.ownerColor,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }

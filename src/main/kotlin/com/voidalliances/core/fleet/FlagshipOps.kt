@@ -476,7 +476,7 @@ object FlagshipOps {
             throw GameException(
                 GameErrorCode.INSUFFICIENT_RESOURCES,
                 "Не хватает ресурсов на ремонт флагмана на складе планеты ${planet.name}: " +
-                    "нужно $cost, есть ${planet.resources}"
+                    "нужно ${cost.formatCompact()}, есть ${planet.resources.formatCompact()}"
             )
         }
         val started = condition.copy(

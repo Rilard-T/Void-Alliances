@@ -150,7 +150,7 @@ object PlanetBuildingRules {
             return PULSAR_COLONIZE_BLOCK_REASON
         }
         if (isGasGiant(planet)) {
-            return "Газовый гигант неколонизируем (GOFA-модель): на газовом гиганте нельзя " +
+            return "Газовый гигант неколонизируем: на газовом гиганте нельзя " +
                 "построить «${type.displayName}» — это ориентир системы, а не колония"
         }
         val existingCount = planet.slots.count { it.type == type }
@@ -176,7 +176,7 @@ object PlanetBuildingRules {
         return when {
             isPulsarDebris(planet) -> PULSAR_COLONIZE_BLOCK_REASON
             isGasGiant(planet) ->
-                "Газовый гигант неколонизируем (GOFA-модель): строительство на газовом гиганте запрещено"
+                "Газовый гигант неколонизируем: строительство на газовом гиганте запрещено"
             else ->
                 "Слот ${slotId + 1} закрыт: лимит планеты ${slotCountLabel(slotLimit(planet))}"
         }

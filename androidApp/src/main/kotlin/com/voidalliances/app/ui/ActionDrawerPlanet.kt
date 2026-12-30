@@ -525,7 +525,7 @@ fun PlanetActionContent(
             label = "ФЛОТ И ДЕСАНТ",
             accent = VisorColors.VesperaSecondary,
             onClick = onOpenFleetTroops,
-            modifier = Modifier.fillMaxWidth().height(24.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
         )
     }
     // Транспорт (CARGO) не входит в боевой орбитальный счётчик: у него своя
@@ -604,7 +604,7 @@ fun PlanetActionContent(
             label = "ПОСЛЕДНИЙ БОЙ · ПОВТОР",
             accent = VisorColors.ProgressDefender,
             onClick = { onOpenReplay(lastBattleId) },
-            modifier = Modifier.fillMaxWidth().height(24.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 26.dp),
         )
     }
     }
@@ -1617,7 +1617,7 @@ fun RemotePlanetActionContent(
             style = VisorType.micro,
             color = VisorColors.TextSecondary,
             maxLines = 2,
-            overflow = TextOverflow.Clip,
+            overflow = TextOverflow.Ellipsis,
         )
         if (isColonizeTarget) {
             VisorStatWell(Modifier.fillMaxWidth()) {
@@ -1627,7 +1627,7 @@ fun RemotePlanetActionContent(
                         style = VisorType.micro,
                         color = if (colonyLimitReached) VisorColors.Warning else VisorColors.TextPrimary,
                         maxLines = 2,
-                        overflow = TextOverflow.Clip,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (colonyLimitReached) {
                         VisorText(
@@ -1635,7 +1635,7 @@ fun RemotePlanetActionContent(
                             style = VisorType.micro,
                             color = VisorColors.Warning,
                             maxLines = 2,
-                            overflow = TextOverflow.Clip,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     } else {
                         VisorText(
@@ -2145,7 +2145,7 @@ fun RemotePlanetActionContent(
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                             maxLines = 2,
-                            overflow = TextOverflow.Clip,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -2166,7 +2166,7 @@ fun RemotePlanetActionContent(
                             style = VisorType.micro,
                             color = VisorColors.TextPrimary,
                             maxLines = 3,
-                            overflow = TextOverflow.Clip,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -3305,7 +3305,7 @@ private fun BaseSlotRow(
                         if (isSpeedup) onSpeedUp() else if (hasUpgradeRes) onUpgrade()
                     },
                     modifier = Modifier
-                        .heightIn(min = if (showPriceRow) 30.dp else 26.dp, max = if (showPriceRow) 34.dp else 28.dp)
+                        .heightIn(min = if (showPriceRow) 30.dp else 26.dp, max = if (showPriceRow) 42.dp else 28.dp)
                         .clip(buttonShape),
                     contentAlignment = Alignment.Center,
                 ) {

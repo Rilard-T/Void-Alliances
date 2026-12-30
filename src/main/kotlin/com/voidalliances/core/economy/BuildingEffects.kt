@@ -131,9 +131,9 @@ object BuildingEffects {
 
         BuildingType.TRADE_HUB -> {
             BuildingEffect(
-                description = "Пассивный доход stellarCredits и бонус транспортных рейсов",
-                current = "+${tradeHubLevel} SC/с, рейс +${amount(150.0 * tradeHubLevel.coerceAtLeast(1))} M / ${amount(75.0 * tradeHubLevel.coerceAtLeast(1))} G",
-                next = "+${tradeHubLevel + 1} SC/с, рейс +${amount(150.0 * (tradeHubLevel + 1))} M / ${amount(75.0 * (tradeHubLevel + 1))} G",
+                description = "Пассивный доход SC (кредиты) и бонус транспортных рейсов",
+                current = "+${tradeHubLevel} SC/с, рейс +${amount(150.0 * tradeHubLevel.coerceAtLeast(1))} MTL / ${amount(75.0 * tradeHubLevel.coerceAtLeast(1))} GAS",
+                next = "+${tradeHubLevel + 1} SC/с, рейс +${amount(150.0 * (tradeHubLevel + 1))} MTL / ${amount(75.0 * (tradeHubLevel + 1))} GAS",
             )
         }
 

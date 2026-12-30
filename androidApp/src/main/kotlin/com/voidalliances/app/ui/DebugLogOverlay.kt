@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -90,7 +91,10 @@ fun DebugLogOverlay(
                 onClose = onClose,
                 accent = VisorColors.AccentPrimary,
                 trailingExtra = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.widthIn(max = 210.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         VisorSecondaryButton(
                             label = if (copiedBanner) "СКОПИРОВАНО" else "КОПИРОВАТЬ",
                             accent = VisorColors.AccentHighlight,
@@ -98,7 +102,8 @@ fun DebugLogOverlay(
                                 clipboard.setText(AnnotatedString(DevLog.buildExportText()))
                                 copiedBanner = true
                             },
-                            modifier = Modifier.heightIn(min = 32.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                         )
                         VisorSecondaryButton(
                             label = "ОЧИСТИТЬ",
@@ -107,7 +112,8 @@ fun DebugLogOverlay(
                                 DevLog.clearAll()
                                 copiedBanner = false
                             },
-                            modifier = Modifier.heightIn(min = 32.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                         )
                     }
                 },

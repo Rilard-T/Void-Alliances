@@ -49,12 +49,12 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
             } else {
                 com.voidalliances.core.economy.PlanetBuildingRules
                     .newBuildingBlockReason(planet, buildingType, ctx.balance())
-                    ?: "Газовый гигант неколонизируем (GOFA-модель): строительство запрещено"
+                    ?: "Газовый гигант неколонизируем: строительство запрещено"
             }
             throw GameException(GameErrorCode.INVALID_REQUEST, reason)
         }
         val slot = planet.slot(slotId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете ${planet.name}")
 
         if (slot.damaged) {
             throw GameException(
@@ -85,7 +85,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         if (slot.type != null && slot.type != buildingType) {
             throw GameException(
                 GameErrorCode.INVALID_REQUEST,
-                "Слот $slotId занят зданием ${slot.type}; снести здание нельзя"
+                "Слот $slotId занят зданием ${slot.type?.displayName ?: "—"}; снести здание нельзя"
             )
         }
         // Лимит слотов и запреты биома действуют только для НОВОГО строительства:
@@ -156,7 +156,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
     suspend fun demolishBuilding(planetId: String, slotId: Int): GameState = ctx.mutate { current, _ ->
         val planet = current.requireOwnedPlanet(planetId)
         val slot = planet.slot(slotId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете ${planet.name}")
         val type = slot.type
             ?: throw GameException(GameErrorCode.INVALID_REQUEST, "В слоте $slotId нет здания")
         if (type == BuildingType.HQ) {
@@ -189,7 +189,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
     suspend fun repairBuilding(planetId: String, slotId: Int): GameState = ctx.mutate { current, now ->
         val planet = current.requireOwnedPlanet(planetId)
         val slot = planet.slot(slotId)
-            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете $planetId")
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Слот $slotId не существует на планете ${planet.name}")
         val type = slot.type
             ?: throw GameException(GameErrorCode.INVALID_REQUEST, "В слоте $slotId нет здания")
         if (!slot.damaged && slot.integrity >= 100) {
@@ -202,7 +202,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         if (!planet.resources.covers(cost)) {
             throw GameException(
                 GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Не хватает ресурсов на ремонт на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
+                "Не хватает ресурсов на ремонт на складе планеты ${planet.name}: нужно ${cost.formatCompact()}, есть ${planet.resources.formatCompact()}"
             )
         }
         val updated = planet.copy(
@@ -245,7 +245,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         if (!planet.resources.covers(cost)) {
             throw GameException(
                 GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Не хватает ресурсов на ремонт всех зданий на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
+                "Не хватает ресурсов на ремонт всех зданий на складе планеты ${planet.name}: нужно ${cost.formatCompact()}, есть ${planet.resources.formatCompact()}"
             )
         }
         val damagedCount = planet.slots.count { CaptureDamage.needsRepair(it) }
@@ -321,7 +321,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
                 id = ctx.eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.BUILDING_COMPLETED,
-                title = "СТРОЙКА (УСКОРЕНИЕ): ${slotType}",
+                title = "СТРОЙКА (УСКОРЕНИЕ): ${slotType?.displayName ?: "—"}",
                 detail = "УР.${(planet.slot(slotId)?.level ?: 0) + 1}",
                 planetId = planetId
             ))
@@ -500,7 +500,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         ctx.mutate { current, now ->
             val planet = current.requireOwnedPlanet(planetId)
             val order = planet.orbitalDefenseBuildQueue.firstOrNull { it.orderId == orderId }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди орбитальной обороны")
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ не найден в очереди орбитальной обороны")
 
             val orbitalSlot = planet.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
             val orbitalLevel = (orbitalSlot?.level ?: 1).coerceAtLeast(1)
@@ -534,7 +534,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         ctx.mutate { current, now ->
             val planet = current.requireOwnedPlanet(planetId)
             val order = planet.shipBuildQueue.firstOrNull { it.orderId == orderId }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди верфи")
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ не найден в очереди верфи")
 
             val techLabLevel = planet.slots
                 .filter { it.type == BuildingType.TECH_LAB }
@@ -572,7 +572,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         ctx.mutate { current, now ->
             val planet = current.requireOwnedPlanet(planetId)
             val order = planet.troopBuildQueue.firstOrNull { it.orderId == orderId }
-                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ $orderId не найден в очереди казармы")
+                ?: throw GameException(GameErrorCode.NOT_FOUND, "Заказ не найден в очереди казармы")
 
             val techLabLevel = planet.slots
                 .filter { it.type == BuildingType.TECH_LAB }

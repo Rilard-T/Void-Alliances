@@ -882,7 +882,7 @@ private fun HoloReplayCanvas(
     destroyedAt: Map<String, Long>,
     modifier: Modifier = Modifier,
 ) {
-    val inGround = groundStartMs != null && playbackMs >= groundStartMs
+    val groundStart = groundStartMs
     val countPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = android.graphics.Paint.Align.CENTER
@@ -951,11 +951,11 @@ private fun HoloReplayCanvas(
             size = size,
         )
 
-        if (inGround && groundStartMs != null) {
+        if (groundStart != null && playbackMs >= groundStart) {
             drawGroundHolo(
                 report = report,
                 playbackMs = playbackMs,
-                groundStartMs = groundStartMs,
+                groundStartMs = groundStart,
                 accent = accent,
                 fieldLeft = fieldLeft,
                 fieldRight = fieldRight,

@@ -49,6 +49,7 @@ import com.voidalliances.core.model.CosmeticCategory
 import com.voidalliances.core.model.CosmeticItem
 import com.voidalliances.core.model.CosmeticLoadout
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FactionBonus
 import com.voidalliances.core.model.PlayerProfile
 import java.util.Locale
 
@@ -214,6 +215,27 @@ private fun CosmeticLoadout.isEquipped(item: CosmeticItem): Boolean = when (item
  * (`GameState.profileInitialized == false`). В DEV-панели те же данные можно
  * переключить повторно.
  */
+private fun doctrineShortPercent(multiplier: Double): String {
+    val pct = kotlin.math.round((multiplier - 1.0) * 100.0).toInt()
+    return "+$pct%"
+}
+
+private fun Faction.doctrineShortBonus(): String = when (this) {
+    Faction.AEGIS -> {
+        val shield = doctrineShortPercent(FactionBonus.shieldMultiplier(this))
+        val armour = doctrineShortPercent(FactionBonus.armourMultiplier(this))
+        "${if (shield == armour) shield else "$shield/$armour"} щит и броня"
+    }
+    Faction.XYLAR ->
+        "${doctrineShortPercent(FactionBonus.damageMultiplier(this))} урон оружия"
+    Faction.VESPERA -> {
+        val production = doctrineShortPercent(FactionBonus.productionMultiplier(this))
+        val speed = doctrineShortPercent(FactionBonus.speedMultiplier(this))
+        "${if (production == speed) production else "$production/$speed"} добыча и полёт"
+    }
+    Faction.PIRATES -> ""
+}
+
 @Composable
 fun StartProfileDialog(
     initialFaction: Faction,
@@ -308,13 +330,29 @@ fun StartProfileDialog(
                 VisorText("ВИД / ПРОИСХОЖДЕНИЕ", style = VisorType.micro, color = VisorColors.TextDim)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(Faction.AEGIS, Faction.XYLAR, Faction.VESPERA).forEach { option ->
-                        VisorChip(
-                            label = option.shortTag(),
-                            selected = option == faction,
-                            accent = accent,
-                            onClick = { faction = option },
-                            modifier = Modifier.weight(1f).heightIn(min = 32.dp),
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            VisorChip(
+                                label = option.shortTag(),
+                                selected = option == faction,
+                                accent = accent,
+                                onClick = { faction = option },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                            )
+                            VisorText(
+                                option.doctrineShortBonus(),
+                                style = VisorType.micro.copy(
+                                    fontSize = 9.sp * bodyScale,
+                                    lineHeight = 11.sp * bodyScale,
+                                ),
+                                color = if (option == faction) VisorColors.TextPrimary else VisorColors.TextDim,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 VisorPrimaryButton(

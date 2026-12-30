@@ -144,7 +144,7 @@ object CombatOddsRules {
                 advice = if (planet.isPulsarDebris) {
                     com.voidalliances.core.economy.PlanetBuildingRules.PULSAR_COLONIZE_BLOCK_REASON
                 } else {
-                    "Газовый гигант нельзя захватить (GOFA-модель): это ориентир системы и источник газовых аномалий."
+                    "Газовый гигант нельзя захватить: это ориентир системы и источник газовых аномалий."
                 }
             )
         }

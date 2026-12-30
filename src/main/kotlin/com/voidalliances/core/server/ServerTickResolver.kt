@@ -371,7 +371,7 @@ internal class ServerTickResolver(
                         id = eventId(),
                         timestamp = now,
                         kind = EmpireEventKind.BUILDING_COMPLETED,
-                        title = "СТРОЙКА: ${oldSlot.type}",
+                        title = "СТРОЙКА: ${oldSlot.type?.displayName ?: "—"}",
                         detail = "УР.${newSlot.level}",
                         planetId = oldPlanet.id
                     )

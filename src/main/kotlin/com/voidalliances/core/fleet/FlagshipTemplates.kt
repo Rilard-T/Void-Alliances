@@ -178,7 +178,7 @@ object FlagshipTemplateOps {
         if ((planet.stationedFleet[flagship] ?: 0) <= 0) {
             throw GameException(
                 GameErrorCode.FLEET_UNAVAILABLE,
-                "На орбите планеты ${planet.name} нет флагмана ${flagship.id}"
+                "На орбите планеты ${planet.name} нет флагмана ${flagship.displayName}"
             )
         }
 

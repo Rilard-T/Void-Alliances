@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.voidalliances.core.economy.CommanderProfile
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FactionBonus
 import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.progression.CommanderMilestone
 import com.voidalliances.core.progression.CommanderProgression
@@ -41,11 +42,27 @@ import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
 import java.util.Locale
 
-/** Короткая строка доктрины происхождения вида (5–8%, без привязки к союзникам). */
+private fun doctrineBonusPercent(multiplier: Double): String {
+    val pct = kotlin.math.round((multiplier - 1.0) * 100.0).toInt()
+    return "+$pct%"
+}
+
+/** Короткая строка доктрины происхождения вида (актуально из [FactionBonus], без привязки к союзникам). */
 private fun Faction.originDoctrineLine(): String = when (this) {
-    Faction.AEGIS -> "Союз Эгиды · Происхождение: +6% щит и броня"
-    Faction.XYLAR -> "Улей Ксилар · Происхождение: +7% урон оружия"
-    Faction.VESPERA -> "Пакт Весперы · Происхождение: +6% добыча и полёт"
+    Faction.AEGIS -> {
+        val shield = doctrineBonusPercent(FactionBonus.shieldMultiplier(this))
+        val armour = doctrineBonusPercent(FactionBonus.armourMultiplier(this))
+        val value = if (shield == armour) shield else "$shield/$armour"
+        "Союз Эгиды · Происхождение: $value щит и броня"
+    }
+    Faction.XYLAR ->
+        "Улей Ксилар · Происхождение: ${doctrineBonusPercent(FactionBonus.damageMultiplier(this))} урон оружия"
+    Faction.VESPERA -> {
+        val production = doctrineBonusPercent(FactionBonus.productionMultiplier(this))
+        val speed = doctrineBonusPercent(FactionBonus.speedMultiplier(this))
+        val value = if (production == speed) production else "$production/$speed"
+        "Пакт Весперы · Происхождение: $value добыча и полёт"
+    }
     Faction.PIRATES -> "Вольные корсары"
 }
 
@@ -118,24 +135,24 @@ private fun CommanderMilestoneRow(
                 milestone.title,
                 style = VisorType.micro,
                 color = if (passed || isNext) VisorColors.TextPrimary else VisorColors.TextSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            VisorBadge(
-                text = when {
-                    passed && milestone.hasReward && claimed -> "✓ ПОЛУЧЕНО"
-                    passed -> "✓ ПРОЙДЕНО"
-                    isNext -> "Ещё $remainingXp XP"
-                    else -> "${CommanderProgression.thresholdForLevel(milestone.level)} XP"
-                },
-                color = when {
-                    passed -> VisorColors.Gas
-                    isNext -> VisorColors.AccentHighlight
-                    else -> VisorColors.TextSecondary
-                },
-            )
         }
+        VisorBadge(
+            text = when {
+                passed && milestone.hasReward && claimed -> "✓ ПОЛУЧЕНО"
+                passed -> "✓ ПРОЙДЕНО"
+                isNext -> "Ещё $remainingXp XP"
+                else -> "${CommanderProgression.thresholdForLevel(milestone.level)} XP"
+            },
+            color = when {
+                passed -> VisorColors.Gas
+                isNext -> VisorColors.AccentHighlight
+                else -> VisorColors.TextSecondary
+            },
+        )
         VisorText(
             if (isNext) {
                 "Ещё $remainingXp XP до Ур. ${milestone.level} «${milestone.title}» · ${commanderMilestoneSummary(milestone)}"

@@ -433,7 +433,7 @@ internal fun GameState.payPlanetCost(planetId: String, cost: Resources): GameSta
     if (!planet.resources.covers(cost)) {
         throw GameException(
             GameErrorCode.INSUFFICIENT_RESOURCES,
-            "Нужно $cost, на планете ${planet.name} ${planet.resources}"
+            "Нужно ${cost.formatCompact()}, на планете ${planet.name} ${planet.resources.formatCompact()}"
         )
     }
     return replacePlanet(planet.copy(resources = planet.resources - cost))

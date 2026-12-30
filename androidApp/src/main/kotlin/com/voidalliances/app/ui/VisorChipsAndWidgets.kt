@@ -355,8 +355,8 @@ fun VisorToast(
             "$prefix · $message",
             style = VisorType.micro,
             color = tone,
-            maxLines = 2,
-            modifier = Modifier.widthIn(max = 340.dp),
+            maxLines = 3,
+            modifier = Modifier.widthIn(max = 460.dp),
         )
     }
 }

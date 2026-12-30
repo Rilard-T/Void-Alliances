@@ -446,7 +446,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             throw GameException(
                 if (inFlight) GameErrorCode.INVALID_REQUEST else GameErrorCode.FLEET_UNAVAILABLE,
                 if (inFlight) "Флагман в полёте: апгрейд доступен только на планете остановки"
-                else "На планете ${planet.name} нет флагмана ${oldType.id}"
+                else "На планете ${planet.name} нет флагмана ${oldType.displayName}"
             )
         }
         val nextTier = FlagshipUpgrade.nextTier(flagship.tier)
@@ -459,7 +459,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
         if (!planet.resources.covers(cost)) {
             throw GameException(
                 GameErrorCode.INSUFFICIENT_RESOURCES,
-                "Не хватает ресурсов на складе планеты ${planet.name}: нужно $cost, есть ${planet.resources}"
+                "Не хватает ресурсов на складе планеты ${planet.name}: нужно ${cost.formatCompact()}, есть ${planet.resources.formatCompact()}"
             )
         }
 
@@ -557,7 +557,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             throw GameException(GameErrorCode.INVALID_REQUEST, "Ускоряется только ремонт флагмана-носителя")
         }
         if ((planet.stationedFleet[flagship] ?: 0) <= 0) {
-            throw GameException(GameErrorCode.FLEET_UNAVAILABLE, "На планете ${planet.name} нет флагмана ${flagship.id}")
+            throw GameException(GameErrorCode.FLEET_UNAVAILABLE, "На планете ${planet.name} нет флагмана ${flagship.displayName}")
         }
         val condition = FlagshipConditions.of(current.player, planetId, flagship)
         if (!condition.isUnderRepair(now)) {
@@ -667,7 +667,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                         if (!targetPlanet.isColonizable) {
                             throw GameException(
                                 GameErrorCode.INVALID_REQUEST,
-                                "Газовый гигант неколонизируем (GOFA-модель): это ориентир системы, " +
+                                "Газовый гигант неколонизируем: это ориентир системы, " +
                                     "а не колония — рядом с ним ищут газовые аномалии"
                             )
                         }
@@ -705,7 +705,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                         if (!targetPlanet.isCapturable) {
                             throw GameException(
                                 GameErrorCode.INVALID_REQUEST,
-                                "Газовый гигант нельзя захватить (GOFA-модель): это ориентир системы " +
+                                "Газовый гигант нельзя захватить: это ориентир системы " +
                                     "и источник богатых газовых аномалий"
                             )
                         }
@@ -724,13 +724,13 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 if (!targetAnomaly.isActiveAt(now)) {
                     throw GameException(
                         GameErrorCode.ANOMALY_EXPIRED,
-                        "Аномалия ${targetAnomaly.id} уже исчезла"
+                        "Аномалия «${targetAnomaly.type.displayName}» уже исчезла"
                     )
                 }
                 if (request.missionType != MissionType.ATTACK) {
                     throw GameException(
                         GameErrorCode.INVALID_REQUEST,
-                        "На аномалию отправляют только боевой флот (ATTACK)"
+                        "На аномалию отправляют только боевой флот (${MissionType.ATTACK.displayName})"
                     )
                 }
                 if (targetAnomaly.requiredShipClasses.isNotEmpty()) {

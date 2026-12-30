@@ -46,7 +46,7 @@ enum class PrologueStep(val displayName: String, val hint: String, val detail: S
     SIGNAL(
         displayName = "СИГНАЛ",
         hint = "НАЙДИ СИГНАЛ",
-        detail = "Сканер ищет сигналы, рейд на аномалию даёт ресурсы и voidCores."
+        detail = "Сканер ищет сигналы, рейд на аномалию даёт ресурсы и VC (премиум-валюту)."
     ),
     DEFENSE(
         displayName = "ОБОРОНА",
