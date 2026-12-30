@@ -443,6 +443,24 @@ class StarSystemRenderer(
     // начинался от центра планеты, поэтому корабль телепортировался.
     private val returnStartByMission = HashMap<String, FloatArray>()
     private val lastPoseByMission = HashMap<String, FloatArray>()
+    // [V70a-1] Снимки последних видимых флотов текущей системы и фиксированный пул
+    // локального `warp-out` (~1.85 с, 0 аллокаций в кадре) при уходе в межзвёздный RETURNING.
+    private val lastMissionSnapById = HashMap<String, MissionSnap>()
+    private val warpOutSlots = Array(WARP_OUT_MAX_SLOTS) { WarpOutSlot() }
+    private val warpOutPoseBuf = ShipPose(
+        pos = FloatArray(3),
+        fwd = FloatArray(3),
+        color = Rgba(0.32f, 0.88f, 1.0f),
+        combatant = CombatantType.FIGHTER,
+        flying = true,
+    )
+    private val warpOutFocusTargetBuf = FloatArray(3)
+    private val warpOutAliveIds = HashSet<String>(16)
+    private val atmoColorBuf = FloatArray(3)
+    private var missionFocusMissingSinceMs: Long = 0L
+
+    /** [V70a-1] Колбэк автовыхода chase-камеры после warp-out или исчезновения цели. */
+    @Volatile var onChaseReleased: (() -> Unit)? = null
 
     /**
      * [V39-04] Сдвиг центра проекции под Split-панель БАЗЫ.
@@ -987,6 +1005,7 @@ class StarSystemRenderer(
             focusPlanetId = null
             pullBackPlanetId = null
             clearMissionFocusState()
+            clearWarpOutState()
             basePlanetId = planetId
             baseExiting = false
             baseSwitchFromPlanetId = null
@@ -1046,6 +1065,7 @@ class StarSystemRenderer(
             focusPlanetId = null
             pullBackPlanetId = null
             clearMissionFocusState()
+            clearWarpOutState()
             val keepSpin = pendingBasePlanetId != null &&
                 pendingBasePlanetId == spinOwnerPlanetId &&
                 cameraController.pose.baseBlend >= 0.5f
@@ -1116,6 +1136,7 @@ class StarSystemRenderer(
         missionFocusManualZoom = false
         lastFocusedMissionId = null
         lastFocusedMissionPhase = null
+        missionFocusMissingSinceMs = 0L
     }
 
     /** [V63f] Считаем миссию в орбитальной фазе (`ARRIVED` или граница `arrivalTime` на аномалии). */
@@ -1369,6 +1390,7 @@ class StarSystemRenderer(
         lastFrameNanos = frameNanos
 
         val now = nowMs
+        val realtimeMs = frameNanos / 1_000_000L
         // [V44] Тюнер пишется в камеру каждый кадр: ползунок меняет наклон
         // обзора, дистанцию и масштаб орбит мгновенно.
         frameNowMs = now
@@ -1402,6 +1424,8 @@ class StarSystemRenderer(
         rememberMissionPoses(missions, missionPoses)
         // [V26-01] Взвод варп-вспышек в реальных 3D-точках старта и прибытия.
         updateWarpEffects(now, missions, missionPoses)
+        // [V70a-1] Локальный `warp-out` при переходе видимого флота в межзвёздный RETURNING.
+        val finishedWarpOutId = updateWarpOutEffects(realtimeMs, now, missions, missionPoses)
 
         val stationedPoses = stationedPosesBuf
         stationedPoses.clear()
@@ -1421,6 +1445,7 @@ class StarSystemRenderer(
         var camTransitioning: Boolean
         var camTransitionProgress: Float
         var activeSwitchFromId: String?
+        var shouldReleaseChase = false
         synchronized(cameraLock) {
             if (scene.planets !== planets) {
                 planets = scene.planets
@@ -1510,6 +1535,7 @@ class StarSystemRenderer(
                     val mission = missions.getOrNull(idx)
                     val pose = missionPoses.getOrNull(idx)
                     if (mission != null && pose != null) {
+                        missionFocusMissingSinceMs = 0L
                         val phase = if (isMissionInOrbitPhase(mission, anomalies, now)) {
                             FleetFocusPhase.ORBIT
                         } else {
@@ -1541,7 +1567,25 @@ class StarSystemRenderer(
                         } else {
                             null
                         }
+                    } else if (activeWarpOutFocusTarget(activeFocus.missionId, realtimeMs, warpOutFocusTargetBuf)) {
+                        missionFocusMissingSinceMs = 0L
+                        Triple(warpOutFocusTargetBuf, SHIP_FOCUS_SCREEN_SHIFT_NDC, 8.5f)
                     } else {
+                        val warpFinished = finishedWarpOutId == activeFocus.missionId
+                        if (missionFocusMissingSinceMs == 0L) {
+                            missionFocusMissingSinceMs = realtimeMs
+                        }
+                        if (warpFinished || (realtimeMs - missionFocusMissingSinceMs) >= CHASE_MISSING_RELEASE_MS) {
+                            // [V70a-1] Автовыход chase-камеры в обзор системы: камера не зависает в пустом космосе.
+                            cameraFocus = null
+                            clearMissionFocusState()
+                            cameraController.setFollowTarget(null)
+                            cameraController.setShiftTarget(0f)
+                            cameraController.forgetSavedZoom()
+                            cameraController.setGoal(CameraGoal.Overview, BASE_EXIT_MS)
+                            shouldReleaseChase = true
+                            markActive()
+                        }
                         null
                     }
                 }
@@ -1549,8 +1593,22 @@ class StarSystemRenderer(
                     val idx = stationedPlanets.indexOfFirst { it.id == activeFocus.planetId }
                     val pose = stationedPoses.getOrNull(idx)
                     if (pose != null && pose.pos[0].isFinite() && pose.pos[1].isFinite() && pose.pos[2].isFinite()) {
+                        missionFocusMissingSinceMs = 0L
                         Triple(pose.pos, SHIP_FOCUS_SCREEN_SHIFT_NDC, 11f)
                     } else {
+                        if (missionFocusMissingSinceMs == 0L) {
+                            missionFocusMissingSinceMs = realtimeMs
+                        }
+                        if ((realtimeMs - missionFocusMissingSinceMs) >= CHASE_MISSING_RELEASE_MS) {
+                            cameraFocus = null
+                            clearMissionFocusState()
+                            cameraController.setFollowTarget(null)
+                            cameraController.setShiftTarget(0f)
+                            cameraController.forgetSavedZoom()
+                            cameraController.setGoal(CameraGoal.Overview, BASE_EXIT_MS)
+                            shouldReleaseChase = true
+                            markActive()
+                        }
                         null
                     }
                 }
@@ -1619,6 +1677,9 @@ class StarSystemRenderer(
                 baseExiting = false
                 baseIdx = -1
             }
+        }
+        if (shouldReleaseChase) {
+            onChaseReleased?.invoke()
         }
         val baseBlend = camPose.baseBlend
         // [V40-01] Переход паузы автоповорота фиксирует фазу вращения: после
@@ -2171,9 +2232,16 @@ class StarSystemRenderer(
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             }
 
-            // [V65b] Синхронизированный 3D-слой облаков: наследует ту же матрицу ручного/осевого
-            // вращения и наклона, что и сфера планеты, + очень медленный дрейф ветра по долготе.
-            val cloudTex = texturesFor(renderPlanet).cloudMap?.let(textureProvider::texture)
+            // [V65b/V70a-1] Синхронизированный 3D-слой облаков: рисуется на MEDIUM и HIGH
+            // (экономим GPU только на LOW), наследует вращение/наклон сферы + дрейф ветра.
+            val renderAtmoAndClouds = PlanetLightSettings.graphicsQuality >= 1
+            val cloudPath = if (renderAtmoAndClouds) {
+                texturesFor(renderPlanet).cloudMap
+                    ?: if (renderPlanet.biome == Biome.GAS_GIANT) GAS_GIANT_CLOUD_MAP else null
+            } else {
+                null
+            }
+            val cloudTex = cloudPath?.let(textureProvider::texture)
             if (cloudTex != null) {
                 GLES30.glEnable(GLES30.GL_CULL_FACE)
                 GLES30.glCullFace(GLES30.GL_BACK)
@@ -2193,7 +2261,7 @@ class StarSystemRenderer(
                     Matrix.rotateM(planetModel, 0, tiltDeg, 1f, 0f, 0f)
                     Matrix.rotateM(planetModel, 0, spinDeg + windDriftDeg, 0f, 1f, 0f)
                 }
-                val cloudRadius = layerPlanetRadius * 1.016f
+                val cloudRadius = layerPlanetRadius * 1.018f
                 Matrix.scaleM(planetModel, 0, cloudRadius, cloudRadius, cloudRadius)
                 Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, planetModel, 0)
                 val cln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
@@ -2209,11 +2277,16 @@ class StarSystemRenderer(
                 val cLy = cSysLy + (heroLightDir[1] - cSysLy) * cBlend
                 val cLz = cSysLz + (heroLightDir[2] - cSysLz) * cBlend
                 val cLen = sqrt(cLx * cLx + cLy * cLy + cLz * cLz).coerceAtLeast(1e-4f)
+                val cloudOpacity = if (renderPlanet.biome == Biome.GAS_GIANT) {
+                    0.30f + (0.38f - 0.30f) * cBlend
+                } else {
+                    0.68f + (0.82f - 0.68f) * cBlend
+                }
                 cloudProgram.use()
                 cloudProgram.setMat4("uMvp", atmosphereMvp)
                 cloudProgram.setMat4("uModel", planetModel)
                 cloudProgram.setVec3("uLightDir", cLx / cLen, cLy / cLen, cLz / cLen)
-                cloudProgram.setFloat("uOpacity", 0.54f + (0.68f - 0.54f) * cBlend)
+                cloudProgram.setFloat("uOpacity", cloudOpacity)
                 cloudProgram.setInt("uCloudMap", 0)
                 cloudTex.bind(0)
                 meshCache.get(MeshKeys.PLANET).draw()
@@ -2221,11 +2294,14 @@ class StarSystemRenderer(
                 GLES30.glDisable(GLES30.GL_CULL_FACE)
             }
 
-            // Atmosphere halo for owned planets.
-            // [V67a] Явно включаем GL_BLEND и GL_CULL_FACE: без них при зуме на чужую
-            // планету без облаков (`axisBlend == 0`, `cloudTex == null`) атмосфера
-            // рисовалась непрозрачным бирюзовым шаром с зубчатой кромкой поверх текстуры.
-            if (planet.ownerId != null) {
+            // [V67a/V70a-1] Мягкий атмосферный Fresnel-ореол для атмосферных биомов и колоний
+            // на MEDIUM и HIGH качестве. Явный GL_BLEND + GL_CULL_FACE исключает бирюзовый шар.
+            val atmoIntensity = if (renderAtmoAndClouds) {
+                atmosphereIntensityFor(renderPlanet.biome, planet.ownerId != null)
+            } else {
+                0f
+            }
+            if (atmoIntensity > 0.01f) {
                 GLES30.glEnable(GLES30.GL_BLEND)
                 GLES30.glEnable(GLES30.GL_CULL_FACE)
                 GLES30.glCullFace(GLES30.GL_BACK)
@@ -2236,7 +2312,7 @@ class StarSystemRenderer(
                 val haloRadius = layerPlanetRadius
                 Matrix.scaleM(planetModel, 0, haloRadius, haloRadius, haloRadius)
                 System.arraycopy(planetModel, 0, atmosphereModel, 0, 16)
-                Matrix.scaleM(atmosphereModel, 0, 1.08f, 1.08f, 1.08f)
+                Matrix.scaleM(atmosphereModel, 0, 1.075f, 1.075f, 1.075f)
                 Matrix.multiplyMM(atmosphereMvp, 0, vpMatrix, 0, atmosphereModel, 0)
                 val ln = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-3f)
                 val atmBlend = if (baseStyled) smoothstep01(baseBlend) else 0f
@@ -2252,12 +2328,13 @@ class StarSystemRenderer(
                 val atmLy = atmSysLy + (heroLightDir[1] - atmSysLy) * atmBlend
                 val atmLz = atmSysLz + (heroLightDir[2] - atmSysLz) * atmBlend
                 val atmLen = sqrt(atmLx * atmLx + atmLy * atmLy + atmLz * atmLz).coerceAtLeast(1e-4f)
+                writeAtmosphereColor(renderPlanet.biome, planet.ownerId != null, currentAccent, atmoColorBuf)
                 atmosphereProgram.use()
                 atmosphereProgram.setMat4("uMvp", atmosphereMvp)
                 atmosphereProgram.setMat4("uModel", atmosphereModel)
-                atmosphereProgram.setVec3("uColor", currentAccent.r, currentAccent.g, currentAccent.b)
+                atmosphereProgram.setVec3("uColor", atmoColorBuf[0], atmoColorBuf[1], atmoColorBuf[2])
                 atmosphereProgram.setVec3("uCameraPos", eyeX, eyeY, eyeZ)
-                atmosphereProgram.setFloat("uIntensity", 0.42f)
+                atmosphereProgram.setFloat("uIntensity", atmoIntensity)
                 atmosphereProgram.setVec3("uLightDir", atmLx / atmLen, atmLy / atmLen, atmLz / atmLen)
                 atmosphereProgram.setInt("uHasLightDir", 1)
                 meshCache.get(MeshKeys.PLANET).draw()
@@ -2293,6 +2370,8 @@ class StarSystemRenderer(
                     drawShipModel(shipProgram, pose, currentAccent, eyeX, eyeY, eyeZ, now)
                 }
             }
+            // [V70a-1] Короткий локальный `warp-out` уходящих из системы флотов (~1.85 с).
+            drawWarpOutShips(shipProgram, currentAccent, eyeX, eyeY, eyeZ, realtimeMs, now)
             // [V63e] На охраняемых аномалиях в фазе стычки рисуем 3 контрастных
             // силуэта пиратских кораблей, кружащих вокруг центра аномалии.
             missions.forEachIndexed { mIdx, mission ->
@@ -2663,7 +2742,7 @@ class StarSystemRenderer(
         val pos: FloatArray,
         val fwd: FloatArray,
         var color: Rgba,
-        val combatant: CombatantType,
+        var combatant: CombatantType,
         /** Полёт (TRANSIT / RETURNING): яркий факел и шлейф; иначе тление дюз. */
         val flying: Boolean = false,
         /** [V63f] Единая кривая маршрута (квадратичная Безье с облётом звезды). */
@@ -2966,6 +3045,8 @@ class StarSystemRenderer(
         enginesEnabled: Boolean = true,
         /** [V50] Приглушённый матовый корпус без блика (патруль БАЗЫ). */
         matte: Boolean = false,
+        /** [V70a-1] Продольное растяжение корпуса по курсу при уходе в варп. */
+        lengthStretch: Float = 1f,
     ) {
         val fwd = pose.fwd
         val worldUp = if (kotlin.math.abs(fwd[1]) > 0.98f) {
@@ -2991,7 +3072,8 @@ class StarSystemRenderer(
         val shipScale = if (scaleOverride > 0f) scaleOverride else systemShipScale(pose.combatant)
 
         val sm = shipModel
-        sm[0] = fwd[0] * shipScale; sm[1] = fwd[1] * shipScale; sm[2] = fwd[2] * shipScale; sm[3] = 0f
+        val fwdScale = shipScale * lengthStretch
+        sm[0] = fwd[0] * fwdScale; sm[1] = fwd[1] * fwdScale; sm[2] = fwd[2] * fwdScale; sm[3] = 0f
         sm[4] = ux * shipScale; sm[5] = uy * shipScale; sm[6] = uz * shipScale; sm[7] = 0f
         sm[8] = rx * shipScale; sm[9] = ry * shipScale; sm[10] = rz * shipScale; sm[11] = 0f
         sm[12] = pose.pos[0]; sm[13] = pose.pos[1]; sm[14] = pose.pos[2]; sm[15] = 1f
@@ -3229,6 +3311,325 @@ class StarSystemRenderer(
         val visible = inFront && (!onScreenOnly || (ndcX in -1f..1f && ndcY in -1f..1f))
         projection.publish(index, sx, sy, visible)
         if (radiusPx > 0f) projection.publishRadius(index, radiusPx)
+    }
+
+    /**
+     * [V70a-1] Интенсивность мягкого атмосферного Fresnel-ореола по биому.
+     * Нейтральные атмосферные миры получают естественную атмосферу, безвоздушные
+     * `BARREN` без владельца остаются без ореола.
+     */
+    private fun atmosphereIntensityFor(biome: Biome, owned: Boolean): Float = when (biome) {
+        Biome.TERRAN -> 0.68f
+        Biome.GAS_GIANT -> 0.64f
+        Biome.ICE -> 0.58f
+        Biome.TOXIC -> 0.56f
+        Biome.DESERT -> 0.46f
+        Biome.VOLCANIC -> 0.46f
+        Biome.CRYSTAL -> if (owned) 0.42f else 0.24f
+        Biome.BARREN -> if (owned) 0.38f else 0f
+    }
+
+    /** [V70a-1] Естественный оттенок атмосферы биома (0 аллокаций, запись в `out[0..2]`). */
+    private fun writeAtmosphereColor(biome: Biome, owned: Boolean, accent: Rgba, out: FloatArray) {
+        var r: Float
+        var g: Float
+        var b: Float
+        when (biome) {
+            Biome.TERRAN -> { r = 0.34f; g = 0.74f; b = 1.00f }
+            Biome.GAS_GIANT -> { r = 0.44f; g = 0.76f; b = 0.98f }
+            Biome.ICE -> { r = 0.54f; g = 0.88f; b = 1.00f }
+            Biome.TOXIC -> { r = 0.48f; g = 0.92f; b = 0.38f }
+            Biome.DESERT -> { r = 0.96f; g = 0.68f; b = 0.38f }
+            Biome.VOLCANIC -> { r = 0.98f; g = 0.52f; b = 0.24f }
+            Biome.CRYSTAL -> { r = 0.56f; g = 0.72f; b = 1.00f }
+            Biome.BARREN -> { r = 0.58f; g = 0.74f; b = 0.92f }
+        }
+        if (owned) {
+            // Лёгкая примесь цвета фракции без заливки чужих планет в бирюзовый шар.
+            r = r * 0.70f + accent.r * 0.30f
+            g = g * 0.70f + accent.g * 0.30f
+            b = b * 0.70f + accent.b * 0.30f
+        }
+        out[0] = r
+        out[1] = g
+        out[2] = b
+    }
+
+    /** [V70a-1] Снимок последнего видимого кадра миссии в текущей системе (переиспользуется). */
+    private class MissionSnap {
+        val pos = FloatArray(3)
+        val fwd = FloatArray(3)
+        var combatant: CombatantType = CombatantType.FIGHTER
+        var color: Rgba = Rgba(0.32f, 0.88f, 1.0f)
+        var factionKind: Int = WARP_KIND_AEGIS
+        var edgeAngleRad: Float = 0f
+        var hasEdgeAngle: Boolean = false
+        var wasReturning: Boolean = false
+    }
+
+    /** [V70a-1] Фиксированный слот короткого локального `warp-out` (~1.85 с, без аллокаций). */
+    private class WarpOutSlot {
+        var missionId: String? = null
+        var startMs: Long = 0L
+        var durationMs: Long = WARP_OUT_DURATION_MS
+        val startPos = FloatArray(3)
+        val startFwd = FloatArray(3)
+        val dir = FloatArray(3)
+        var combatant: CombatantType = CombatantType.FIGHTER
+        var color: Rgba = Rgba(0.32f, 0.88f, 1.0f)
+        var factionKind: Int = WARP_KIND_AEGIS
+        var warpFlashTriggered: Boolean = false
+    }
+
+    private fun clearWarpOutState() {
+        for (i in warpOutSlots.indices) {
+            warpOutSlots[i].missionId = null
+        }
+        lastMissionSnapById.clear()
+    }
+
+    /**
+     * [V70a-1] Отслеживает переход видимого в системе флота в межзвёздный `RETURNING`
+     * (или исчезновение после боя на аномалии) и запускает локальный `warp-out` ~1.85 с.
+     * Возвращает `missionId` слота, завершившего `warp-out` на этом кадре (или `null`).
+     */
+    private fun updateWarpOutEffects(
+        realtimeMs: Long,
+        simNowMs: Long,
+        missions: List<FleetMission>,
+        poses: List<ShipPose?>,
+    ): String? {
+        warpOutAliveIds.clear()
+        for (i in missions.indices) {
+            val mission = missions[i]
+            val pose = poses.getOrNull(i)
+            val leg = scene.crossSystemLegs[mission.missionId]
+            if (pose != null) {
+                warpOutAliveIds.add(mission.missionId)
+                val snap = lastMissionSnapById.getOrPut(mission.missionId) { MissionSnap() }
+                snap.pos[0] = pose.pos[0]
+                snap.pos[1] = pose.pos[1]
+                snap.pos[2] = pose.pos[2]
+                snap.fwd[0] = pose.fwd[0]
+                snap.fwd[1] = pose.fwd[1]
+                snap.fwd[2] = pose.fwd[2]
+                snap.combatant = pose.combatant
+                snap.color = pose.color
+                snap.factionKind = warpKindFor(mission)
+                snap.hasEdgeAngle = leg != null
+                if (leg != null) snap.edgeAngleRad = leg.edgeAngleRad
+                snap.wasReturning = mission.status == MissionStatus.RETURNING
+            } else if (mission.status == MissionStatus.RETURNING) {
+                val snap = lastMissionSnapById.remove(mission.missionId)
+                if (snap != null) {
+                    spawnWarpOutSlot(mission.missionId, snap, leg?.edgeAngleRad, realtimeMs)
+                }
+            }
+        }
+        if (lastMissionSnapById.size > warpOutAliveIds.size) {
+            val it = lastMissionSnapById.entries.iterator()
+            while (it.hasNext()) {
+                val entry = it.next()
+                if (!warpOutAliveIds.contains(entry.key)) {
+                    val snap = entry.value
+                    if (snap.hasEdgeAngle || !snap.wasReturning) {
+                        spawnWarpOutSlot(entry.key, snap, null, realtimeMs)
+                    }
+                    it.remove()
+                }
+            }
+        }
+
+        var finishedId: String? = null
+        for (i in warpOutSlots.indices) {
+            val slot = warpOutSlots[i]
+            val mid = slot.missionId ?: continue
+            val elapsed = realtimeMs - slot.startMs
+            if (elapsed >= slot.durationMs) {
+                slot.missionId = null
+                if (finishedId == null) finishedId = mid
+                continue
+            }
+            markActive()
+            val t = (elapsed.toFloat() / slot.durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+            if (t >= 0.35f && !slot.warpFlashTriggered) {
+                slot.warpFlashTriggered = true
+                warpOutPoseBuf.pos[0] = slot.startPos[0] + slot.dir[0] * 0.45f
+                warpOutPoseBuf.pos[1] = slot.startPos[1] + slot.dir[1] * 0.45f
+                warpOutPoseBuf.pos[2] = slot.startPos[2] + slot.dir[2] * 0.45f
+                warpOutPoseBuf.fwd[0] = slot.dir[0]
+                warpOutPoseBuf.fwd[1] = slot.dir[1]
+                warpOutPoseBuf.fwd[2] = slot.dir[2]
+                spawnWarpEffect(mid, enter = true, pose = warpOutPoseBuf, nowMs = simNowMs, factionKind = slot.factionKind)
+            }
+        }
+        return finishedId
+    }
+
+    private fun spawnWarpOutSlot(
+        missionId: String,
+        snap: MissionSnap,
+        overrideEdgeAngleRad: Float?,
+        realtimeMs: Long,
+    ) {
+        var free: WarpOutSlot? = null
+        for (i in warpOutSlots.indices) {
+            val slot = warpOutSlots[i]
+            if (slot.missionId == missionId) return
+            if (free == null && slot.missionId == null) free = slot
+        }
+        val slot = free ?: warpOutSlots[0]
+        slot.missionId = missionId
+        slot.startMs = realtimeMs
+        slot.durationMs = WARP_OUT_DURATION_MS
+        slot.startPos[0] = snap.pos[0]
+        slot.startPos[1] = snap.pos[1]
+        slot.startPos[2] = snap.pos[2]
+        slot.startFwd[0] = snap.fwd[0]
+        slot.startFwd[1] = snap.fwd[1]
+        slot.startFwd[2] = snap.fwd[2]
+        slot.combatant = snap.combatant
+        slot.color = snap.color
+        slot.factionKind = snap.factionKind
+        slot.warpFlashTriggered = false
+
+        // Направление ухода: к точке выхода на границе системы (от аномалии/объекта) с лёгким подъёмом.
+        var dx: Float
+        var dy: Float
+        var dz: Float
+        val angle = overrideEdgeAngleRad ?: if (snap.hasEdgeAngle) snap.edgeAngleRad else null
+        if (angle != null) {
+            val edgeX = cos(angle.toDouble()).toFloat() * SYSTEM_EDGE_RADIUS
+            val edgeZ = sin(angle.toDouble()).toFloat() * SYSTEM_EDGE_RADIUS
+            dx = edgeX - snap.pos[0]
+            dy = 0.25f - snap.pos[1] * 0.15f
+            dz = edgeZ - snap.pos[2]
+        } else {
+            dx = snap.pos[0]
+            dy = 0.22f
+            dz = snap.pos[2]
+        }
+        val len = sqrt(dx * dx + dy * dy + dz * dz)
+        if (len > 1e-3f) {
+            slot.dir[0] = dx / len
+            slot.dir[1] = dy / len
+            slot.dir[2] = dz / len
+        } else {
+            slot.dir[0] = snap.fwd[0]
+            slot.dir[1] = snap.fwd[1]
+            slot.dir[2] = snap.fwd[2]
+        }
+        markActive()
+    }
+
+    /** [V70a-1] Точка сопровождения chase-камеры на время локального `warp-out`. */
+    private fun activeWarpOutFocusTarget(missionId: String, realtimeMs: Long, out: FloatArray): Boolean {
+        for (i in warpOutSlots.indices) {
+            val slot = warpOutSlots[i]
+            if (slot.missionId != missionId) continue
+            val elapsed = realtimeMs - slot.startMs
+            if (elapsed >= slot.durationMs) return false
+            val t = (elapsed.toFloat() / slot.durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+            val lead = if (t < 0.32f) {
+                0.22f * (t / 0.32f)
+            } else {
+                val accel = ((t - 0.32f) / 0.68f).coerceIn(0f, 1f)
+                (0.22f + 1.15f * accel).coerceAtMost(1.37f)
+            }
+            out[0] = slot.startPos[0] + slot.dir[0] * lead
+            out[1] = slot.startPos[1] + slot.dir[1] * lead
+            out[2] = slot.startPos[2] + slot.dir[2] * lead
+            return out[0].isFinite() && out[1].isFinite() && out[2].isFinite()
+        }
+        return false
+    }
+
+    /** [V70a-1] Отрисовка уходящих в варп кораблей (разворот -> вспышка -> вытяжение-рывок, 0 аллокаций). */
+    private fun drawWarpOutShips(
+        shipProgram: GlProgram,
+        currentAccent: Rgba,
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+        realtimeMs: Long,
+        simNowMs: Long,
+    ) {
+        for (i in warpOutSlots.indices) {
+            val slot = warpOutSlots[i]
+            if (slot.missionId == null) continue
+            val elapsed = realtimeMs - slot.startMs
+            if (elapsed < 0L || elapsed >= slot.durationMs) continue
+            val t = (elapsed.toFloat() / slot.durationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+            val turnT = smoothstep01((t / 0.34f).coerceIn(0f, 1f))
+            var fx = slot.startFwd[0] + (slot.dir[0] - slot.startFwd[0]) * turnT
+            var fy = slot.startFwd[1] + (slot.dir[1] - slot.startFwd[1]) * turnT
+            var fz = slot.startFwd[2] + (slot.dir[2] - slot.startFwd[2]) * turnT
+            val fLen = sqrt(fx * fx + fy * fy + fz * fz)
+            if (fLen > 1e-4f) {
+                fx /= fLen; fy /= fLen; fz /= fLen
+            } else {
+                fx = slot.dir[0]; fy = slot.dir[1]; fz = slot.dir[2]
+            }
+            val accelT = ((t - 0.32f) / 0.68f).coerceIn(0f, 1f)
+            val travel = 0.22f * turnT + 9.0f * accelT * accelT * accelT
+            val px = slot.startPos[0] + slot.dir[0] * travel
+            val py = slot.startPos[1] + slot.dir[1] * travel
+            val pz = slot.startPos[2] + slot.dir[2] * travel
+            val stretch = 1f + 3.8f * accelT * accelT
+
+            warpOutPoseBuf.pos[0] = px
+            warpOutPoseBuf.pos[1] = py
+            warpOutPoseBuf.pos[2] = pz
+            warpOutPoseBuf.fwd[0] = fx
+            warpOutPoseBuf.fwd[1] = fy
+            warpOutPoseBuf.fwd[2] = fz
+            warpOutPoseBuf.color = slot.color
+            warpOutPoseBuf.combatant = slot.combatant
+            drawShipModel(
+                shipProgram = shipProgram,
+                pose = warpOutPoseBuf,
+                currentAccent = currentAccent,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                nowMs = simNowMs,
+                lengthStretch = stretch,
+            )
+
+            // Яркая вспышка двигателей и продольный варп-след за кормой.
+            val flareTint = when (slot.factionKind) {
+                WARP_KIND_VESPERA -> WARP_VESPERA_CORE
+                WARP_KIND_XYLAR -> WARP_XYLAR_CORE
+                else -> WARP_AEGIS_CORE
+            }
+            val flareIntensity = (0.55f + 1.45f * sin((t * Math.PI).toFloat())).coerceIn(0f, 2.0f)
+            val shipScale = systemShipScale(slot.combatant)
+            glowCenter[0] = px - fx * (shipScale * 0.6f * stretch)
+            glowCenter[1] = py - fy * (shipScale * 0.6f * stretch)
+            glowCenter[2] = pz - fz * (shipScale * 0.6f * stretch)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(false)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            drawGlowBillboard(
+                center = glowCenter,
+                size = shipScale * (1.8f + 2.8f * accelT),
+                color = flareTint,
+                intensity = flareIntensity,
+                falloff = 2.0f,
+                viewProj = vpMatrix,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            )
+            if (accelT > 0.05f) {
+                val streakLen = shipScale * (3.5f + 14.0f * accelT)
+                beamStart[0] = glowCenter[0]
+                beamStart[1] = glowCenter[1]
+                beamStart[2] = glowCenter[2]
+                beamEnd[0] = glowCenter[0] - fx * streakLen
+                beamEnd[1] = glowCenter[1] - fy * streakLen
+                beamEnd[2] = glowCenter[2] - fz * streakLen
+                drawBeam(beamStart, beamEnd, shipScale * (0.28f + 0.24f * accelT), flareTint, (1f - accelT * 0.65f) * 0.9f, vpMatrix)
+            }
+            GLES30.glDepthMask(true)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
     }
 
     /**
@@ -4486,6 +4887,14 @@ class StarSystemRenderer(
         // --- [V26-01] Фракционные варп-эффекты -----------------------------
         /** Максимум одновременных варп-вспышек (фиксированный пул, без аллокаций). */
         const val WARP_MAX_EFFECTS = 16
+
+        /** [V70a-1] Пул локального `warp-out` уходящих флотов (~1.85 с). */
+        const val WARP_OUT_MAX_SLOTS = 8
+        const val WARP_OUT_DURATION_MS = 1_850L
+        /** [V70a-1] Задержка автовыхода chase-камеры при исчезновении миссии без warp-out. */
+        const val CHASE_MISSING_RELEASE_MS = 280L
+        /** [V70a-1] Общая карта верхних облаков для газовых гигантов (лёгкий дрейф). */
+        private const val GAS_GIANT_CLOUD_MAP = "textures/planets/clouds_earthlike.webp"
 
         /** Длительность эффекта входа в варп (мс). */
         const val WARP_ENTER_MS = 700L

@@ -63,6 +63,8 @@ fun StarSystem3DView(
     onPlanetTap: (Planet) -> Unit = {},
     // [V63g] Тап по маркеру/ромбу аномалии (с увеличенным комфортным хитбоксом и приоритетом).
     onAnomalyTap: (SpaceAnomaly) -> Unit = {},
+    // [V70a-1] Автовыход chase-камеры в обзор системы после warp-out или исчезновения флота.
+    onReleaseChase: (() -> Unit)? = null,
     // [T1] Полная пауза отрисовки: открыта полноэкранная модалка поверх сцены.
     renderPaused: Boolean = false,
     // [V65h-1] Скрытие аппаратного слоя SurfaceView на ГАЛАКТИКЕ (View.INVISIBLE):
@@ -272,6 +274,19 @@ fun StarSystem3DView(
     val currentOnPlanetTap by rememberUpdatedState(onPlanetTap)
     val currentOnAnomalyTap by rememberUpdatedState(onAnomalyTap)
     val currentSuppressBackgroundTap by rememberUpdatedState(suppressBackgroundTap)
+    val currentOnReleaseChase by rememberUpdatedState(onReleaseChase)
+    SideEffect {
+        renderer.onChaseReleased = {
+            glView?.post {
+                val release = currentOnReleaseChase
+                if (release != null) {
+                    release()
+                } else if (!currentSuppressBackgroundTap) {
+                    currentOnBackgroundTap()
+                }
+            }
+        }
+    }
     // [V24-01] Освобождаем ровно тот рендерер, который принадлежит этому view.
     // Раньше эффект перезапускался на смене `glView` и мог освободить уже новый
     // рендерер через старый view — GL-программы удалялись, и сцена пропадала.

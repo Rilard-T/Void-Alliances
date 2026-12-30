@@ -2,6 +2,19 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[Распил MapLayers.kt]` — декомпозиция карты Галактики (`0d61460`, `androidApp/`, без `UNLOCK=`):**
+  - Выделены `GalaxyMap*.kt`, `PlanetBaseScreen.kt`, `SystemMap*.kt`, `SystemOverlays.kt`; обновлены `repo-map.md` и отчёт декомпозиции.
+- **`[V69c]` — срочный хотфикс P0 3D-рендера и P1 крыльев дока (`e4c8330`, `androidApp/`, `UNLOCK=StarSystemRenderer.kt`):**
+  - **P0 Чёрный 3D-экран (`StarSystemRenderer.kt`, `StarSystem3DView.kt`):** жизненный цикл рендерера привязан к живому окну (`attach()` в `onAttachedToWindow`/`syncGlPauseState`, `detach()` в `onDetachedFromWindow`/`onDispose`); `isReleased` больше не блокирует живой приаттаченный `GLSurfaceView`, `onDrawFrame()` после пересоздания `programs` сразу рисует кадр без пропуска; разовые логи смен состояния в `DevLog` (0 аллокаций в кадре).
+  - **P1 Крылья дока (`HudChrome.kt` вне `@LOCKED`):** `Column` внутри `DockWingPart` переведена на `wrapContentHeight` + `offset`, возвращена Y-позиция при строгом трапециевидном hit-box.
+  - **Проверки:** `test --offline --rerun-tasks` — **563 PASSED, 0 FAILED**; `-p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL; `git diff --check` и `python scripts/check_locks.py` OK.
+- **`[V69b]` — минимальный UI живых ИИ-альянсов (`c0155f1`, `androidApp/`, без `UNLOCK=`):**
+  - **A. Журнал и тревоги (`EmpireLogDialog.kt`, `VoidAlliancesApp.kt`):** доведены иконки, акценты, очистка дублирующего префикса и danger-подсветка `AI_RAID_WARNING`/`AI_RAID`; `hasRaidUnread` учитывает ИИ-налёты.
+  - **B. Стычки ИИ на 2D-карте Галактики (`MapLayers.kt`, `GalaxyHudSection.kt`, `GalaxyMapLegend.kt`):** предвычисленный `aiSkirmishRoutes` и `aiSkirmishDashStroke` в `remember` (0 аллокаций в `Canvas`), пунктирные линии + шеврон прогресса и подписи `РЕЛЕ`/`СТЫЧКА`/`РЕЙД`, счётчик `СТЫЧКИ · N`.
+  - **C. Источник налёта `attackerLabel` (`ActiveOperationsHud.kt`, `SystemHudSection.kt`, `GalaxyHudSection.kt`, `ActionDrawerPlanet.kt`):** вывод `attackerLabel` для `RaidAttackerKind.AI_ALLIANCE`.
+  - **Проверки:** **563 PASSED, 0 FAILED**; `compileDebugKotlin` BUILD SUCCESSFUL; `git diff --check` и `check_locks.py` OK.
+- **`[Гигиена ActionDrawerPlanet]` — распил `ActionDrawerPlanet.kt` на сфокусированные модули (`c4ae1b3`, без `UNLOCK=`):**
+  - Выделены `BaseSlotChrome.kt`, `BaseSlotRow.kt`, `PlanetActionDetails.kt`, `PlanetBaseHeaderAndSlotDetail.kt`, `PlanetBaseSplitPanel.kt`, `RemotePlanetActionContent.kt`, `RemotePlanetCombatSections.kt`, `RemotePlanetFleetSections.kt`, `RemotePlanetTargetInfo.kt`, `RemotePlanetTransportFooter.kt`; обновлён `repo-map.md`.
 - **`[V69a]` — живые ИИ-альянсы на 24-системной карте (`ff229c0`, `core/` + `EmpireLogDialog.kt`, без `UNLOCK=`):**
   - **Модели и конфиг (`schemaVersion = 2`, без новых полей в `Planet.kt`):** добавлены `AiSkirmish.kt`, поля `aiWorldStartedAt`/`aiSkirmishes`/`lastAiPlayerRaidAt` в `GameState.kt`, `aiBorderTension`/`aiLastRaidAtMs`/`aiLastCaptureAtMs` в `Alliance.kt`, `RaidAttackerKind` + `attackerAllianceId`/`attackerLabel` в `ActiveRaid.kt` и `RaidIntel.kt`, 4 события (`AI_SKIRMISH`, `AI_PIRATE_CLASH`, `AI_RAID_WARNING`, `AI_RAID`) в `EmpireEvent.kt` (+ ветки `EmpireLogDialog.kt`) и `BalanceConfig.AiEmpireRules` с санитизацией.
   - **Симуляция (`AiWorldOps.kt`, `AiEmpires.kt`, `GameStateSeed.kt`):** 30-мин мировой пульс с быстрым возвратом `===` на не-пульсовых секундных тиках; фазы 1..3 и монотонные тиры баз (`FRONTIER`/`STRONGHOLD`/`CAPITAL` строго для `capitalFaction != null`); анти-снежный ком (`<= 10` баз, выравнивание отстающего, запрет захвата столиц); стычки `RELAY_CONTEST`/`PIRATE_RAID`/`BORDER_RAID` с отбытием/возвратом отряда, `CaptureDamage` и 2ч кулдауном захвата; напряжённость границ `aiBorderTension` (0..100), репутационный порог и честные AI-налёты (только внешние колонии, склад, `RaidShield`, 0 офлайн-грифинга).

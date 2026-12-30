@@ -475,13 +475,17 @@ uniform float uOpacity;
 out vec4 fragColor;
 
 void main() {
-    vec3 n = normalize(vNormal);
+    float nLen = length(vNormal);
+    vec3 n = nLen > 1e-5 ? vNormal / nLen : vec3(0.0, 1.0, 0.0);
     vec2 texUv = vec2(vUv.x, 1.0 - vUv.y);
     vec4 cloud = texture(uCloudMap, texUv);
+    // [V70a-1] Android BitmapFactory декодирует RGBA WebP с premultiplied alpha:
+    // снимаем двойное умножение на cloud.a при блендинге GL_SRC_ALPHA.
+    vec3 baseRgb = cloud.a > 0.004 ? min(cloud.rgb / cloud.a, vec3(1.0)) : vec3(0.0);
     float rawNdl = dot(n, normalize(uLightDir + vec3(0.0001)));
-    float term = smoothstep(-0.22, 0.68, rawNdl);
-    vec3 col = cloud.rgb * (0.14 + 0.90 * term);
-    fragColor = vec4(col, cloud.a * uOpacity);
+    float term = smoothstep(-0.24, 0.72, rawNdl);
+    vec3 col = baseRgb * (0.18 + 0.92 * term);
+    fragColor = vec4(col, clamp(cloud.a * uOpacity, 0.0, 0.95));
 }
 """
 
@@ -523,16 +527,17 @@ void main() {
     vec3 toCam = uCameraPos - vWorldPos;
     float camLen = length(toCam);
     vec3 viewDir = camLen > 1e-5 ? toCam / camLen : vec3(0.0, 0.0, 1.0);
-    // [V46] Модуляция атмосферного ореола по освещённости: яркий со стороны
-    // солнца и почти растворяется на теневой стороне планеты.
+    // [V46/V70a-1] Модуляция атмосферного ореола по освещённости: мягкий
+    // читаемый Fresnel-лимб со стороны солнца и деликатный сумеречный контур
+    // без возведения lightMod в квадрат и сжатия ореола в тонкую нитку.
     float lightMod = 1.0;
     if (uHasLightDir == 1) {
         float rawNdl = dot(n, normalize(uLightDir + vec3(0.0001)));
-        lightMod = mix(0.05, 1.0, smoothstep(-0.2, 0.7, rawNdl));
+        lightMod = mix(0.18, 1.0, smoothstep(-0.28, 0.68, rawNdl));
     }
-    float fresnel = pow(max(1.0 - abs(dot(n, viewDir)), 0.0001), 3.4);
-    float alpha = clamp(fresnel * uIntensity * lightMod, 0.0, 1.0);
-    fragColor = vec4(uColor * (0.65 + fresnel * 1.25) * lightMod, alpha);
+    float fresnel = pow(max(1.0 - abs(dot(n, viewDir)), 0.0001), 2.35);
+    float alpha = clamp(fresnel * uIntensity * lightMod, 0.0, 0.88);
+    fragColor = vec4(uColor * (0.85 + fresnel * 0.65), alpha);
 }
 """
 
