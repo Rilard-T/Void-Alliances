@@ -54,6 +54,8 @@ data class RaidIntelReport(
     /** Точная сила эскадры; `null`, пока не раскрыт полный профиль. */
     val raidPower: Int? = null,
     val composition: List<RaidCompositionEntry> = emptyList(),
+    val attackerLabel: String = "ПИРАТЫ",
+    val attackerKind: RaidAttackerKind = RaidAttackerKind.PIRATE,
 ) {
     /** Строка таймера: либо точный отсчёт, либо честное «срок неизвестен». */
     val timingLabel: String
@@ -89,12 +91,12 @@ data class RaidIntelReport(
             }
 
             RaidIntelTier.TIMED -> {
-                append("ПИРАТЫ · $timingLabel · СКАНЕР $scannerLevel · СИЛА НЕИЗВЕСТНА · ")
+                append("$attackerLabel · $timingLabel · СКАНЕР $scannerLevel · СИЛА НЕИЗВЕСТНА · ")
                 append("ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА")
             }
 
             RaidIntelTier.DETAILED -> {
-                append("ПИРАТЫ ${raidPower ?: 0} · $timingLabel")
+                append("$attackerLabel ${raidPower ?: 0} · $timingLabel")
                 compositionLabel?.let { append(" · $it") }
                 append(" · ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА")
             }
@@ -208,6 +210,8 @@ object RaidIntel {
             etaMs = if (tier.hasTimer) eta else null,
             raidPower = if (tier.knowsStrength) raid.raidPower else null,
             composition = if (tier.knowsStrength) compositionOf(raid.raidPower) else emptyList(),
+            attackerLabel = raid.attackerLabel.ifBlank { "ПИРАТЫ" },
+            attackerKind = raid.attackerKind,
         )
     }
 

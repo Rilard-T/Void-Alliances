@@ -205,12 +205,14 @@ class LocalAuthoritativeServer(
         lastRealNow = initial.serverTimestamp
         val chunks = OfflineProgress.chunks(initial.serverTimestamp, catchUpEnd, chunkMs)
         var fresh = initial
-        chunks.forEach { chunk -> fresh = advance(fresh, chunk.toMs) }
+        chunks.forEach { chunk -> fresh = advance(fresh, chunk.toMs, aiEmpirePaused = true) }
         if (chunks.isEmpty()) fresh = advance(initial, start)
         // [V65g] После суточного офлайн-капа всегда синхронизируем часы состояния
         // с реальным `start` (`nowMs`): хвост 31.5 ч не остаётся в прошлом, и
         // повторный вход не запускает ещё один 24-часовой догон/дюп наград.
         fresh = tickResolver.alignClockAfterOffline(fresh, start)
+        // [V69a] Офлайн-расчёт ИИ-мира: <= 2 раунда роста, <= 1 захват, 0 AI-налётов, отмена pending.
+        fresh = tickResolver.settleOfflineAi(fresh, start)
         val ensuredDaily = DailyContracts.ensureCurrentDay(fresh, start, this.balanceConfig)
         if (ensuredDaily !== fresh.dailyContractBoard) {
             fresh = fresh.copy(dailyContractBoard = ensuredDaily)
@@ -635,7 +637,12 @@ class LocalAuthoritativeServer(
     // Ядро времени и сериализованных мутаций
     // ---------------------------------------------------------------------------------------------
 
-    private fun advance(state: GameState, realNow: Long, extraElapsedMs: Long = 0L): GameState {
+    private fun advance(
+        state: GameState,
+        realNow: Long,
+        extraElapsedMs: Long = 0L,
+        aiEmpirePaused: Boolean = false
+    ): GameState {
         val scale = timeScale.coerceAtLeast(0.1)
         val previousRealNow = lastRealNow
         lastRealNow = realNow
@@ -644,7 +651,7 @@ class LocalAuthoritativeServer(
         val now = state.serverTimestamp + (realDelta.toDouble() * scale).toLong() +
             (extraElapsedMs * scale).toLong()
         if (now <= state.serverTimestamp) return state
-        return tickResolver.advance(state = state, now = now, scale = scale)
+        return tickResolver.advance(state = state, now = now, scale = scale, aiEmpirePaused = aiEmpirePaused)
     }
 
     /**
@@ -731,6 +738,8 @@ class LocalAuthoritativeServer(
             prev.battleReports != next.battleReports ||
             prev.empireEvents != next.empireEvents ||
             prev.activeRaids != next.activeRaids ||
+            prev.aiSkirmishes != next.aiSkirmishes ||
+            prev.lastAiPlayerRaidAt != next.lastAiPlayerRaidAt ||
             prev.anomalies != next.anomalies ||
             prev.techTree != next.techTree ||
             prev.contracts != next.contracts ||

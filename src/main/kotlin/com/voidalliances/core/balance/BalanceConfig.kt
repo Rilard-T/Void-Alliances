@@ -72,7 +72,8 @@ data class BalanceConfig(
     val warpBeacons: WarpBeaconRules = WarpBeaconRules(),
     val pirateCitadels: PirateCitadelRules = PirateCitadelRules(),
     val prologue: PrologueRules = PrologueRules(),
-    val dailyContracts: DailyContractRules = DailyContractRules()
+    val dailyContracts: DailyContractRules = DailyContractRules(),
+    val aiEmpire: AiEmpireRules = AiEmpireRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -710,6 +711,40 @@ data class BalanceConfig(
         val seriesBonusVoidCores: Int = 3
     )
 
+    /**
+     * [V69a] Правила живой симуляции ИИ-альянсов на 24-системной карте:
+     * 30-минутный пульс, фазы/тиры баз, анти-снежный ком, локальные стычки
+     * и честная напряжённость границ с игроком без офлайн-грифинга.
+     */
+    @Serializable
+    data class AiEmpireRules(
+        val pulseIntervalMs: Long = 30L * 60_000L,
+        val maxOfflinePulses: Int = 2,
+        val growthStepsMax: Int = 2,
+        val strongholdAgeHours: Int = 6,
+        val capitalAgeHours: Int = 24,
+        val strongholdPlayerHq: Int = 3,
+        val capitalPlayerHq: Int = 5,
+        val maxBasesPerAlliance: Int = 10,
+        val expansionLeadMargin: Int = 1,
+        val skirmishChance: Double = 0.50,
+        val maxActiveSkirmishes: Int = 2,
+        val captureCooldownMs: Long = 2L * 3_600_000L,
+        val captureRatio: Double = 1.35,
+        val winRatio: Double = 1.10,
+        val playerRaidMinTension: Int = 50,
+        val playerRaidCooldownMs: Long = 12L * 3_600_000L,
+        val playerRaidMinCommanderLevel: Int = 3,
+        val playerRaidPowerMultiplier: Double = 1.20,
+        val maxActivePlayerRaids: Int = 1,
+        val tensionAttackDelta: Int = 10,
+        val tensionCaptureDelta: Int = 15,
+        val tensionSpyDelta: Int = 8,
+        val tensionDeclineDelta: Int = 2,
+        val tensionContractDelta: Int = 5,
+        val tensionDecayPerDay: Int = 2
+    )
+
     /** Нормализованная копия: отрицательные/нулевые значения заменяются дефолтом. */
     fun sanitized(): BalanceConfig {
         val d = BalanceConfig()
@@ -904,7 +939,41 @@ data class BalanceConfig(
                     seriesBonusCrystals = dailyContracts.seriesBonusCrystals.coerceAtLeast(0.0),
                     seriesBonusVoidCores = dailyContracts.seriesBonusVoidCores.coerceIn(0, 20)
                 )
-            }
+            },
+            aiEmpire = aiEmpire.copy(
+                pulseIntervalMs = positive(aiEmpire.pulseIntervalMs, d.aiEmpire.pulseIntervalMs),
+                maxOfflinePulses = aiEmpire.maxOfflinePulses.coerceIn(0, 6),
+                growthStepsMax = aiEmpire.growthStepsMax.coerceIn(1, 6),
+                strongholdAgeHours = aiEmpire.strongholdAgeHours.coerceIn(1, 240),
+                capitalAgeHours = aiEmpire.capitalAgeHours.coerceAtLeast(aiEmpire.strongholdAgeHours.coerceIn(1, 240)),
+                strongholdPlayerHq = aiEmpire.strongholdPlayerHq.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
+                capitalPlayerHq = aiEmpire.capitalPlayerHq.coerceIn(
+                    aiEmpire.strongholdPlayerHq.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
+                    BuildingType.MAX_BUILDING_LEVEL
+                ),
+                maxBasesPerAlliance = aiEmpire.maxBasesPerAlliance.coerceIn(2, 24),
+                expansionLeadMargin = aiEmpire.expansionLeadMargin.coerceIn(0, 6),
+                skirmishChance = if (aiEmpire.skirmishChance.isFinite()) aiEmpire.skirmishChance.coerceIn(0.0, 1.0) else d.aiEmpire.skirmishChance,
+                maxActiveSkirmishes = aiEmpire.maxActiveSkirmishes.coerceIn(0, 6),
+                captureCooldownMs = nonNegativeMs(aiEmpire.captureCooldownMs),
+                captureRatio = if (aiEmpire.captureRatio.isFinite()) aiEmpire.captureRatio.coerceIn(1.0, 5.0) else d.aiEmpire.captureRatio,
+                winRatio = if (aiEmpire.winRatio.isFinite()) aiEmpire.winRatio.coerceIn(1.0, 5.0) else d.aiEmpire.winRatio,
+                playerRaidMinTension = aiEmpire.playerRaidMinTension.coerceIn(10, 100),
+                playerRaidCooldownMs = positive(aiEmpire.playerRaidCooldownMs, d.aiEmpire.playerRaidCooldownMs),
+                playerRaidMinCommanderLevel = aiEmpire.playerRaidMinCommanderLevel.coerceIn(1, 20),
+                playerRaidPowerMultiplier = if (aiEmpire.playerRaidPowerMultiplier.isFinite()) {
+                    aiEmpire.playerRaidPowerMultiplier.coerceIn(0.5, 2.0)
+                } else {
+                    d.aiEmpire.playerRaidPowerMultiplier
+                },
+                maxActivePlayerRaids = aiEmpire.maxActivePlayerRaids.coerceIn(0, 3),
+                tensionAttackDelta = aiEmpire.tensionAttackDelta.coerceIn(0, 50),
+                tensionCaptureDelta = aiEmpire.tensionCaptureDelta.coerceIn(0, 50),
+                tensionSpyDelta = aiEmpire.tensionSpyDelta.coerceIn(0, 50),
+                tensionDeclineDelta = aiEmpire.tensionDeclineDelta.coerceIn(0, 25),
+                tensionContractDelta = aiEmpire.tensionContractDelta.coerceIn(0, 50),
+                tensionDecayPerDay = aiEmpire.tensionDecayPerDay.coerceIn(0, 25)
+            )
         )
     }
 

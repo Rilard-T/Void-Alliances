@@ -363,6 +363,7 @@ object GameStateSeed {
             anomalies = baseAnomalies + gasAnomalies + pulsarAnomalies,
             saveSchemaVersion = GameState.CURRENT_SAVE_SCHEMA_VERSION,
             lastAiEmpireTickAt = now,
+            aiWorldStartedAt = now,
             lastPulsarRespawnAt = now
         ).let { seeded ->
             seeded.copy(

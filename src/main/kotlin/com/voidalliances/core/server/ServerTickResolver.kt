@@ -1,5 +1,7 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.alliance.AiEmpireExpansion
+import com.voidalliances.core.alliance.AiWorldOps
 import com.voidalliances.core.alliance.AllianceAi
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.combat.CombatEngine
@@ -69,7 +71,7 @@ internal class ServerTickResolver(
      *  5. Формирует журнал событий, пассивные события, налёты, авто-маршруты,
      *     цитадели, ИИ-альянсы и шаги пролога.
      */
-    fun advance(state: GameState, now: Long, scale: Double): GameState {
+    fun advance(state: GameState, now: Long, scale: Double, aiEmpirePaused: Boolean = false): GameState {
         val balanceConfig = balance()
 
         // 1. Экономика и очереди производства.
@@ -173,9 +175,23 @@ internal class ServerTickResolver(
         }
 
         val advancedTechTree = TechTree.advance(state.techTree, now, state.worldSeed)
+        var updatedAlliances = state.alliances
+        if (scratch.tensionDeltas.isNotEmpty()) {
+            scratch.tensionDeltas.entries
+                .sortedBy { it.key }
+                .forEach { (ownerId, delta) ->
+                    updatedAlliances = AiWorldOps.adjustTensionForOwner(
+                        alliances = updatedAlliances,
+                        playerId = player.id,
+                        targetOwnerId = ownerId,
+                        delta = delta
+                    )
+                }
+        }
         val advanced = state.copy(
             player = player,
             planets = updatedPlanetsList,
+            alliances = updatedAlliances,
             flagshipLoads = scratch.flagshipLoads.toList(),
             fleets = scratch.resolvedFleets,
             anomalies = anomalies.values.toList(),
@@ -244,13 +260,18 @@ internal class ServerTickResolver(
         // Лёгкие ИИ-альянсы: заявки, общий чат и поддержка союзников —
         // только по детерминированному расписанию, без тяжёлой симуляции.
         val withAlliances = AllianceAi.tick(withCitadels, now, balanceConfig.allianceAi)
-        // [V66a-1] Лёгкий ИИ-тик ботов: развитие баз и осторожная экспансия
-        // с соблюдением RookieShield и неприкосновенности домашней системы.
-        val withAiEmpires = com.voidalliances.core.alliance.AiEmpireExpansion.tick(
-            withAlliances,
-            now,
-            balanceConfig
-        )
+        // [V66a-1 / V69a] Живые ИИ-альянсы: 30-мин пульс (в офлайн-чанках на паузе,
+        // затем единый расчёт в settleOfflineAi без офлайн-грифинга).
+        val withAiEmpires = if (aiEmpirePaused) {
+            withAlliances
+        } else {
+            AiEmpireExpansion.tick(
+                state = withAlliances,
+                now = now,
+                config = balanceConfig,
+                eventId = eventId
+            )
+        }
         // Пролог-обучение: шаги закрываются по фактическим изменениям
         // состояния (стройка, верфь, миссия, сигнал, альянс), в любом порядке.
         return applyPrologue(
@@ -259,6 +280,10 @@ internal class ServerTickResolver(
             now
         )
     }
+
+    /** [V69a] Единый офлайн-расчёт ИИ-альянсов после `alignClockAfterOffline`. */
+    fun settleOfflineAi(state: GameState, now: Long): GameState =
+        AiEmpireExpansion.settleOffline(state, now, balance(), eventId)
 
     /**
      * [V65g] Выравнивает часы состояния по реальному `nowMs` после офлайн-догона.

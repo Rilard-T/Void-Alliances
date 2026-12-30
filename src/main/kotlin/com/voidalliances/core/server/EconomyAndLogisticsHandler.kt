@@ -1,5 +1,6 @@
 package com.voidalliances.core.server
 
+import com.voidalliances.core.alliance.AiWorldOps
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.contracts.Contracts
 import com.voidalliances.core.economy.DailyContracts
@@ -245,7 +246,15 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
         val updatedPlanet = planet.copy(resources = planet.resources - spent + delivery.reward)
         var next = current.replacePlanet(updatedPlanet).copy(contracts = delivery.board)
         if (delivery.completed) {
-            next = next.copy(player = next.player.copy(voidCores = next.player.voidCores + delivery.rewardVoidCores))
+            next = next.copy(
+                player = next.player.copy(voidCores = next.player.voidCores + delivery.rewardVoidCores),
+                alliances = AiWorldOps.adjustTensionForBroker(
+                    alliances = next.alliances,
+                    playerId = next.player.id,
+                    broker = delivery.contract.broker,
+                    delta = -ctx.balance().aiEmpire.tensionContractDelta
+                )
+            )
             next = next.recordDailyProgress(DailyTaskKind.COMPLETE_FACTION_CONTRACT, 1, now, ctx.balance())
             next = next.withContractEvent(
                 kind = EmpireEventKind.CONTRACT_COMPLETED,
@@ -280,7 +289,15 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
         val updated = Contracts.decline(board, contractId, now)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Контракт $contractId не найден")
-        current.copy(contracts = updated).withContractEvent(
+        current.copy(
+            contracts = updated,
+            alliances = AiWorldOps.adjustTensionForBroker(
+                alliances = current.alliances,
+                playerId = current.player.id,
+                broker = offer.broker,
+                delta = ctx.balance().aiEmpire.tensionDeclineDelta
+            )
+        ).withContractEvent(
             kind = EmpireEventKind.CONTRACT_DECLINED,
             now = now,
             title = "ОТКАЗ: ${offer.broker.displayName}",

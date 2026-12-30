@@ -2,8 +2,15 @@ package com.voidalliances.core.raid
 
 import kotlinx.serialization.Serializable
 
+/** Источник активного налёта на внешнюю колонию игрока. */
+@Serializable
+enum class RaidAttackerKind {
+    PIRATE,
+    AI_ALLIANCE
+}
+
 /**
- * Активный (видимый) PvE-налёт пиратов.
+ * Активный (видимый) PvE-налёт пиратов или приграничный налёт ИИ-альянса.
  *
  * Сервер создаёт запись заранее, за [warningLeadMs] до прибытия, и пишет
  * предупреждение в журнал; у игрока есть окно на реакцию — переброска флота,
@@ -15,9 +22,9 @@ data class ActiveRaid(
     val id: String,
     val targetPlanetId: String,
     val targetSystemId: String,
-    /** UTC-мс, когда пираты прибудут и налёт случится. */
+    /** UTC-мс, когда атакующие прибудут и налёт случится. */
     val arrivesAt: Long = 0L,
-    /** Сила пиратской эскадры (уже масштабирована от развития колонии). */
+    /** Сила эскадры (уже масштабирована от развития колонии). */
     val raidPower: Int = 0,
     /**
      * Налёт вызван вручную из DEV-меню и не гаснет от щита новичка.
@@ -28,4 +35,10 @@ data class ActiveRaid(
      * на новом мире нельзя.
      */
     val shieldBypass: Boolean = false,
+    /** [V69a] Кто атакует: пираты по умолчанию (совместимость старых сейвов) или ИИ-альянс. */
+    val attackerKind: RaidAttackerKind = RaidAttackerKind.PIRATE,
+    /** [V69a] Идентификатор атакующего ИИ-альянса (пустой для пиратов). */
+    val attackerAllianceId: String = "",
+    /** [V69a] Подпись атакующего для журнала и сводки разведки (пустая -> «ПИРАТЫ»). */
+    val attackerLabel: String = "",
 )

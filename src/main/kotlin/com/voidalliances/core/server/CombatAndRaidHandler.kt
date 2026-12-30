@@ -22,6 +22,7 @@ import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.PirateCitadelOps
+import com.voidalliances.core.raid.RaidAttackerKind
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RaidShield
@@ -273,6 +274,11 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
             // должен доходить до прибытия даже на защищённом новом мире.
             val kept = mutableListOf<ActiveRaid>()
             state.activeRaids.forEach { raid ->
+                // [V69a] Налёты ИИ-альянсов обрабатываются строго в AiWorldOps.
+                if (raid.attackerKind == RaidAttackerKind.AI_ALLIANCE) {
+                    kept += raid
+                    return@forEach
+                }
                 if (!raid.shieldBypass) return@forEach
                 val colony = planets[raid.targetPlanetId]
                 when {
@@ -291,6 +297,11 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
         // 1. Видимые налёты, чей срок прибытия наступил: защита считается
         //    по текущему состоянию колонии, поэтому игрок успевает среагировать.
         state.activeRaids.forEach { raid ->
+            // [V69a] Налёты ИИ-альянсов пропускаются здесь и разрешаются в AiWorldOps.
+            if (raid.attackerKind == RaidAttackerKind.AI_ALLIANCE) {
+                pending += raid
+                return@forEach
+            }
             val colony = planets[raid.targetPlanetId]
             when {
                 // Щит после налёта блокирует повторные налёты до его конца.

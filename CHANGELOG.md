@@ -2,6 +2,10 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[Гигиена V66–V67]` — удаление подтверждённо мёртвого UI/кода и синхронизация `repo-map.md` (`d6e0686`, без `UNLOCK=`):**
+  - Удалены 3 файла с нулём внешних вызовов: `AdaptiveHudScaffold.kt`, `hud/HudPreview.kt`, `render/PlanetLighting.kt`; из `repo-map.md` убраны их упоминания.
+  - Удалены невызываемые хелперы: `BattleReplayHud.kt` (`defaultLinePoint`, `isAttackerSquad`, `holoUnitPosition`, `bezierPoint`), `ContractsScreen.kt` (`BoxDivider`, `brokerFaction`, `formatResources`), `TechScreen.kt` (`formatTechCost`, `formatTechStock`), `HudChrome.kt` вне `@LOCKED` (`TopButtonPng`, `topButtonSrcRect`, `dockIcon`), `HudChromeBits.kt` (`SystemProtectorateBadge`), `CommanderProfile.kt` (`formatMultiplier`).
+  - Проверки: `test --offline --rerun-tasks`, `-p androidApp compileDebugKotlin --offline`, `git diff --check`, `python scripts/check_locks.py` — все пройдены.
 - **`[V68]` — Баланс-аудит `core/`: закрытие P1-эксплойтов, 6ч респавн пульсаров, доктрины `8%` и паритет ИИ-кластеров (`e07d8f7`, `core/`, без `UNLOCK=`):**
   - **A. Закрытие P1-эксплойтов (`Contracts.kt`, `CommanderProgression.kt`, `MissionResolutionResolver.kt`, `BalanceConfig.kt`, `EventSpawnRules.kt`, `ServerStateHelpers.kt`, `GameStateSeed.kt`):** `REFRESH_WINDOW_MS` 15→60 мин, убран мгновенный авто-рефилл при `issuedCounter > 0`, после `deliver()` выставляется реальный `cooldownUntil` (15–60 мин по тиру/объёму); `RECON` снижен до `2 XP` и `+10 SC` с сохранением телеметрии; `scannerCooldownMs` 120→600 с, `maxActivePerSystem` 5→2, `gasAnomalyReward` 2 400→900 GAS, `ASTEROID_CACHE` 2 500/1 200/400→1 200/600/200.
   - **B. Живые пульсары и паритет цитаделей (`ServerTickResolver.kt`, `ServerStateHelpers.kt`, `GameStateSeed.kt`, `GameState.kt`, `BalanceConfig.kt`):** добавлен детерминированный 6-часовой респавн рейдовых аномалий в `StarClass.PULSAR` (`lastPulsarRespawnAt = 0L` для сейв-совместимости); награды подняты до `Vela X-1` `5 200/2 600/1 300`, `Cygni-PSR` `3 800/1 800/1 000`; базовые награды `PirateCitadelRules` снижены вдвое до `4 500/3 800/1 800`.

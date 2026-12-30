@@ -64,6 +64,7 @@ internal class MissionTickScratch(
     val empireEventsToAdd: MutableList<EmpireEvent>,
     val clearedCitadels: MutableSet<String>,
     var completedOperations: Int = 0,
+    val tensionDeltas: MutableMap<String, Int> = mutableMapOf(),
 )
 
 /**
@@ -942,6 +943,9 @@ internal class MissionResolutionResolver(
             scannerLevel = originScannerLevel
         )
         scratch.player = scratch.player.copy(stellarCredits = scratch.player.stellarCredits + 10L)
+        targetPlanet.ownerId?.let { owner ->
+            scratch.tensionDeltas.merge(owner, scratch.balanceConfig.aiEmpire.tensionSpyDelta, Int::plus)
+        }
         awardCommanderXp(scratch, CommanderXpSource.RECON, now)
         scratch.empireEventsToAdd += EmpireEvent(
             id = eventId(),
@@ -1148,6 +1152,15 @@ internal class MissionResolutionResolver(
             }
         }
         scratch.reports += report
+        // [V69a] Приграничная напряжённость ИИ-альянса за атаку/захват его планеты.
+        targetPlanet.ownerId?.let { owner ->
+            val delta = if (report.isPlanetCaptured) {
+                balanceConfig.aiEmpire.tensionCaptureDelta
+            } else {
+                balanceConfig.aiEmpire.tensionAttackDelta
+            }
+            scratch.tensionDeltas.merge(owner, delta, Int::plus)
+        }
         // [V66a-2] Опыт Командира: участие в бою и победа.
         awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
         if (report.winnerId == state.player.id) {

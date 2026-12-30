@@ -189,6 +189,10 @@ private fun matchesLogFilter(kind: EmpireEventKind, filter: EmpireLogFilter): Bo
         EmpireEventKind.PLANET_CAPTURED,
         EmpireEventKind.PIRATE_RAID,
         EmpireEventKind.PIRATE_RAID_WARNING,
+        EmpireEventKind.AI_SKIRMISH,
+        EmpireEventKind.AI_PIRATE_CLASH,
+        EmpireEventKind.AI_RAID_WARNING,
+        EmpireEventKind.AI_RAID,
         EmpireEventKind.ANOMALY_RAIDED,
         EmpireEventKind.ANOMALY_FAILED,
         EmpireEventKind.ALLIANCE_SUPPORT,
@@ -229,6 +233,10 @@ private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
     EmpireEventKind.PLANET_CAPTURED,
     EmpireEventKind.PIRATE_RAID,
     EmpireEventKind.PIRATE_RAID_WARNING,
+    EmpireEventKind.AI_SKIRMISH,
+    EmpireEventKind.AI_PIRATE_CLASH,
+    EmpireEventKind.AI_RAID_WARNING,
+    EmpireEventKind.AI_RAID,
     EmpireEventKind.ANOMALY_RAIDED,
     EmpireEventKind.ANOMALY_FAILED,
     -> HudIcons.Target
@@ -251,12 +259,16 @@ private fun empireEventIcon(kind: EmpireEventKind): Int = when (kind) {
 private fun empireEventAccent(kind: EmpireEventKind): Color = when (kind) {
     EmpireEventKind.PIRATE_RAID,
     EmpireEventKind.PIRATE_RAID_WARNING,
+    EmpireEventKind.AI_RAID,
+    EmpireEventKind.AI_RAID_WARNING,
     EmpireEventKind.BATTLE_LOST,
     EmpireEventKind.ANOMALY_FAILED,
     -> VisorColors.Danger
     EmpireEventKind.BATTLE_WON,
     EmpireEventKind.PLANET_CAPTURED,
     EmpireEventKind.ANOMALY_RAIDED,
+    EmpireEventKind.AI_SKIRMISH,
+    EmpireEventKind.AI_PIRATE_CLASH,
     -> VisorColors.Warning
     EmpireEventKind.BUILDING_COMPLETED,
     EmpireEventKind.SHIP_BUILT,
@@ -394,6 +406,8 @@ internal fun EmpireLogDialog(
                             val event = grouped.event
                             val isDanger = event.kind == EmpireEventKind.PIRATE_RAID ||
                                 event.kind == EmpireEventKind.PIRATE_RAID_WARNING ||
+                                event.kind == EmpireEventKind.AI_RAID ||
+                                event.kind == EmpireEventKind.AI_RAID_WARNING ||
                                 event.kind == EmpireEventKind.BATTLE_LOST ||
                                 event.kind == EmpireEventKind.ANOMALY_FAILED
                             val eventColor = empireEventAccent(event.kind)
