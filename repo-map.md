@@ -71,7 +71,17 @@
 - `VoidAlliancesApp.kt` — главный экран: навигация по системам и планетам, альянс/чат, журнал событий, окно косметики планет и звёзд (`CosmeticScreen`), HUD, `TopTelemetryBar`.
 - `ActionDrawer.kt` — шторка/окно вылета и действий: контейнер панели `ActionDrawer`, демо-планета и `@Preview` ключевых состояний.
 - `ActionDrawerBuildingSlots.kt` — слот базы: пустой слот, постройки, апгрейд, верфь, казарма, орбитальная оборона, ремонт и снос (`SlotActionContent`).
-- `ActionDrawerPlanet.kt` — карточка своей колонии `ИНФО` (`PlanetActionContent`), закреплённая панель Split-экрана `БАЗА` (`PlanetBaseSplitPanel` + `BasePlanetTab`: `ПОСТРОЙКИ` / `ФЛОТ` / `ИНФО`, `BaseSlotRow`) и чужой/нейтральной планеты (`RemotePlanetActionContent`: сборка вылета, переброска, транспорт, десант).
+- `ActionDrawerPlanet.kt` — корень карточки планеты: `drawerCardRadius`, `PlanetActionContent` (шапка, алерт налёта, быстрые действия) и `BasePlanetTab` (`ПОСТРОЙКИ` / `ФЛОТ` / `ИНФО`).
+- `PlanetActionDetails.kt` — секции своей колонии: склад/добыча, варп-маяк, целостность и массовый ремонт, орбитальный флот.
+- `RemotePlanetActionContent.kt` — публичная `RemotePlanetActionContent`: производные флоты/флагманы, состояние черновика вылета (`selectedOriginId`, `selectedShips`, `selectedTroops`, `cargo*`, `tabIndex`, `bodyScroll`), порядок `remember`/`LaunchedEffect`, нормализация десанта/флагмана, `eta`/`spyEta`.
+- `RemotePlanetTargetInfo.kt` — производные цели (`intelView`, `underProtectorate`, газовый гигант/пульсар) и шапка цели со стрелками `< / >`.
+- `RemotePlanetFleetSections.kt` — секции флота: `RemoteDeadEndActions`, `RemoteOriginChips`, `RemoteFlagshipSection`, `RemoteTroopsSection`.
+- `RemotePlanetCombatSections.kt` — боевые секции: `triggerQuickScout`, `RemoteTacticalIntelCard`, `RemoteStrikeSection`, `RemoteSpySection`, `remotePlanetBlockReason`.
+- `RemotePlanetTransportFooter.kt` — транспорт/переброска (`RemoteTransportSection`, `RemoteDeploySection`) и закреплённый низ карточки с вердиктом боя (`RemoteFooterBar`).
+- `PlanetBaseSplitPanel.kt` — оболочка Split-панели `БАЗА`: табы, ветки `FLEET`/`INFO`, скролл-затухание.
+- `PlanetBaseHeaderAndSlotDetail.kt` — шапка `БАЗЫ`, карточка выбранного слота (`PlanetBaseSlotDetail`) и `SlotStickyUpgrade`.
+- `BaseSlotRow.kt` — строка слота колонии (`BaseSlotRow`).
+- `BaseSlotChrome.kt` — скошенные табы `BasePlanetChamferTabs` и `@Preview` Split-экрана БАЗЫ.
 - `ActionDrawerFleet.kt` — орбитальный флот и вылет: `StationedFleetFocusContent`, `MissionFocusContent`, выбор кораблей (`FleetShipSelectorRow`, `shipStatReadouts`) и шаг груза (`CargoStepperRow`).
 - `ActionDrawerObjects.kt` — объекты межзвёздья: аномалии (`AnomalyActionContent`) и пиратские цитадели (`CitadelActionContent`), а также `PlanetRatingBlock` (звёзды `MTL/GAS/CRY` + биомная эффективность) и `BusyQueueConfirmOverlay` (диалог перехвата занятой очереди стройки).
 - `ActionDrawerComponents.kt` — общие мелкие части панели: `PlanetStock` и `shortName`.
