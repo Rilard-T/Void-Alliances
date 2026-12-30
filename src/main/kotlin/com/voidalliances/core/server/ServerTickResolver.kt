@@ -128,6 +128,9 @@ internal class ServerTickResolver(
         // вероятностью и лимитом активных событий на систему.
         val lastPassiveEventAt = maybeSpawnPassiveEvent(state, anomalies, planets, now, balanceConfig)
 
+        // [V68] Периодический 6-часовой детерминированный респавн рейдовых аномалий в пульсарах.
+        val lastPulsarRespawnAt = maybeRespawnPulsarAnomalies(state, anomalies, planets, now)
+
         // Системы, где налёт прорвал оборону: маяк там получает повреждение.
         val beaconDamagedSystems = mutableSetOf<String>()
         val (lastPirateRaidAt, pirateRaidCount, activeRaids) =
@@ -186,6 +189,7 @@ internal class ServerTickResolver(
             // Сводка живёт до нового офлайн-догона (её читает журнал/HUD).
             lastOfflineSummary = state.lastOfflineSummary,
             lastPassiveEventAt = lastPassiveEventAt,
+            lastPulsarRespawnAt = lastPulsarRespawnAt,
             lastPirateRaidAt = lastPirateRaidAt,
             pirateRaidCount = pirateRaidCount,
             activeRaids = activeRaids,
@@ -452,6 +456,45 @@ internal class ServerTickResolver(
             entityId = entityId,
         )
         anomalies[anomaly.id] = anomaly
+        return now
+    }
+
+    /**
+     * [V68] Детерминированный 6-часовой респавн боевых/кристаллических аномалий
+     * в рейдовых зонах пульсаров (`StarClass.PULSAR`: `Vela X-1`, `Cygni-PSR`).
+     */
+    private fun maybeRespawnPulsarAnomalies(
+        state: GameState,
+        anomalies: MutableMap<String, SpaceAnomaly>,
+        planets: MutableMap<String, Planet>,
+        now: Long,
+    ): Long {
+        val last = state.lastPulsarRespawnAt
+        if (last > 0L && now - last < PULSAR_RESPAWN_WINDOW_MS) return last
+        val pulsarSystems = state.systems
+            .filter { it.starClass == com.voidalliances.core.model.StarClass.PULSAR }
+            .sortedBy { it.id }
+        if (pulsarSystems.isEmpty()) return now
+        val windowIndex = (now / PULSAR_RESPAWN_WINDOW_MS).coerceAtLeast(0L)
+        val planetList = planets.values.toList()
+        pulsarSystems.forEach { system ->
+            val hasActive = anomalies.values.any { it.systemId == system.id && it.isActiveAt(now) }
+            if (!hasActive) {
+                val seed = state.worldSeed xor
+                    (system.id.hashCode().toLong() * 0x9E37_79B9L) xor
+                    (windowIndex * 0x85EB_CA6BL)
+                val id = "anomaly_pulsar_${system.id.removePrefix("system_")}_$windowIndex"
+                val spawned = buildPulsarRaidAnomaly(
+                    system = system,
+                    planets = planetList,
+                    existingAnomalies = anomalies.values.toList(),
+                    now = now,
+                    seed = seed,
+                    id = id,
+                )
+                anomalies[spawned.id] = spawned
+            }
+        }
         return now
     }
 

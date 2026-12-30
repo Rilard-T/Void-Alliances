@@ -259,9 +259,9 @@ data class BalanceConfig(
             else -> 1
         }.coerceIn(1, absoluteMax.coerceAtLeast(1))
 
-        /** [V66a-2] Итоговый лимит: лучшее из правил ШТАБА и Уровня Командира. */
+        /** [V68] Единый лимит Флагманов: уважает потолок Уровня Командира без обхода через HQ/tech. */
         fun combinedLimitFor(maxHqLevel: Int, hasCommandTech: Boolean, commanderLevel: Int): Int =
-            maxOf(limitFor(maxHqLevel, hasCommandTech), commanderLimitFor(commanderLevel))
+            commanderLimitFor(commanderLevel)
     }
 
     /**
@@ -507,7 +507,7 @@ data class BalanceConfig(
         val hq7Bonus: Int = 1,
         val techBonus: Int = 1,
         val absoluteMax: Int = 6,
-        val minIntervalMs: Long = 5L * 60_000L,
+        val minIntervalMs: Long = 60_000L,
         val logisticsTechIds: List<String> = listOf("PLASMA_DRIVES", "XYLAR_PROPULSION")
     ) {
         /** Лимит маршрутов по максимальному ШТАБУ и наличию логистической технологии. */
@@ -569,9 +569,9 @@ data class BalanceConfig(
         val ttlMaxMs: Long = 12L * 3_600_000L,
         val scanCooldownMs: Long = 180_000L,
         val requiredScannerLevel: Int = 1,
-        val rewardMetalBase: Double = 9_000.0,
-        val rewardGasBase: Double = 7_500.0,
-        val rewardCrystalBase: Double = 3_600.0,
+        val rewardMetalBase: Double = 4_500.0,
+        val rewardGasBase: Double = 3_800.0,
+        val rewardCrystalBase: Double = 1_800.0,
         val rewardVcBase: Long = 4L,
         val rewardVcCap: Long = 12L,
         val flagshipXpBonus: Int = 60
@@ -585,9 +585,9 @@ data class BalanceConfig(
         /** Вероятность спавна на одну проверку (0..1). */
         val passiveChance: Double = 0.18,
         /** Не более стольких активных событий в одной системе. */
-        val maxActivePerSystem: Int = 5,
+        val maxActivePerSystem: Int = 2,
         /** Кулдаун сканера на систему (мс). */
-        val scannerCooldownMs: Long = 120_000L,
+        val scannerCooldownMs: Long = 600_000L,
         /** Время жизни события (мс). */
         val ttlMs: Long = 6L * 60L * 60L * 1000L,
         /** Минимальная дистанция между событиями (в единицах карты). */

@@ -33,11 +33,11 @@ class FleetLoadoutTest {
     @Test
     fun `troop capacity sums carrier slots only while cargo carries resources`() {
         // По правилам GoFA десант перевозит только авианосец (CARRIER MK1 = 100 мест),
-        // транспорт (CARGO) отвечает только за грузы (troopCapacity = 0, cargoCapacity = 800).
+        // транспорт (CARGO) отвечает только за грузы (troopCapacity = 0, cargoCapacity = 1000).
         val ships = mapOf(carrier to 1, cargo to 1, fighter to 3)
         assertEquals(100.0, FleetLoadout.troopCapacity(ships))
         assertEquals(0.0, FleetLoadout.troopCapacity(mapOf(cargo to 2)))
-        assertEquals(800.0, FleetLoadout.cargoCapacity(mapOf(cargo to 1)))
+        assertEquals(1000.0, FleetLoadout.cargoCapacity(mapOf(cargo to 1)))
         assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(cargo to 0, carrier to 0)))
     }
 
@@ -47,8 +47,8 @@ class FleetLoadoutTest {
         assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1)))
         assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(carrierMk2 to 2)))
         // Ресурсная логистика остаётся за транспортом.
-        assertEquals(1600.0, FleetLoadout.cargoCapacity(mapOf(cargo to 2)))
-        assertEquals(800.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1, cargo to 1)))
+        assertEquals(2000.0, FleetLoadout.cargoCapacity(mapOf(cargo to 2)))
+        assertEquals(1000.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1, cargo to 1)))
     }
 
     @Test
@@ -59,7 +59,7 @@ class FleetLoadoutTest {
         // MK2: трофейный отсек 300 × 1.9 = 570.
         assertEquals(570.0, FleetLoadout.lootCapacity(mapOf(carrierMk2 to 1)))
         // Транспорт сохраняет свой трюм и в трофейной вместимости.
-        assertEquals(1100.0, FleetLoadout.lootCapacity(mapOf(carrier to 1, cargo to 1)))
+        assertEquals(1300.0, FleetLoadout.lootCapacity(mapOf(carrier to 1, cargo to 1)))
         assertEquals(0.0, FleetLoadout.lootCapacity(emptyMap()))
     }
 

@@ -458,7 +458,7 @@ object AnomalyKeepOutRings {
 object EventSpawnRules {
 
     /** Не более стольких активных событий в одной системе. */
-    const val MAX_ACTIVE_PER_SYSTEM = 5
+    const val MAX_ACTIVE_PER_SYSTEM = 2
 
     /** Минимальная дистанция между событиями (единицы карты). */
     const val MIN_DISTANCE = 1.1
@@ -526,5 +526,5 @@ object EventSpawnRules {
 
     /** Награда газовой аномалии: разовый пакет GAS без складов и перевозок. */
     fun gasAnomalyReward(): com.voidalliances.core.model.Resources =
-        com.voidalliances.core.model.Resources(metal = 0.0, gas = 2_400.0, crystals = 0.0)
+        com.voidalliances.core.model.Resources(metal = 0.0, gas = 900.0, crystals = 0.0)
 }

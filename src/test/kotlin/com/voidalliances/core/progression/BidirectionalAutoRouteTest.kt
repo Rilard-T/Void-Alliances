@@ -87,8 +87,10 @@ class BidirectionalAutoRouteTest {
         now = returning.arrivalTime + 1L
         val home = game.getPlayerState()
         assertEquals(null, home.mission(mission.missionId))
-        // 150 единиц обратного груза доставлены на A (плюс небольшая добыча за время рейса).
-        assertTrue(home.planet(base.homeId)!!.resources.metal >= homeAfterLaunch + 150.0 - 1e-6)
+        // [V68] При minIntervalMs = 60 с автомаршрут может сразу запустить следующий цикл после возврата;
+        // учитываем груз нового рейса, если он уже ушёл со склада A.
+        val nextOutboundMetal = home.fleets.firstOrNull { it.originPlanetId == base.homeId }?.cargo?.metal ?: 0.0
+        assertTrue(home.planet(base.homeId)!!.resources.metal + nextOutboundMetal >= homeAfterLaunch + 150.0 - 1e-6)
     }
 
     @Test

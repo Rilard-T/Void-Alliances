@@ -40,14 +40,14 @@ class BiomeYieldTest {
         val cfg = BalanceConfig.default()
         val volcanic = Economy.productionPerSecond(outpost(Biome.VOLCANIC), Faction.AEGIS)
         val terran = Economy.productionPerSecond(outpost(Biome.TERRAN), Faction.AEGIS)
-        // VOLCANIC — профиль MTL (1.35), TERRAN — BALANCED (1.05); affinity различается: 0.85 против 1.15.
-        val ratio = (cfg.biomes.profileMultiplier * 0.85) / (cfg.biomes.balancedMultiplier * 1.15)
+        // [V68] VOLCANIC — профиль MTL (1.35), TERRAN — BALANCED (1.05); affinity: 0.92 против 1.08.
+        val ratio = (cfg.biomes.profileMultiplier * 0.92) / (cfg.biomes.balancedMultiplier * 1.08)
         assertEquals(ratio, volcanic.metal / terran.metal, 1e-9)
         // GAS у вулканической — непрофильный (0.70), у TERRAN — сбалансированный (1.05).
-        val gasRatio = (cfg.biomes.otherMultiplier * 0.85) / (cfg.biomes.balancedMultiplier * 1.15)
+        val gasRatio = (cfg.biomes.otherMultiplier * 0.92) / (cfg.biomes.balancedMultiplier * 1.08)
         assertEquals(gasRatio, volcanic.gas / terran.gas, 1e-9)
 
-        // VOLCANIC и ICE для AEGIS оба «чужие» (affinity 0.85): чистый перекос профилей 1.35 / 0.70.
+        // VOLCANIC и ICE для AEGIS оба «чужие» (affinity 0.92): чистый перекос профилей 1.35 / 0.70.
         val ice = Economy.productionPerSecond(outpost(Biome.ICE), Faction.AEGIS)
         assertEquals(
             cfg.biomes.profileMultiplier / cfg.biomes.otherMultiplier,

@@ -188,8 +188,8 @@ object Contracts {
     /** Один слот на каждого связного. */
     const val SLOT_COUNT = 3
 
-    /** Окно обновления предложений. */
-    const val REFRESH_WINDOW_MS: Long = 15 * 60_000L
+    /** [V68] Окно обновления предложений (60 мин). */
+    const val REFRESH_WINDOW_MS: Long = 60 * 60_000L
 
     /** Сколько живёт предложенный или принятый контракт. */
     const val CONTRACT_TTL_MS: Long = 60 * 60_000L
@@ -197,6 +197,10 @@ object Contracts {
     /** Базовый кулдаун отказа; высокая репутация его сокращает. */
     const val DECLINE_COOLDOWN_MS: Long = 10 * 60_000L
     const val MIN_DECLINE_COOLDOWN_MS: Long = 3 * 60_000L
+
+    /** [V68] Кулдаун связного после успешной сдачи контракта (15–60 мин). */
+    const val MIN_DELIVERY_COOLDOWN_MS: Long = 15 * 60_000L
+    const val MAX_DELIVERY_COOLDOWN_MS: Long = 60 * 60_000L
 
     /** Цена ускорения окна в VC (voidCores — «премиальные» ядра). */
     const val SPEED_UP_BASE_COST: Long = 12L
@@ -342,7 +346,10 @@ object Contracts {
                 }
             }
         }
-        if (now >= next.refreshAt || next.offers.isEmpty()) {
+        // [V68] Мгновенный авто-рефилл пустой доски разрешён только для первичной
+        // инициализации (issuedCounter == 0L); после сдачи контрактов доска ждёт
+        // истечения кулдауна связных или планового окна обновления.
+        if (now >= next.refreshAt || (next.offers.isEmpty() && next.issuedCounter == 0L)) {
             next = refreshOffers(next, now, hqLevel = hqLevel, hourlyIncome = hourlyIncome)
         }
         return next
@@ -385,10 +392,11 @@ object Contracts {
         val completed = updated.isComplete
         val standing = board.standingFor(offer.broker)
         val nextStanding = if (completed) {
+            val cooldown = deliveryCooldownMs(standing.trustTier, offer.requiredAmount)
             standing.copy(
                 reputation = (standing.reputation + offer.reputationGain).coerceAtMost(MAX_REPUTATION),
                 completed = standing.completed + 1,
-                cooldownUntil = 0L,
+                cooldownUntil = now + cooldown,
             )
         } else {
             standing
@@ -499,6 +507,19 @@ object Contracts {
     fun declineCooldownMs(reputation: Int): Long {
         val reduction = reputation.coerceIn(0, MAX_REPUTATION) * 2_000L
         return (DECLINE_COOLDOWN_MS - reduction).coerceAtLeast(MIN_DECLINE_COOLDOWN_MS)
+    }
+
+    /** [V68] Кулдаун связного после успешной сдачи контракта: 15–60 мин по тиру доверия и объёму. */
+    fun deliveryCooldownMs(trustTier: Int, requiredAmount: Int): Long {
+        val tierMinutes = 15L + trustTier.coerceIn(0, 5) * 6L
+        val volumeBonusMinutes = when {
+            requiredAmount >= 2_000 -> 15L
+            requiredAmount >= 800 -> 10L
+            requiredAmount >= 300 -> 5L
+            else -> 0L
+        }
+        return ((tierMinutes + volumeBonusMinutes) * 60_000L)
+            .coerceIn(MIN_DELIVERY_COOLDOWN_MS, MAX_DELIVERY_COOLDOWN_MS)
     }
 
     /** Сколько ещё ждать обновления (0 — уже пора). */

@@ -572,25 +572,27 @@ class StarlightMechanicsTest {
     @Test
     fun `events spawn in the requested system and stop at five`() = runTest {
         val game = server()
+        val maxEvents = BalanceConfig.default().events.maxActivePerSystem
+        assertEquals(2, maxEvents)
         // Родная система видна целиком (внешние системы фильтруются радиусом
         // сканера), поэтому проверяем привязку и разброс на ней.
-        repeat(5) {
+        repeat(maxEvents) {
             game.adminSpawnAnomaly("system_sol", AnomalyType.ASTEROID_CACHE)
         }
         val state = game.getPlayerState()
         val kepler = state.anomalies.filter { it.systemId == "system_sol" }
-        assertEquals(5, kepler.size)
+        assertEquals(maxEvents, kepler.size)
         assertTrue(state.anomalies.all { it.systemId == "system_sol" })
 
         // Точки разнесены: ни одна пара не стоит в одной позиции.
         val spots = kepler.map { it.orbit to Math.round(it.angleRad * 1000.0) }
-        assertEquals(5, spots.distinct().size)
+        assertEquals(maxEvents, spots.distinct().size)
 
-        val sixth = assertFailsWithGameException {
+        val overflow = assertFailsWithGameException {
             game.adminSpawnAnomaly("system_sol", AnomalyType.ASTEROID_CACHE)
         }
-        assertEquals(GameErrorCode.INVALID_REQUEST, sixth.code)
-        assertTrue(sixth.message!!.contains("лимит"))
+        assertEquals(GameErrorCode.INVALID_REQUEST, overflow.code)
+        assertTrue(overflow.message!!.contains("лимит"))
     }
 
     @Test
@@ -665,7 +667,7 @@ class StarlightMechanicsTest {
 
         game.resetBalance()
         assertEquals(30_000L, game.balance().missions.attackOrbitMs)
-        assertEquals(5, game.balance().events.maxActivePerSystem)
+        assertEquals(2, game.balance().events.maxActivePerSystem)
     }
 
     @Test

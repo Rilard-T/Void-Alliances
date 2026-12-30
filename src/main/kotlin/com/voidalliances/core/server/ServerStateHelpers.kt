@@ -103,7 +103,7 @@ internal fun buildAnomaly(
         )
         AnomalyType.ASTEROID_CACHE -> Triple(
             emptyMap(),
-            Resources(metal = 2_500.0, gas = 1_200.0, crystals = 400.0),
+            Resources(metal = 1_200.0, gas = 600.0, crystals = 200.0),
             8L
         )
         AnomalyType.GAS_ANOMALY -> Triple(
@@ -137,6 +137,64 @@ internal fun buildAnomaly(
         angleRad = spot.angleRad,
         orbitRadius = spot.orbitRadius,
         guardDefenseMultiplier = defenseMult
+    )
+}
+
+/** [V68] Период детерминированного респавна рейдовых аномалий в системах пульсаров (6 часов). */
+internal const val PULSAR_RESPAWN_WINDOW_MS: Long = 6L * 3_600_000L
+
+/** Время жизни рейдовой аномалии пульсара (12 часов). */
+internal const val PULSAR_ANOMALY_TTL_MS: Long = 12L * 3_600_000L
+
+/**
+ * [V68] Единая детерминированная фабрика рейдовых аномалий пульсаров
+ * (`Vela X-1` — цитадель 5 200/2 600/1 300, `Cygni-PSR` — 3 800/1 800/1 000).
+ */
+internal fun buildPulsarRaidAnomaly(
+    system: StarSystem,
+    planets: List<Planet>,
+    existingAnomalies: List<SpaceAnomaly>,
+    now: Long,
+    seed: Long,
+    id: String,
+): SpaceAnomaly {
+    val spot = com.voidalliances.core.economy.EventSpawnRules.pickSpot(
+        systemId = system.id,
+        planets = planets,
+        anomalies = existingAnomalies,
+        now = now,
+        seed = seed
+    )
+    val isCitadel = system.checkpoint == com.voidalliances.core.model.HyperCheckpoint.PIRATE_CITADEL
+    val type = if (isCitadel) AnomalyType.PIRATE_AMBUSH else AnomalyType.DERELICT_CRUISER
+    return SpaceAnomaly(
+        id = id,
+        systemId = system.id,
+        type = type,
+        expiresAt = now + PULSAR_ANOMALY_TTL_MS,
+        guardFleet = if (isCitadel) {
+            SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD
+        } else {
+            SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD
+        },
+        guardFaction = Faction.XYLAR,
+        rewardResources = Resources(
+            metal = if (isCitadel) 5_200.0 else 3_800.0,
+            gas = if (isCitadel) 2_600.0 else 1_800.0,
+            crystals = if (isCitadel) 1_300.0 else 1_000.0
+        ),
+        guaranteedVoidCores = if (isCitadel) 22L else 16L,
+        cosmeticDropChance = 0.45,
+        cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon"),
+        riskLevel = if (isCitadel) 3 else 2,
+        orbit = spot?.orbit ?: 3,
+        angleRad = spot?.angleRad ?: 0.9,
+        orbitRadius = spot?.orbitRadius ?: 0.0,
+        guardDefenseMultiplier = if (isCitadel) {
+            SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
+        } else {
+            SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
+        }
     )
 }
 

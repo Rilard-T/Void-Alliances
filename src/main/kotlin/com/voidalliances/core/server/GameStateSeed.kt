@@ -341,7 +341,7 @@ object GameStateSeed {
                 systemId = "system_kepler",
                 type = AnomalyType.ASTEROID_CACHE,
                 expiresAt = now + 2 * HOUR_MS,
-                rewardResources = Resources(metal = 2_500.0, gas = 1_200.0, crystals = 400.0),
+                rewardResources = Resources(metal = 1_200.0, gas = 600.0, crystals = 200.0),
                 guaranteedVoidCores = 8L
             )
         )
@@ -362,7 +362,8 @@ object GameStateSeed {
             profileInitialized = false,
             anomalies = baseAnomalies + gasAnomalies + pulsarAnomalies,
             saveSchemaVersion = GameState.CURRENT_SAVE_SCHEMA_VERSION,
-            lastAiEmpireTickAt = now
+            lastAiEmpireTickAt = now,
+            lastPulsarRespawnAt = now
         ).let { seeded ->
             seeded.copy(
                 dailyContractBoard = DailyContracts.ensureCurrentDay(seeded, now),
@@ -498,7 +499,7 @@ object GameStateSeed {
         }
     }
 
-    /** [V66c] Детерминированные ценные боевые/кристаллические аномалии в рейдовых зонах пульсаров. */
+    /** [V66c/V68] Детерминированные ценные боевые/кристаллические аномалии в рейдовых зонах пульсаров. */
     private fun buildPulsarRaidAnomalies(
         systems: List<StarSystem>,
         planets: List<Planet>,
@@ -506,43 +507,13 @@ object GameStateSeed {
     ): List<SpaceAnomaly> {
         val pulsarSystems = systems.filter { it.starClass == StarClass.PULSAR }.sortedBy { it.id }
         return pulsarSystems.mapIndexed { index, system ->
-            val spot = EventSpawnRules.pickSpot(
-                systemId = system.id,
+            buildPulsarRaidAnomaly(
+                system = system,
                 planets = planets,
-                anomalies = emptyList(),
+                existingAnomalies = emptyList(),
                 now = now,
-                seed = 88_000L + index * 173L
-            )
-            val isCitadel = system.checkpoint == HyperCheckpoint.PIRATE_CITADEL
-            val type = if (isCitadel) AnomalyType.PIRATE_AMBUSH else AnomalyType.DERELICT_CRUISER
-            SpaceAnomaly(
-                id = "anomaly_pulsar_${system.id.removePrefix("system_")}",
-                systemId = system.id,
-                type = type,
-                expiresAt = now + 12 * HOUR_MS,
-                guardFleet = if (isCitadel) {
-                    SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD
-                } else {
-                    SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD
-                },
-                guardFaction = Faction.XYLAR,
-                rewardResources = Resources(
-                    metal = if (isCitadel) 2_600.0 else 1_900.0,
-                    gas = if (isCitadel) 1_100.0 else 850.0,
-                    crystals = if (isCitadel) 650.0 else 520.0
-                ),
-                guaranteedVoidCores = if (isCitadel) 22L else 16L,
-                cosmeticDropChance = 0.45,
-                cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon"),
-                riskLevel = if (isCitadel) 3 else 2,
-                orbit = spot?.orbit ?: 3,
-                angleRad = spot?.angleRad ?: 0.9,
-                orbitRadius = spot?.orbitRadius ?: 0.0,
-                guardDefenseMultiplier = if (isCitadel) {
-                    SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
-                } else {
-                    SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
-                }
+                seed = 88_000L + index * 173L,
+                id = "anomaly_pulsar_${system.id.removePrefix("system_")}"
             )
         }
     }

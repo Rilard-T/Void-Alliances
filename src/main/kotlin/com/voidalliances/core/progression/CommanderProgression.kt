@@ -23,7 +23,7 @@ enum class CommanderXpSource(val baseXp: Int) {
     BATTLE_PARTICIPATION(15),
     BATTLE_VICTORY(30),
     GAS_ANOMALY(20),
-    RECON(15)
+    RECON(2)
 }
 
 /**
@@ -131,7 +131,9 @@ object CommanderProgression {
         else -> 2
     }
 
-    private val rewardLevels: Set<Int> = setOf(9, 11, 13, 14, 16, 17, 19, 20)
+    private val intermediateRewardLevels: Set<Int> = setOf(9, 11, 13, 14, 16, 17, 19, 20)
+    /** [V68] Уровни вех с аккуратными ресурсными пакетами (чтобы каждая веха давала ощутимую награду). */
+    private val milestoneRewardLevels: Set<Int> = setOf(4, 5, 6, 7, 8, 10, 12, 15, 18)
 
     /** Чистая дорожка вех для экрана Профиля (V66b). */
     fun milestones(): List<CommanderMilestone> =
@@ -139,15 +141,27 @@ object CommanderProgression {
 
     fun milestoneForLevel(level: Int): CommanderMilestone? {
         if (level < 2 || level > MAX_LEVEL) return null
-        val hasReward = level in rewardLevels
         val scale = level.toDouble()
-        return CommanderMilestone(
-            level = level,
-            title = titleForLevel(level),
-            rewardMetal = if (hasReward) 250.0 * scale else 0.0,
-            rewardGas = if (hasReward) 150.0 * scale else 0.0,
-            rewardCrystals = if (hasReward) 80.0 * scale else 0.0
-        )
+        return when (level) {
+            in intermediateRewardLevels -> CommanderMilestone(
+                level = level,
+                title = titleForLevel(level),
+                rewardMetal = 250.0 * scale,
+                rewardGas = 150.0 * scale,
+                rewardCrystals = 80.0 * scale
+            )
+            in milestoneRewardLevels -> CommanderMilestone(
+                level = level,
+                title = titleForLevel(level),
+                rewardMetal = 150.0 * scale,
+                rewardGas = 90.0 * scale,
+                rewardCrystals = 50.0 * scale
+            )
+            else -> CommanderMilestone(
+                level = level,
+                title = titleForLevel(level)
+            )
+        }
     }
 
     /** Базовый опыт события; ускорение за VC не меняет его величину. */

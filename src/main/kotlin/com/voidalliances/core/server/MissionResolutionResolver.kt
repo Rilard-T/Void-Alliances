@@ -941,14 +941,14 @@ internal class MissionResolutionResolver(
             resources = targetPlanet.resources,
             scannerLevel = originScannerLevel
         )
-        scratch.player = scratch.player.copy(stellarCredits = scratch.player.stellarCredits + 50L)
+        scratch.player = scratch.player.copy(stellarCredits = scratch.player.stellarCredits + 10L)
         awardCommanderXp(scratch, CommanderXpSource.RECON, now)
         scratch.empireEventsToAdd += EmpireEvent(
             id = eventId(),
             timestamp = now,
             kind = EmpireEventKind.SPY_COMPLETED,
             title = "РАЗВЕДКА: ${targetPlanet.name.uppercase()}",
-            detail = "HQ ${targetPlanet.hqLevel} · +50 SC",
+            detail = "HQ ${targetPlanet.hqLevel} · +10 SC",
             planetId = orbitMission.originPlanetId
         )
         scheduleReturn(

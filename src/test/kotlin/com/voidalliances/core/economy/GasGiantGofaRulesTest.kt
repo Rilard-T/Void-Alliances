@@ -168,7 +168,7 @@ class GasGiantGofaRulesTest {
         // Никаких складов/перевозок: награда — прямой пакет GAS.
         assertEquals(
             EventSpawnRules.gasAnomalyReward(),
-            Resources(metal = 0.0, gas = 2_400.0, crystals = 0.0),
+            Resources(metal = 0.0, gas = 900.0, crystals = 0.0),
             "Пакет GAS должен быть фиксированным и детерминированным"
         )
     }

@@ -63,9 +63,9 @@ object Economy {
      * Множитель одинаков для всех ресурсов и входит в реальную добычу.
      */
     fun biomeAffinityMultiplier(biome: Biome, faction: Faction): Double = when {
-        biome == faction.startBiome -> 1.15
-        biome.yield == faction.startBiome.yield -> 1.075
-        else -> 0.85
+        biome == faction.startBiome -> 1.08
+        biome.yield == faction.startBiome.yield -> 1.04
+        else -> 0.92
     }
 
     /** Радиус сканирования в условных единицах (базовый + за уровень сканера). */
@@ -196,7 +196,7 @@ object Economy {
      * Формула на каждое здание-добытчик:
      *   basePerHour * level * (1 + planetBonus) * (1 + 0.05 * hqLevel) * factionProduction / 3600
      *
-     * VESPERA получает +15% (FactionBonus.productionMultiplier), все остальные — 1.0.
+     * VESPERA получает +8% (FactionBonus.productionMultiplier), все остальные — 1.0.
      * Timestamp у результата нулевой: это скорость, а не накопленный объём.
      */
     fun productionPerSecond(

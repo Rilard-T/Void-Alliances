@@ -40,7 +40,15 @@ class FlagshipLimitTest {
         flagshipLimit = BalanceConfig.FlagshipLimitRules(hq1To2 = 2),
     )
 
-    private fun seed(): GameState = GameStateSeed.newGame(now).copy(anomalies = emptyList())
+    private fun seed(): GameState = GameStateSeed.newGame(now).let { base ->
+        base.copy(
+            anomalies = emptyList(),
+            // [V68] Уровень Командира 3 открывает лимит 2 флагмана.
+            player = base.player.copy(
+                commanderXp = com.voidalliances.core.progression.CommanderProgression.thresholdForLevel(3)
+            )
+        )
+    }
 
     /**
      * Свободные слоты по тому же правилу, что у сервера в `buildShips`:

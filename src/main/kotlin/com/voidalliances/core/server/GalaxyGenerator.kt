@@ -164,7 +164,7 @@ object GalaxyGenerator {
     /** Кластеры смешанных ИИ-альянсов по id систем (назначаются в GameStateSeed). */
     fun aiClusterSystems(): Map<String, List<String>> = mapOf(
         "alliance_vespera" to listOf("system_vega", "system_procyon", "system_capella"),
-        "alliance_aegis" to listOf("system_kepler", "system_orion", "system_sirius", "system_antares"),
-        "alliance_xylar" to listOf("system_altair", "system_izar", "system_achernar")
+        "alliance_aegis" to listOf("system_kepler", "system_orion", "system_sirius"),
+        "alliance_xylar" to listOf("system_altair", "system_izar", "system_achernar", "system_spica")
     )
 }

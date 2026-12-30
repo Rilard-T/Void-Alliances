@@ -51,11 +51,11 @@ enum class Faction(val displayName: String, val startBiome: Biome) {
  * поэтому клиент не может подделать бонус фракции.
  */
 object FactionBonus {
-    const val AEGIS_SHIELD_MULTIPLIER = 1.15
-    const val AEGIS_ARMOUR_MULTIPLIER = 1.15
-    const val XYLAR_DAMAGE_MULTIPLIER = 1.15
-    const val VESPERA_PRODUCTION_MULTIPLIER = 1.15
-    const val VESPERA_SPEED_MULTIPLIER = 1.15
+    const val AEGIS_SHIELD_MULTIPLIER = 1.08
+    const val AEGIS_ARMOUR_MULTIPLIER = 1.08
+    const val XYLAR_DAMAGE_MULTIPLIER = 1.08
+    const val VESPERA_PRODUCTION_MULTIPLIER = 1.08
+    const val VESPERA_SPEED_MULTIPLIER = 1.08
 
     fun shieldMultiplier(faction: Faction): Double =
         if (faction == Faction.AEGIS) AEGIS_SHIELD_MULTIPLIER else 1.0

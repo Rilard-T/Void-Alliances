@@ -229,6 +229,7 @@ class ContractsTest {
         val base = seedWithCores(100L)
         val emptyBoard = base.contracts.copy(
             offers = emptyList(),
+            issuedCounter = 0L,
             refreshAt = now + Contracts.REFRESH_WINDOW_MS,
         )
         val gameA = server(base.copy(contracts = emptyBoard))

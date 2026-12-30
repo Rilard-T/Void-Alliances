@@ -135,13 +135,15 @@ class PlanetRatingRulesTest {
         assertEquals(BiomeEfficiencyTier.OPTIMAL, vespera.biome.tier)
         // affinity не зависит от общего фракционного бонуса добычи: у обеих «родных» фракций процент одинаков.
         assertEquals(aegis.biome.percent, vespera.biome.percent)
-        assertEquals(BiomeEfficiencyTier.COMPLEX, xylar.biome.tier)
-        assertTrue(xylar.biome.statusLabel.startsWith("Сложный биом · -"))
+        // [V68] После смягчения affinity до 1.08/1.04/0.92 TERRAN для XYLAR не падает в жёсткий штраф (-3%, NEUTRAL).
+        assertEquals(BiomeEfficiencyTier.NEUTRAL, xylar.biome.tier)
+        assertTrue(xylar.biome.percent < 0, "Чужой биом для XYLAR остаётся слабо отрицательным: ${xylar.biome}")
 
         val toxic = planet(biome = Biome.TOXIC)
-        assertEquals(BiomeEfficiencyTier.OPTIMAL, PlanetRatingRules.evaluate(toxic, Faction.XYLAR).biome.tier)
-        assertEquals(BiomeEfficiencyTier.COMPLEX, PlanetRatingRules.evaluate(toxic, Faction.AEGIS).biome.tier)
+        val toxicXylar = PlanetRatingRules.evaluate(toxic, Faction.XYLAR).biome
         val toxicAegis = PlanetRatingRules.evaluate(toxic, Faction.AEGIS).biome
+        assertTrue(toxicXylar.percent > toxicAegis.percent, "Родной TOXIC должен быть выгоднее для XYLAR, чем для AEGIS")
+        assertEquals(BiomeEfficiencyTier.COMPLEX, toxicAegis.tier)
         assertTrue(toxicAegis.percent < 0, "Сложный биом всегда отрицательный: $toxicAegis")
     }
 

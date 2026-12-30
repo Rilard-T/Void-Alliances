@@ -217,9 +217,9 @@ class CorePreV44AuditTest {
         assertEquals(prodAegis.metal * FactionBonus.VESPERA_PRODUCTION_MULTIPLIER, prodVespera.metal, 1e-9)
         assertEquals(prodAegis.gas * FactionBonus.VESPERA_PRODUCTION_MULTIPLIER, prodVespera.gas, 1e-9)
         assertEquals(prodAegis.crystals * FactionBonus.VESPERA_PRODUCTION_MULTIPLIER, prodVespera.crystals, 1e-9)
-        // Биомная совместимость: TERRAN — родной биом AEGIS/VESPERA (1.15),
-        // для XYLAR и PIRATES он чужой (0.85), а фракционный бонус добычи тот же.
-        assertEquals(prodAegis.metal * (0.85 / 1.15), prodXylar.metal, 1e-9)
+        // [V68] Биомная совместимость: TERRAN — родной биом AEGIS/VESPERA (1.08),
+        // для XYLAR и PIRATES он чужой (0.92), а фракционный бонус добычи тот же.
+        assertEquals(prodAegis.metal * (0.92 / 1.08), prodXylar.metal, 1e-9)
         assertEquals(prodXylar, prodPirates)
 
         // Скорость полёта Весперы быстрее остальных на дальней дистанции.

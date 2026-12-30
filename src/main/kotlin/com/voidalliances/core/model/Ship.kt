@@ -108,7 +108,7 @@ object ShipCatalog {
         // [QA-12] Носитель — ангар эскорта и десантный отсек, БЕЗ ресурсного
         // трюма: MTL/GAS/CRY возит только транспорт (`CARGO`).
         ShipClass.CARRIER to ShipStats(hp = 900.0, shield = 400.0, damage = 60.0, speed = 380.0, cargoCapacity = 0.0, troopCapacity = 100.0),
-        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 800.0, troopCapacity = 0.0)
+        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 1_000.0, troopCapacity = 0.0)
     )
 
     /** Стоимость одного корабля MK1; для MK2/MK3 умножается на tier.costMultiplier. */

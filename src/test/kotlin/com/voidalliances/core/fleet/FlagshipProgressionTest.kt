@@ -140,22 +140,29 @@ class FlagshipProgressionTest {
 
     @Test
     fun `empire flagship limit follows the highest HQ level`() {
+        val rules = BalanceConfig.FlagshipLimitRules()
+        assertEquals(1, rules.limitFor(1, hasCommandTech = false))
+        assertEquals(1, rules.limitFor(2, hasCommandTech = false))
+        assertEquals(2, rules.limitFor(3, hasCommandTech = false))
+        assertEquals(2, rules.limitFor(4, hasCommandTech = false))
+        assertEquals(3, rules.limitFor(5, hasCommandTech = false))
+        assertEquals(3, rules.limitFor(6, hasCommandTech = false))
+        assertEquals(4, rules.limitFor(7, hasCommandTech = false))
+        assertEquals(4, rules.limitFor(12, hasCommandTech = false))
+        // [V68] Единый лимит империи уважает потолок Уровня Командира (на ур.1 всегда 1).
         assertEquals(1, FleetLoadout.empireFlagshipLimit(state(hq = 1)))
-        assertEquals(1, FleetLoadout.empireFlagshipLimit(state(hq = 2)))
-        assertEquals(2, FleetLoadout.empireFlagshipLimit(state(hq = 3)))
-        assertEquals(2, FleetLoadout.empireFlagshipLimit(state(hq = 4)))
-        assertEquals(3, FleetLoadout.empireFlagshipLimit(state(hq = 5)))
-        assertEquals(3, FleetLoadout.empireFlagshipLimit(state(hq = 6)))
-        assertEquals(4, FleetLoadout.empireFlagshipLimit(state(hq = 7)))
-        assertEquals(4, FleetLoadout.empireFlagshipLimit(state(hq = 12)))
+        assertEquals(1, FleetLoadout.empireFlagshipLimit(state(hq = 12)))
     }
 
     @Test
     fun `fleet command technology adds one flagship up to the absolute cap`() {
+        val rules = BalanceConfig.FlagshipLimitRules()
+        assertEquals(2, rules.limitFor(1, hasCommandTech = true))
+        assertEquals(5, rules.limitFor(7, hasCommandTech = true))
+        assertEquals(5, rules.limitFor(9, hasCommandTech = true))
+        // [V68] Технология не обходит потолок Уровня Командира.
         val tech = TechTreeState(completed = setOf("PLASMA_DRIVES"))
-        assertEquals(2, FleetLoadout.empireFlagshipLimit(state(hq = 1, tech = tech)))
-        assertEquals(5, FleetLoadout.empireFlagshipLimit(state(hq = 7, tech = tech)))
-        assertEquals(5, FleetLoadout.empireFlagshipLimit(state(hq = 9, tech = tech)))
+        assertEquals(1, FleetLoadout.empireFlagshipLimit(state(hq = 7, tech = tech)))
     }
 
     @Test
@@ -196,7 +203,13 @@ class FlagshipProgressionTest {
                 )
             )
         )
-        val base = state(hq = 5, planets = listOf(queued))
+        val base = state(hq = 5, planets = listOf(queued)).let { s ->
+            s.copy(
+                player = s.player.copy(
+                    commanderXp = com.voidalliances.core.progression.CommanderProgression.thresholdForLevel(5)
+                )
+            )
+        }
         assertEquals(3, FleetLoadout.empireFlagshipCount(base))
         assertEquals(3, FleetLoadout.empireFlagshipLimit(base))
     }

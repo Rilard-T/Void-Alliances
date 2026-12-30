@@ -133,6 +133,8 @@ data class GameState(
     val saveSchemaVersion: Int = LEGACY_SAVE_SCHEMA_VERSION,
     /** Момент последнего детерминированного ИИ-тика расширения. */
     val lastAiEmpireTickAt: Long = 0L,
+    /** [V68] Момент последнего 6-часового респавна рейдовых аномалий пульсаров; `0L` у старых сейвов. */
+    val lastPulsarRespawnAt: Long = 0L,
     /** [V66a-2] Тактические разведданные планет по id; пустая карта у старых сейвов. */
     val planetIntel: Map<String, PlanetIntelReport> = emptyMap(),
     /**
