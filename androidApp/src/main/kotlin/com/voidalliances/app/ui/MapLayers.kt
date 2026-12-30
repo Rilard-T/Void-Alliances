@@ -1650,6 +1650,7 @@ private data class GalaxyBackdropLabel(
     val y: Float,
     val style: TextStyle,
     val color: Color,
+    val minTopY: Float = Float.NaN,
 )
 
 /** [V64e] Буквенно-цифровая тактическая сетка секторов Галактики: `A..P` (16 строк) × `1..24` (24 столбца). */
@@ -3139,17 +3140,20 @@ fun GalaxyMapLayer(
                 val left = (label.x - tw / 2f)
                     .coerceAtLeast(safeLeft + screenPad)
                     .coerceAtMost((safeRight - tw - screenPad).coerceAtLeast(safeLeft + screenPad))
-                val baseTop = label.y.coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
+                val effectiveMinTop = if (label.minTopY.isFinite()) maxOf(safeTop, label.minTopY) else safeTop
+                val maxTop = (safeBottom - th).coerceAtLeast(effectiveMinTop)
+                val baseTop = label.y.coerceIn(effectiveMinTop, maxTop)
                 val candL = left - labelPad
                 val candR = left + tw + labelPad
+                val pinnedNearTop = baseTop <= effectiveMinTop + 1f
                 var placedTop = Float.NaN
                 for (attempt in 0 until 3) {
                     val deltaY = when (attempt) {
                         0 -> 0f
-                        1 -> -(th + 3.dp.toPx())
-                        else -> th + 3.dp.toPx()
+                        1 -> if (pinnedNearTop) th + 3.dp.toPx() else -(th + 3.dp.toPx())
+                        else -> if (pinnedNearTop) (th + 3.dp.toPx()) * 2f else th + 3.dp.toPx()
                     }
-                    val candT = (baseTop + deltaY).coerceIn(safeTop, (safeBottom - th).coerceAtLeast(safeTop))
+                    val candT = (baseTop + deltaY).coerceIn(effectiveMinTop, maxTop)
                     val candB = candT + th
                     if (!labelCollider.overlaps(candL, candT, candR, candB)) {
                         placedTop = candT
@@ -3587,14 +3591,19 @@ fun GalaxyMapLayer(
                         )
                     }
                     if (showLabels && lod != GalaxyZoomLod.TACTICAL) {
-                        // [V67b] Подпись альянса (`◆ AEGS`, `◆ VESP`, `◆ XYLR`): если низ зоны
-                        // упирается в нижнюю кромку safeBottom, поднимаем подпись внутрь/выше зоны.
+                        // [V67b/V68b-2] Подпись альянса (`◆ AEGS`, `◆ VESP`, `◆ XYLR`): зажата строго ниже
+                        // верхней полосы ресурсов и пилюли `Термо/FPS` (`safeTop + 30.dp`), а у нижней
+                        // кромки поднимается внутрь зоны, не уходя под верхний HUD.
+                        val minAllianceTop = (safeTop + 30.dp.toPx())
+                            .coerceAtMost((safeBottom - 18.dp.toPx()).coerceAtLeast(safeTop))
+                        val maxAllianceTop = (safeBottom - 16.dp.toPx()).coerceAtLeast(minAllianceTop)
                         val belowY = p.y + r * 0.64f + 4.dp.toPx()
-                        val safeAllianceY = if (belowY + 18.dp.toPx() > safeBottom) {
-                            (p.y - r * 0.48f).coerceIn(safeTop + 8.dp.toPx(), safeBottom - 16.dp.toPx())
+                        val preferredY = if (belowY + 18.dp.toPx() > safeBottom) {
+                            p.y - r * 0.48f
                         } else {
-                            belowY.coerceIn(safeTop + 8.dp.toPx(), safeBottom - 16.dp.toPx())
+                            belowY
                         }
+                        val safeAllianceY = preferredY.coerceIn(minAllianceTop, maxAllianceTop)
                         backdropLabels.add(
                             GalaxyBackdropLabel(
                                 text = "◆ ${zone.tag.uppercase(Locale.US)}",
@@ -3602,6 +3611,7 @@ fun GalaxyMapLayer(
                                 y = safeAllianceY,
                                 style = atmosphereCache.allianceBackdropStyle,
                                 color = color.copy(alpha = 0.92f),
+                                minTopY = minAllianceTop,
                             ),
                         )
                     }

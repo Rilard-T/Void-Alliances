@@ -37,152 +37,368 @@ object ObjParser {
     private const val NOSE_AXIS_SIGN = -1f
 
     fun parse(stream: InputStream): MeshData =
-        parse(stream.bufferedReader().readText())
+        stream.bufferedReader().use { reader ->
+            val state = ParseState()
+            while (true) {
+                val line = reader.readLine() ?: break
+                state.parseLine(line, 0, line.length)
+            }
+            state.finish(fitToUnitCube = true)
+        }
 
     fun parse(text: String, fitToUnitCube: Boolean = true): MeshData {
-        val positions = ArrayList<Float>()
-        val texcoords = ArrayList<Float>()
-        val normals = ArrayList<Float>()
-
-        // Output is de-indexed: every triangle corner becomes one vertex, which
-        // keeps the VAO upload trivial and lets a corner carry its own normal.
-        val outPositions = ArrayList<Float>()
-        val outNormals = ArrayList<Float>()
-        val outUvs = ArrayList<Float>()
-        val indices = ArrayList<Int>()
-        var anyCornerWithoutNormal = false
-
-        text.lineSequence().forEach { raw ->
-            val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("#")) return@forEach
-            val parts = line.split(WHITESPACE)
-            when (parts[0]) {
-                "v" -> if (parts.size >= 4) {
-                    positions.add(parts[1].toFloatOrNull() ?: 0f)
-                    positions.add(parts[2].toFloatOrNull() ?: 0f)
-                    positions.add(parts[3].toFloatOrNull() ?: 0f)
-                }
-
-                "vt" -> if (parts.size >= 3) {
-                    texcoords.add(parts[1].toFloatOrNull() ?: 0f)
-                    texcoords.add(parts[2].toFloatOrNull() ?: 0f)
-                }
-
-                "vn" -> if (parts.size >= 4) {
-                    normals.add(parts[1].toFloatOrNull() ?: 0f)
-                    normals.add(parts[2].toFloatOrNull() ?: 0f)
-                    normals.add(parts[3].toFloatOrNull() ?: 1f)
-                }
-
-                "f" -> {
-                    val corners = parts.drop(1).mapNotNull { token -> corner(token, positions, texcoords, normals) }
-                    if (corners.size < 3) return@forEach
-                    // Fan triangulation: works for quads and n-gons alike.
-                    for (i in 1 until corners.size - 1) {
-                        val baseTri = listOf(corners[0], corners[i], corners[i + 1])
-                        // Выравниваем обход треугольника по вертексным нормалям `vn`
-                        // в сторону CCW: ~1% зеркальных панелей в мешах имеет CW-обход,
-                        // из-за чего при GL_CULL_FACE появлялись дыры и Z-fighting.
-                        val tri = if (baseTri.all { it.normal >= 0 }) {
-                            val p0 = baseTri[0].position
-                            val p1 = baseTri[1].position
-                            val p2 = baseTri[2].position
-                            val e1x = positions[p1] - positions[p0]
-                            val e1y = positions[p1 + 1] - positions[p0 + 1]
-                            val e1z = positions[p1 + 2] - positions[p0 + 2]
-                            val e2x = positions[p2] - positions[p0]
-                            val e2y = positions[p2 + 1] - positions[p0 + 1]
-                            val e2z = positions[p2 + 2] - positions[p0 + 2]
-                            val gx = e1y * e2z - e1z * e2y
-                            val gy = e1z * e2x - e1x * e2z
-                            val gz = e1x * e2y - e1y * e2x
-                            val n0 = baseTri[0].normal
-                            val n1 = baseTri[1].normal
-                            val n2 = baseTri[2].normal
-                            val anx = normals[n0] + normals[n1] + normals[n2]
-                            val any = normals[n0 + 1] + normals[n1 + 1] + normals[n2 + 1]
-                            val anz = normals[n0 + 2] + normals[n1 + 2] + normals[n2 + 2]
-                            if (gx * anx + gy * any + gz * anz < 0f) {
-                                listOf(corners[0], corners[i + 1], corners[i])
-                            } else {
-                                baseTri
-                            }
-                        } else {
-                            baseTri
-                        }
-                        if (tri.any { it.normal < 0 }) anyCornerWithoutNormal = true
-                        tri.forEach { corner ->
-                            indices.add(outPositions.size / 3)
-                            outPositions.vertex(positions, corner.position, 0f, 0f, 0f)
-                            outUvs.add(texcoords.getOrElse(corner.texcoord) { 0f })
-                            outUvs.add(1f - texcoords.getOrElse(corner.texcoord + 1) { 0f })
-                            if (corner.normal >= 0) {
-                                outNormals.vertex(normals, corner.normal, 0f, 0f, 1f)
-                            } else {
-                                outNormals.add(0f); outNormals.add(0f); outNormals.add(0f)
-                            }
-                        }
-                    }
-                }
-            }
+        val state = ParseState()
+        val len = text.length
+        var lineStart = 0
+        while (lineStart < len) {
+            var lineEnd = text.indexOf('\n', lineStart)
+            if (lineEnd < 0) lineEnd = len
+            state.parseLine(text, lineStart, lineEnd)
+            lineStart = lineEnd + 1
         }
-
-        require(outPositions.isNotEmpty()) { "OBJ has no usable faces" }
-
-        val meshPositions = outPositions.toFloatArray()
-        if (fitToUnitCube) fitToUnitCube(meshPositions)
-        orientToNosePlusX(meshPositions)
-
-        val meshNormals = outNormals.toFloatArray()
-        orientToNosePlusX(meshNormals)
-        if (anyCornerWithoutNormal) {
-            deriveFlatNormals(meshPositions, indices, meshNormals)
-        }
-        normalise(meshNormals)
-
-        // [V11-03-реверс] Процедурное ядро корпуса удалено: труба на 88% габарита
-        // срезов перекрывала тонкие панели `.obj` и рисовала гладкий брусок
-        // вместо корабля. Рисуем только исходный меш, просветы допустимы.
-        return dropDuplicateTriangles(meshPositions, meshNormals, outUvs.toFloatArray())
+        return state.finish(fitToUnitCube = fitToUnitCube)
     }
 
     // --------------------------------------------------------------- internals
 
-    private data class Corner(val position: Int, val texcoord: Int, val normal: Int)
+    private class FloatList(initialCapacity: Int = 256) {
+        var data = FloatArray(initialCapacity)
+            private set
+        var size = 0
+            private set
 
-    /** Resolves one `p[/t][/n]` token to 0-based offsets, or -1 when absent. */
-    private fun corner(
-        token: String,
-        positions: List<Float>,
-        texcoords: List<Float>,
-        normals: List<Float>,
-    ): Corner? {
-        val pieces = token.split('/')
-        val p = resolve(pieces.getOrNull(0), positions.size / 3) ?: return null
-        val t = resolve(pieces.getOrNull(1), texcoords.size / 2) ?: -1
-        val n = resolve(pieces.getOrNull(2), normals.size / 3) ?: -1
-        return Corner(p * 3, t * 2, n * 3)
+        fun add(value: Float) {
+            if (size == data.size) {
+                data = data.copyOf(data.size * 2)
+            }
+            data[size++] = value
+        }
+
+        fun getOrElse(index: Int, fallback: Float): Float =
+            if (index in 0 until size) data[index] else fallback
+
+        fun toFloatArray(): FloatArray = data.copyOf(size)
     }
 
-    /** OBJ indices are 1-based; negative values count back from the last entry. */
-    private fun resolve(token: String?, count: Int): Int? {
-        val raw = token?.toIntOrNull() ?: return null
-        if (raw == 0) return null
+    private class IntList(initialCapacity: Int = 256) {
+        var data = IntArray(initialCapacity)
+            private set
+        var size = 0
+            private set
+
+        fun add(value: Int) {
+            if (size == data.size) {
+                data = data.copyOf(data.size * 2)
+            }
+            data[size++] = value
+        }
+
+        fun toIntArray(): IntArray = data.copyOf(size)
+    }
+
+    /**
+     * [V68b-2] Zero-regex, zero-boxing stateful `.obj` parser.
+     * Avoids `Regex`/`Matcher` (`operator new` SIGSEGV under memory pressure)
+     * and per-vertex boxed `List<Float>`/`Corner` allocations.
+     */
+    private class ParseState {
+        private val positions = FloatList(1024)
+        private val texcoords = FloatList(1024)
+        private val normals = FloatList(1024)
+
+        private val outPositions = FloatList(2048)
+        private val outNormals = FloatList(2048)
+        private val outUvs = FloatList(1536)
+        private val indices = IntList(1024)
+        private var anyCornerWithoutNormal = false
+
+        private var facePos = IntArray(16)
+        private var faceUv = IntArray(16)
+        private var faceNorm = IntArray(16)
+
+        fun parseLine(line: String, start: Int, end: Int) {
+            var pos = skipSpaces(line, start, end)
+            if (pos >= end) return
+            val first = line[pos]
+            if (first == '#') return
+
+            val cmdEnd = nextTokenEnd(line, pos, end)
+            val cmdLen = cmdEnd - pos
+            pos = cmdEnd
+
+            when {
+                cmdLen == 1 && first == 'v' -> {
+                    val s1 = skipSpaces(line, pos, end); if (s1 >= end) return
+                    val e1 = nextTokenEnd(line, s1, end)
+                    val s2 = skipSpaces(line, e1, end); if (s2 >= end) return
+                    val e2 = nextTokenEnd(line, s2, end)
+                    val s3 = skipSpaces(line, e2, end); if (s3 >= end) return
+                    val e3 = nextTokenEnd(line, s3, end)
+                    positions.add(parseFloatSpan(line, s1, e1, 0f))
+                    positions.add(parseFloatSpan(line, s2, e2, 0f))
+                    positions.add(parseFloatSpan(line, s3, e3, 0f))
+                }
+
+                cmdLen == 2 && first == 'v' && line[cmdEnd - 1] == 't' -> {
+                    val s1 = skipSpaces(line, pos, end); if (s1 >= end) return
+                    val e1 = nextTokenEnd(line, s1, end)
+                    val s2 = skipSpaces(line, e1, end); if (s2 >= end) return
+                    val e2 = nextTokenEnd(line, s2, end)
+                    texcoords.add(parseFloatSpan(line, s1, e1, 0f))
+                    texcoords.add(parseFloatSpan(line, s2, e2, 0f))
+                }
+
+                cmdLen == 2 && first == 'v' && line[cmdEnd - 1] == 'n' -> {
+                    val s1 = skipSpaces(line, pos, end); if (s1 >= end) return
+                    val e1 = nextTokenEnd(line, s1, end)
+                    val s2 = skipSpaces(line, e1, end); if (s2 >= end) return
+                    val e2 = nextTokenEnd(line, s2, end)
+                    val s3 = skipSpaces(line, e2, end); if (s3 >= end) return
+                    val e3 = nextTokenEnd(line, s3, end)
+                    normals.add(parseFloatSpan(line, s1, e1, 0f))
+                    normals.add(parseFloatSpan(line, s2, e2, 0f))
+                    normals.add(parseFloatSpan(line, s3, e3, 1f))
+                }
+
+                cmdLen == 1 && first == 'f' -> parseFace(line, pos, end)
+            }
+        }
+
+        private fun parseFace(line: String, start: Int, end: Int) {
+            val posCount = positions.size / 3
+            val uvCount = texcoords.size / 2
+            val normCount = normals.size / 3
+            var faceCount = 0
+            var pos = start
+            while (pos < end) {
+                val tokStart = skipSpaces(line, pos, end)
+                if (tokStart >= end) break
+                val tokEnd = nextTokenEnd(line, tokStart, end)
+                pos = tokEnd
+
+                val slash1 = indexOfChar(line, '/', tokStart, tokEnd)
+                val pEnd = if (slash1 >= 0) slash1 else tokEnd
+                val pIdx = resolveIndex(parseIntSpan(line, tokStart, pEnd), posCount)
+                if (pIdx < 0) continue
+
+                var tIdx = -1
+                var nIdx = -1
+                if (slash1 >= 0 && slash1 + 1 < tokEnd) {
+                    val slash2 = indexOfChar(line, '/', slash1 + 1, tokEnd)
+                    val tEnd = if (slash2 >= 0) slash2 else tokEnd
+                    if (tEnd > slash1 + 1) {
+                        tIdx = resolveIndex(parseIntSpan(line, slash1 + 1, tEnd), uvCount)
+                    }
+                    if (slash2 >= 0 && slash2 + 1 < tokEnd) {
+                        nIdx = resolveIndex(parseIntSpan(line, slash2 + 1, tokEnd), normCount)
+                    }
+                }
+
+                if (faceCount == facePos.size) {
+                    val newCap = facePos.size * 2
+                    facePos = facePos.copyOf(newCap)
+                    faceUv = faceUv.copyOf(newCap)
+                    faceNorm = faceNorm.copyOf(newCap)
+                }
+                facePos[faceCount] = pIdx * 3
+                faceUv[faceCount] = if (tIdx >= 0) tIdx * 2 else -1
+                faceNorm[faceCount] = if (nIdx >= 0) nIdx * 3 else -1
+                faceCount++
+            }
+            if (faceCount < 3) return
+
+            val posData = positions.data
+            val normData = normals.data
+            val p0 = facePos[0]
+            val t0 = faceUv[0]
+            val n0 = faceNorm[0]
+
+            // Fan triangulation: works for quads and n-gons alike.
+            for (i in 1 until faceCount - 1) {
+                var p1 = facePos[i]
+                var t1 = faceUv[i]
+                var n1 = faceNorm[i]
+                var p2 = facePos[i + 1]
+                var t2 = faceUv[i + 1]
+                var n2 = faceNorm[i + 1]
+
+                // Выравниваем обход треугольника по вертексным нормалям `vn`
+                // в сторону CCW: ~1% зеркальных панелей в мешах имеет CW-обход,
+                // из-за чего при GL_CULL_FACE появлялись дыры и Z-fighting.
+                if (n0 >= 0 && n1 >= 0 && n2 >= 0) {
+                    val e1x = posData[p1] - posData[p0]
+                    val e1y = posData[p1 + 1] - posData[p0 + 1]
+                    val e1z = posData[p1 + 2] - posData[p0 + 2]
+                    val e2x = posData[p2] - posData[p0]
+                    val e2y = posData[p2 + 1] - posData[p0 + 1]
+                    val e2z = posData[p2 + 2] - posData[p0 + 2]
+                    val gx = e1y * e2z - e1z * e2y
+                    val gy = e1z * e2x - e1x * e2z
+                    val gz = e1x * e2y - e1y * e2x
+                    val anx = normData[n0] + normData[n1] + normData[n2]
+                    val any = normData[n0 + 1] + normData[n1 + 1] + normData[n2 + 1]
+                    val anz = normData[n0 + 2] + normData[n1 + 2] + normData[n2 + 2]
+                    if (gx * anx + gy * any + gz * anz < 0f) {
+                        val tp = p1; p1 = p2; p2 = tp
+                        val tt = t1; t1 = t2; t2 = tt
+                        val tn = n1; n1 = n2; n2 = tn
+                    }
+                } else {
+                    anyCornerWithoutNormal = true
+                }
+
+                emitCorner(p0, t0, n0)
+                emitCorner(p1, t1, n1)
+                emitCorner(p2, t2, n2)
+            }
+        }
+
+        private fun emitCorner(pOff: Int, tOff: Int, nOff: Int) {
+            indices.add(outPositions.size / 3)
+            outPositions.add(positions.getOrElse(pOff, 0f))
+            outPositions.add(positions.getOrElse(pOff + 1, 0f))
+            outPositions.add(positions.getOrElse(pOff + 2, 0f))
+            if (tOff >= 0) {
+                outUvs.add(texcoords.getOrElse(tOff, 0f))
+                outUvs.add(1f - texcoords.getOrElse(tOff + 1, 0f))
+            } else {
+                outUvs.add(0f)
+                outUvs.add(1f)
+            }
+            if (nOff >= 0) {
+                outNormals.add(normals.getOrElse(nOff, 0f))
+                outNormals.add(normals.getOrElse(nOff + 1, 0f))
+                outNormals.add(normals.getOrElse(nOff + 2, 1f))
+            } else {
+                outNormals.add(0f)
+                outNormals.add(0f)
+                outNormals.add(0f)
+            }
+        }
+
+        fun finish(fitToUnitCube: Boolean): MeshData {
+            require(outPositions.size > 0) { "OBJ has no usable faces" }
+
+            val meshPositions = outPositions.toFloatArray()
+            if (fitToUnitCube) fitToUnitCube(meshPositions)
+            orientToNosePlusX(meshPositions)
+
+            val meshNormals = outNormals.toFloatArray()
+            orientToNosePlusX(meshNormals)
+            if (anyCornerWithoutNormal) {
+                deriveFlatNormals(meshPositions, indices.data, indices.size, meshNormals)
+            }
+            normalise(meshNormals)
+
+            // [V11-03-реверс] Процедурное ядро корпуса удалено: труба на 88% габарита
+            // срезов перекрывала тонкие панели `.obj` и рисовала гладкий брусок
+            // вместо корабля. Рисуем только исходный меш, просветы допустимы.
+            return dropDuplicateTriangles(meshPositions, meshNormals, outUvs.toFloatArray())
+        }
+    }
+
+    private fun skipSpaces(s: String, start: Int, end: Int): Int {
+        var i = start
+        while (i < end && s[i] <= ' ') i++
+        return i
+    }
+
+    private fun nextTokenEnd(s: String, start: Int, end: Int): Int {
+        var i = start
+        while (i < end && s[i] > ' ') i++
+        return i
+    }
+
+    private fun indexOfChar(s: String, ch: Char, start: Int, end: Int): Int {
+        var i = start
+        while (i < end) {
+            if (s[i] == ch) return i
+            i++
+        }
+        return -1
+    }
+
+    /** OBJ indices are 1-based; negative values count back from the last entry. Returns -1 when invalid. */
+    private fun resolveIndex(raw: Int, count: Int): Int {
+        if (raw == 0) return -1
         val index = if (raw < 0) count + raw else raw - 1
-        return index.takeIf { it in 0 until count }
+        return if (index in 0 until count) index else -1
     }
 
-    private fun ArrayList<Float>.vertex(
-        source: List<Float>,
-        offset: Int,
-        fallbackX: Float,
-        fallbackY: Float,
-        fallbackZ: Float,
-    ) {
-        add(source.getOrElse(offset) { fallbackX })
-        add(source.getOrElse(offset + 1) { fallbackY })
-        add(source.getOrElse(offset + 2) { fallbackZ })
+    /** Zero-allocation integer parser for OBJ index spans; returns 0 on invalid/empty input. */
+    private fun parseIntSpan(s: String, start: Int, end: Int): Int {
+        if (start >= end) return 0
+        var i = start
+        var neg = false
+        val c0 = s[i]
+        if (c0 == '-') {
+            neg = true
+            i++
+        } else if (c0 == '+') {
+            i++
+        }
+        if (i >= end) return 0
+        var acc = 0
+        while (i < end) {
+            val d = s[i] - '0'
+            if (d !in 0..9) return 0
+            acc = acc * 10 + d
+            i++
+        }
+        return if (neg) -acc else acc
     }
+
+    /** Zero-allocation ASCII float parser for OBJ coordinates, with safe fallback for exotic exponents. */
+    private fun parseFloatSpan(s: String, start: Int, end: Int, fallback: Float): Float {
+        if (start >= end) return fallback
+        var i = start
+        var neg = false
+        val c0 = s[i]
+        if (c0 == '-') {
+            neg = true
+            i++
+        } else if (c0 == '+') {
+            i++
+        }
+        if (i >= end) return fallback
+
+        var mantissa = 0L
+        var digits = 0
+        var fracDigits = 0
+        var seenDot = false
+        while (i < end) {
+            val c = s[i]
+            if (c in '0'..'9') {
+                if (digits < 15) {
+                    mantissa = mantissa * 10L + (c - '0')
+                    digits++
+                    if (seenDot) fracDigits++
+                } else if (!seenDot) {
+                    // Integer part exceeds 15 digits; delegate to JDK parser.
+                    return s.substring(start, end).toFloatOrNull() ?: fallback
+                }
+                i++
+            } else if (c == '.' && !seenDot) {
+                seenDot = true
+                i++
+            } else if (c == 'e' || c == 'E') {
+                return s.substring(start, end).toFloatOrNull() ?: fallback
+            } else {
+                return fallback
+            }
+        }
+        if (digits == 0) return fallback
+        var value = mantissa.toDouble()
+        if (fracDigits > 0) {
+            value /= POW10[fracDigits]
+        }
+        val result = if (neg) -value else value
+        return result.toFloat()
+    }
+
+    private val POW10 = doubleArrayOf(
+        1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+    )
 
     /** Centres the mesh and scales it so its longest side is exactly 1.0. */
     private fun fitToUnitCube(positions: FloatArray) {
@@ -238,10 +454,10 @@ object ObjParser {
     ): MeshData {
         val triCount = positions.size / 9
         val seen = HashSet<VertexTriple>(triCount)
-        val outPositions = ArrayList<Float>(positions.size)
-        val outNormals = ArrayList<Float>(normals.size)
-        val outUvs = ArrayList<Float>(uvs.size)
-        val indices = ArrayList<Int>(triCount * 3)
+        val outPositions = FloatList(positions.size.coerceAtLeast(9))
+        val outNormals = FloatList(normals.size.coerceAtLeast(9))
+        val outUvs = FloatList(uvs.size.coerceAtLeast(6))
+        val indices = IntList((triCount * 3).coerceAtLeast(3))
         for (t in 0 until triCount) {
             val base = t * 9
             if (!seen.add(VertexTriple.of(positions, base))) continue
@@ -292,9 +508,9 @@ object ObjParser {
     }
 
     /** Area-weighted flat normals, used only when the file has no `vn`. */
-    private fun deriveFlatNormals(positions: FloatArray, indices: List<Int>, normals: FloatArray) {
+    private fun deriveFlatNormals(positions: FloatArray, indices: IntArray, indexCount: Int, normals: FloatArray) {
         var i = 0
-        while (i + 2 < indices.size) {
+        while (i + 2 < indexCount) {
             val ia = indices[i] * 3; val ib = indices[i + 1] * 3; val ic = indices[i + 2] * 3
             val ax = positions[ia]; val ay = positions[ia + 1]; val az = positions[ia + 2]
             val e1x = positions[ib] - ax; val e1y = positions[ib + 1] - ay; val e1z = positions[ib + 2] - az
@@ -304,10 +520,14 @@ object ObjParser {
             var nz = e1x * e2y - e1y * e2x
             val length = sqrt(nx * nx + ny * ny + nz * nz)
             if (length > 1e-6f) { nx /= length; ny /= length; nz /= length } else { nx = 0f; ny = 0f; nz = 1f }
-            listOf(ia, ib, ic).forEach { offset ->
-                if (normals[offset] == 0f && normals[offset + 1] == 0f && normals[offset + 2] == 0f) {
-                    normals[offset] = nx; normals[offset + 1] = ny; normals[offset + 2] = nz
-                }
+            if (normals[ia] == 0f && normals[ia + 1] == 0f && normals[ia + 2] == 0f) {
+                normals[ia] = nx; normals[ia + 1] = ny; normals[ia + 2] = nz
+            }
+            if (normals[ib] == 0f && normals[ib + 1] == 0f && normals[ib + 2] == 0f) {
+                normals[ib] = nx; normals[ib + 1] = ny; normals[ib + 2] = nz
+            }
+            if (normals[ic] == 0f && normals[ic + 1] == 0f && normals[ic + 2] == 0f) {
+                normals[ic] = nx; normals[ic + 1] = ny; normals[ic + 2] = nz
             }
             i += 3
         }
@@ -325,8 +545,6 @@ object ObjParser {
             i += 3
         }
     }
-
-    private val WHITESPACE = Regex("\\s+")
 
     /** Допуск сварки вершин для дедупликации (доли единичного габарита модели). */
     private const val WELD_EPS = 1e-4f

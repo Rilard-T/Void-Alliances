@@ -39,7 +39,10 @@ interface OtaAssetSource {
 object AssetDataCache {
 
     private const val TAG = "AssetDataCache"
-    private const val MAX_PRELOAD_CONCURRENCY = 3
+    // [V68b-2] Ограничиваем параллельный парсинг `.obj` на холодном старте (≤ 2),
+    // чтобы не создавать пик аллокаций и не триггерить lowmemorykiller.
+    private const val MAX_PRELOAD_CONCURRENCY = 2
+    private val preloadDispatcher = Dispatchers.Default.limitedParallelism(MAX_PRELOAD_CONCURRENCY)
 
     private val meshes = ConcurrentHashMap<String, MeshData>()
     // [V65f] Компактный буфер предзагрузки (16 МБ вместо 64 МБ): хранит только
@@ -111,7 +114,7 @@ object AssetDataCache {
 
     fun preloadAllAsync(assets: AssetManager, scope: CoroutineScope) {
         if (!preloadStarted.compareAndSet(false, true)) return
-        scope.launch(Dispatchers.IO) {
+        scope.launch(preloadDispatcher) {
             runCatching {
                 val semaphore = Semaphore(MAX_PRELOAD_CONCURRENCY)
                 val shipCombatants = listOf(
@@ -129,7 +132,7 @@ object AssetDataCache {
                 }
                 coroutineScope {
                     allAssets.map { asset ->
-                        async(Dispatchers.IO) {
+                        async(preloadDispatcher) {
                             semaphore.withPermit {
                                 getOrLoadMesh(assets, asset.modelPath)
                                 asset.diffusePath?.let { getOrLoadBitmap(assets, it) }
@@ -139,7 +142,7 @@ object AssetDataCache {
                     }.awaitAll()
                 }
                 isPreloaded = true
-                Log.i(TAG, "Preloaded ${meshes.size} OBJ meshes and ${bitmaps.size()} textures on IO dispatcher")
+                Log.i(TAG, "Preloaded ${meshes.size} OBJ meshes and ${bitmaps.size()} textures (max concurrency=$MAX_PRELOAD_CONCURRENCY)")
             }
         }
     }

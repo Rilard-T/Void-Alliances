@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -1594,12 +1595,38 @@ private fun dockWingPath(
     return path
 }
 
-/** [V62e-1] Одна PNG-часть дока: кадрирование `srcOffset/srcSize` без искажений + контент внутри. */
+/** [V68b-2] Видимая вертикальная область крыльев в `hud_bottom_dock_bg.png` (623×203): y = 77..172 (96 px). */
+private const val DOCK_BG_SRC_HEIGHT_PX = 203
+private const val DOCK_WING_SRC_TOP_PX = 77
+private const val DOCK_WING_SRC_HEIGHT_PX = 96
+private const val DOCK_WING_SRC_BOTTOM_TRIM_PX =
+    DOCK_BG_SRC_HEIGHT_PX - DOCK_WING_SRC_TOP_PX - DOCK_WING_SRC_HEIGHT_PX
+
+/** [V68b-2] Точный трапециевидный контур левого крыла дока для обрезки клика и подсветки нажатия. */
+private val DOCK_LEFT_WING_SHAPE: Shape = GenericShape { size, _ ->
+    moveTo(size.width * 0.26f, 0f)
+    lineTo(size.width * 0.95f, 0f)
+    lineTo(size.width, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+/** [V68b-2] Точный трапециевидный контур правого крыла дока для обрезки клика и подсветки нажатия. */
+private val DOCK_RIGHT_WING_SHAPE: Shape = GenericShape { size, _ ->
+    moveTo(size.width * 0.05f, 0f)
+    lineTo(size.width * 0.74f, 0f)
+    lineTo(size.width, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+/** [V62e-1/V68b-2] Одна PNG-часть дока: кадрирование строго по видимой трапеции крыла + клип нажатия по контуру. */
 @Composable
 private fun DockWingPart(
     image: ImageBitmap?,
     srcOffset: IntOffset,
     srcSize: IntSize,
+    clipShape: Shape,
     partAlpha: Float,
     bgAlpha: Float,
     modifier: Modifier = Modifier,
@@ -1610,7 +1637,9 @@ private fun DockWingPart(
     Box(boxMod) {
         HudPressSurface(
             onClick = onClick,
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier
+                .matchParentSize()
+                .clip(clipShape),
             contentAlignment = Alignment.BottomCenter,
         ) {
             if (image != null) {
@@ -1806,25 +1835,40 @@ fun UnifiedBottomDock(
         }
         Box(Modifier.matchParentSize()) {
             // Крылья рисуются первыми, круг — поверх их внутренних кромок.
+            // [V68b-2] Высота кликабельного контейнера крыла строго равна видимой трапеции
+            // (96/203 высоты PNG или `wingHeightDp` в режиме стекла), без прозрачной верхней половины.
             val leftWingImage = if (leftWingTune.useAsset) dockBgImage else null
+            val leftVisibleH = if (leftWingTune.useAsset) {
+                leftPartH * (DOCK_WING_SRC_HEIGHT_PX.toFloat() / DOCK_BG_SRC_HEIGHT_PX.toFloat())
+            } else {
+                wingHeightDp
+            }
+            val leftBottomTrimDp = if (leftWingTune.useAsset) {
+                leftPartH * (DOCK_WING_SRC_BOTTOM_TRIM_PX.toFloat() / DOCK_BG_SRC_HEIGHT_PX.toFloat())
+            } else {
+                0f
+            }
             DockWingPart(
                 image = leftWingImage,
-                srcOffset = IntOffset(0, 0),
-                srcSize = IntSize(221, 203),
+                srcOffset = IntOffset(0, DOCK_WING_SRC_TOP_PX),
+                srcSize = IntSize(221, DOCK_WING_SRC_HEIGHT_PX),
+                clipShape = DOCK_LEFT_WING_SHAPE,
                 partAlpha = leftWingTune.alpha,
                 bgAlpha = leftWingTune.bgAlpha,
                     modifier = Modifier
                         .offset(
                             x = (cxDp + leftWingOffX - innerArcRadiusDp - leftPartW).dp,
-                            y = (dockHeightDp - leftPartH + tuner.dockOffsetY + leftWingOffY).dp,
+                            y = (dockHeightDp - leftVisibleH - leftBottomTrimDp + tuner.dockOffsetY + leftWingOffY).dp,
                         )
                         .zIndex(1f)
-                        .size(width = leftPartW.dp, height = leftPartH.dp)
+                        .size(width = leftPartW.dp, height = leftVisibleH.dp)
                         .tunerTarget(TunerTarget.DOCK_LEFT_WING),
                     onClick = { onSelect(HudTab.GALAXY) },
                 ) {
                     Column(
-                        Modifier.padding(
+                        Modifier
+                            .offset(y = leftBottomTrimDp.dp)
+                            .padding(
                             start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
                             end = leftWingTune.paddingH.coerceAtLeast(0f).dp,
                             bottom = DOCK_LABEL_BOTTOM_DP.dp,
@@ -1872,24 +1916,37 @@ fun UnifiedBottomDock(
                 }
                 if (!dimRightWing) {
                     val rightWingImage = if (rightWingTune.useAsset) dockBgImage else null
+                    val rightVisibleH = if (rightWingTune.useAsset) {
+                        rightPartH * (DOCK_WING_SRC_HEIGHT_PX.toFloat() / DOCK_BG_SRC_HEIGHT_PX.toFloat())
+                    } else {
+                        wingHeightDp
+                    }
+                    val rightBottomTrimDp = if (rightWingTune.useAsset) {
+                        rightPartH * (DOCK_WING_SRC_BOTTOM_TRIM_PX.toFloat() / DOCK_BG_SRC_HEIGHT_PX.toFloat())
+                    } else {
+                        0f
+                    }
                     DockWingPart(
                         image = rightWingImage,
-                        srcOffset = IntOffset(623 - 221, 0),
-                        srcSize = IntSize(221, 203),
+                        srcOffset = IntOffset(623 - 221, DOCK_WING_SRC_TOP_PX),
+                        srcSize = IntSize(221, DOCK_WING_SRC_HEIGHT_PX),
+                        clipShape = DOCK_RIGHT_WING_SHAPE,
                         partAlpha = rightWingTune.alpha,
                         bgAlpha = rightWingTune.bgAlpha,
                         modifier = Modifier
                             .offset(
                                 x = (cxDp + rightWingOffX + innerArcRadiusDp).dp,
-                                y = (dockHeightDp - rightPartH + tuner.dockOffsetY + rightWingOffY).dp,
+                                y = (dockHeightDp - rightVisibleH - rightBottomTrimDp + tuner.dockOffsetY + rightWingOffY).dp,
                             )
                             .zIndex(1f)
-                            .size(width = rightPartW.dp, height = rightPartH.dp)
+                            .size(width = rightPartW.dp, height = rightVisibleH.dp)
                             .tunerTarget(TunerTarget.DOCK_RIGHT_WING),
                         onClick = { (onEmpireClick ?: { onSelect(HudTab.BASE) }).invoke() },
                     ) {
                         Column(
-                            Modifier.padding(
+                            Modifier
+                                .offset(y = rightBottomTrimDp.dp)
+                                .padding(
                                 start = rightWingTune.paddingH.coerceAtLeast(0f).dp,
                                 end = rightWingTune.paddingH.coerceAtLeast(0f).dp,
                                 bottom = DOCK_LABEL_BOTTOM_DP.dp,
@@ -2024,7 +2081,9 @@ fun UnifiedBottomDock(
                 if (onHomeClick != null) {
                     HudPressSurface(
                         onClick = onHomeClick,
-                        modifier = Modifier.size(width = homeW, height = chipH),
+                        modifier = Modifier
+                            .size(width = homeW, height = chipH)
+                            .clip(TACTICAL_CHIP_SHAPE),
                         contentAlignment = Alignment.Center,
                     ) {
                         // [V60b] Живой переключатель: PNG / стекло.
@@ -2096,6 +2155,7 @@ fun UnifiedBottomDock(
                         onClick = onOpsClick,
                         modifier = Modifier
                             .size(width = opsW, height = chipH)
+                            .clip(TACTICAL_CHIP_SHAPE)
                             .tunerTarget(TunerTarget.OPS_CHIP),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -2161,7 +2221,9 @@ fun UnifiedBottomDock(
                 if (baseActionLabel != null && onBaseActionClick != null) {
                     HudPressSurface(
                         onClick = onBaseActionClick,
-                        modifier = Modifier.size(width = utilW, height = chipH),
+                        modifier = Modifier
+                            .size(width = utilW, height = chipH)
+                            .clip(TOP_BUTTON_CHROME_SHAPE),
                         contentAlignment = Alignment.Center,
                     ) {
                         // [V60b] Живой переключатель: PNG / стекло.
@@ -2248,6 +2310,7 @@ fun UnifiedBottomDock(
                         }
                         .size(width = fleetW, height = fleetH)
                         .graphicsLayer { alpha = fleetTune.alpha }
+                        .clip(FLEET_CARD_SHAPE)
                         .tunerTarget(TunerTarget.FLEET_CARD),
                     contentAlignment = Alignment.BottomStart,
                 ) {
@@ -3011,7 +3074,7 @@ fun HudCalmChip(
     if (target != null) m = m.tunerTarget(target)
     HudPressSurface(
         onClick = if (enabled) onClick else null,
-        modifier = m,
+        modifier = m.clip(shape),
         contentAlignment = Alignment.Center,
     ) {
         Box(

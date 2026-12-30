@@ -137,34 +137,40 @@ class AssetTextureProvider(
     private fun upload(bitmap: Bitmap, assetPath: String): GpuTexture {
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
-        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
-        val isPlanetEquirect = assetPath.startsWith(PLANET_TEXTURE_DIRECTORY)
-        GLES30.glTexParameteri(
-            GLES30.GL_TEXTURE_2D,
-            GLES30.GL_TEXTURE_WRAP_T,
-            if (isPlanetEquirect) GLES30.GL_CLAMP_TO_EDGE else GLES30.GL_REPEAT,
-        )
-        if (anisotropy && isPlanetEquirect) {
-            applyAnisotropy()
+        try {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+            val isPlanetEquirect = assetPath.startsWith(PLANET_TEXTURE_DIRECTORY)
+            GLES30.glTexParameteri(
+                GLES30.GL_TEXTURE_2D,
+                GLES30.GL_TEXTURE_WRAP_T,
+                if (isPlanetEquirect) GLES30.GL_CLAMP_TO_EDGE else GLES30.GL_REPEAT,
+            )
+            if (anisotropy && isPlanetEquirect) {
+                applyAnisotropy()
+            }
+            // Печёные атласы корпусов (`assets/models/*_diffuse.png`) склеены из
+            // тысяч мелких UV-островов без зазоров. На глубоких мип-уровнях
+            // линейная фильтрация смешивает соседние острова и на корпусе
+            // появляются рваные цветные пятна от чужих участков атласа. Ограничиваем
+            // LOD и зажимаем край, чтобы корабль читал только свой остров.
+            if (assetPath.startsWith(HULL_ATLAS_DIRECTORY)) {
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+                GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, HULL_ATLAS_MAX_LOD)
+            }
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            return GpuTexture(ids[0])
+        } catch (t: Throwable) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            if (ids[0] != 0) GLES30.glDeleteTextures(1, ids, 0)
+            throw t
         }
-        // Печёные атласы корпусов (`assets/models/*_diffuse.png`) склеены из
-        // тысяч мелких UV-островов без зазоров. На глубоких мип-уровнях
-        // линейная фильтрация смешивает соседние острова и на корпусе
-        // появляются рваные цветные пятна от чужих участков атласа. Ограничиваем
-        // LOD и зажимаем край, чтобы корабль читал только свой остров.
-        if (assetPath.startsWith(HULL_ATLAS_DIRECTORY)) {
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, HULL_ATLAS_MAX_LOD)
-        }
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        return GpuTexture(ids[0])
     }
 
     private var cachedMaxAnisotropy: Float? = null
@@ -202,6 +208,8 @@ class AssetTextureProvider(
         staticCache.clear()
         planetLruCache.values.forEach { it?.delete() }
         planetLruCache.clear()
+        cachedMaxAnisotropy = null
+        seenGeneration = AssetDataCache.otaGeneration
     }
 
     private companion object {

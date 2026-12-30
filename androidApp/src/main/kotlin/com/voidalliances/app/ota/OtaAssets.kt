@@ -122,10 +122,10 @@ object OtaAssets : OtaAssetSource {
         val current = cache ?: return null
         synchronized(bridgeBitmaps) {
             if (bridgeGeneration != AssetDataCache.otaGeneration) {
-                bridgeBitmaps.clear()
+                clearBridgeBitmapsLocked()
                 bridgeGeneration = AssetDataCache.otaGeneration
             }
-            bridgeBitmaps[factionKey]?.let { return it }
+            bridgeBitmaps[factionKey]?.takeIf { !it.isRecycled }?.let { return it }
             val file = runCatching { current.verifiedFile("bridges/bridge_$factionKey.png") }.getOrNull()
                 ?: return null
             val bitmap = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
@@ -289,10 +289,20 @@ object OtaAssets : OtaAssetSource {
         refreshStats(manifestUrl(context))
     }
 
+    private fun clearBridgeBitmapsLocked() {
+        bridgeBitmaps.values.forEach { bitmap ->
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        bridgeBitmaps.clear()
+    }
+
     private suspend fun onCacheChanged() {
         // Bitmaps and GL textures are rebuilt lazily on the GL thread.
         AssetDataCache.notifyOtaChanged()
-        synchronized(bridgeBitmaps) { bridgeBitmaps.clear() }
+        synchronized(bridgeBitmaps) {
+            clearBridgeBitmapsLocked()
+            bridgeGeneration = AssetDataCache.otaGeneration
+        }
     }
 
     private suspend fun refreshStats(url: String) {

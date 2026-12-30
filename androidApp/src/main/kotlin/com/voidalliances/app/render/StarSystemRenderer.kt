@@ -569,6 +569,7 @@ class StarSystemRenderer(
     private var width: Int = 1
     private var height: Int = 1
     @Volatile var isReleased: Boolean = false
+    @Volatile private var needsGlRecreate: Boolean = false
 
     private val viewMatrix = FloatArray(16)
 
@@ -1223,20 +1224,25 @@ class StarSystemRenderer(
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
+        if (isReleased) return
         GLES30.glClearColor(0.012f, 0.031f, 0.071f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-        isReleased = false
         GLES30.glDisable(GLES30.GL_CULL_FACE)
-        meshCache.clear()
-        textureProvider.clear()
+        // [V68b-2] При preserveEGLContextOnPause=true и повторном onSurfaceCreated в живом
+        // EGL-контексте освобождаем существующие программы/VBO/текстуры до пересоздания.
+        programs?.release()
+        programs = null
+        meshCache.release()
+        textureProvider.release()
+        needsGlRecreate = false
         programs = Programs()
     }
 
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
-        isReleased = false
+        if (isReleased) return
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
@@ -1246,17 +1252,17 @@ class StarSystemRenderer(
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
-        if (isReleased) {
-            isReleased = false
-        }
+        // [V68b-2] isReleased строго терминален: запоздалый requestRender() не воскрешает рендерер.
+        if (isReleased) return
         // Восстанавливаем GL-состояние при необходимости, но не каждый кадр.
-        if (programs == null) {
+        if (needsGlRecreate || programs == null) {
             val now = System.currentTimeMillis()
             if (now - lastGlRecreateMs > 500L) {
                 lastGlRecreateMs = now
                 try {
                     onSurfaceCreated(gl, null)
                 } catch (t: Throwable) {
+                    needsGlRecreate = true
                     DevLog.error("StarSystemRenderer", "GL recreate failed: ${t.message}")
                 }
             }
@@ -3457,6 +3463,7 @@ class StarSystemRenderer(
     fun release() {
         if (isReleased) return
         isReleased = true
+        needsGlRecreate = false
         meshCache.release()
         textureProvider.release()
         programs?.release()
