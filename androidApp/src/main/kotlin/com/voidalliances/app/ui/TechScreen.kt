@@ -649,18 +649,6 @@ private fun TechCard(
     }
 }
 
-private fun formatTechCost(cost: Resources): String {
-    val parts = buildList {
-        if (cost.metal > 0.5) add("${cost.metal.toInt()} MTL")
-        if (cost.gas > 0.5) add("${cost.gas.toInt()} GAS")
-        if (cost.crystals > 0.5) add("${cost.crystals.toInt()} CRY")
-    }
-    return if (parts.isEmpty()) "0" else parts.joinToString(" · ")
-}
-
-private fun formatTechStock(stock: Resources): String =
-    "${stock.metal.toInt()} MTL · ${stock.gas.toInt()} GAS · ${stock.crystals.toInt()} CRY"
-
 private fun formatTechDuration(ms: Long): String {
     val totalSeconds = (ms.coerceAtLeast(0L) + 999L) / 1000L
     val minutes = totalSeconds / 60L

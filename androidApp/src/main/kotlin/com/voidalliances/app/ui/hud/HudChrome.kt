@@ -232,36 +232,6 @@ private val TOP_BUTTON_CHROME_SHAPE = SlantedIconButtonShape(10.dp)
 private const val TOP_BTN_ASSET_ASPECT = 122f / 94f
 
 /** [V62c] Реальный `srcOffset/srcSize` (alpha > 8) PNG верхних кнопок. */
-private fun topButtonSrcRect(asset: Int): Pair<IntOffset, IntSize> = when (asset) {
-    // hud_top_btn_active.png: 164×131, непрозрачный bbox 5..159 × 6..126.
-    HudAssets.TopBtnActive -> IntOffset(5, 6) to IntSize(154, 120)
-    // hud_top_btn_normal/endcap.png: 129×101, bbox 4..126 × 4..98.
-    else -> IntOffset(4, 4) to IntSize(122, 94)
-}
-
-/**
- * [V62c] Оригинальная PNG-подложка верхней кнопки целиком: металлическая
- * рамка и фаски не обрезаются `SlantedIconButtonShape` и не зумируются.
- */
-@Composable
-private fun TopButtonPng(
-    asset: Int,
-    alpha: Float,
-    modifier: Modifier = Modifier,
-) {
-    val image = ImageBitmap.imageResource(asset)
-    Canvas(modifier.graphicsLayer { clip = false }) {
-        val (srcOffset, srcSize) = topButtonSrcRect(asset)
-        drawImage(
-            image = image,
-            srcOffset = srcOffset,
-            srcSize = srcSize,
-            dstOffset = IntOffset.Zero,
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-            alpha = alpha.coerceIn(0f, 1f),
-        )
-    }
-}
 private val TACTICAL_CHIP_SHAPE = ChamferedPanelShape(
     topLeft = 12.dp,
     topRight = 0.dp,
@@ -2345,13 +2315,6 @@ fun UnifiedBottomDock(
             }
         }
     }
-}
-
-/** Иконка режима для шара и крыльев дока. */
-private fun dockIcon(tab: HudTab): Int = when (tab) {
-    HudTab.GALAXY -> HudAssets.ModeGalaxy
-    HudTab.SYSTEM -> HudAssets.ModeSystem
-    HudTab.BASE -> HudAssets.ModeBase
 }
 
 // ---------- Визорные вставки ----------

@@ -59,25 +59,3 @@ internal fun V41HudTopBar(
         maxActions = if (galaxyScreen) 6 else 4,
     )
 }
-
-/**
- * [A1-fix] Бейдж `ПРОТЕКТОРАТ` в правом верхнем углу `СИСТЕМЫ`.
- *
- * На фоне космоса тонкий контур и текст терялись. Здесь добавлены плотная
- * тёмная подложка и более яркая внешняя обводка: бейдж читается на звёздах.
- */
-@Composable
-internal fun SystemProtectorateBadge() {
-    Box(
-        Modifier
-            .background(Color(0xE6080D16), RoundedCornerShape(3.dp))
-            .border(
-                1.4.dp,
-                VisorColors.AccentPrimary.copy(alpha = 0.92f),
-                RoundedCornerShape(3.dp),
-            )
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-    ) {
-        ProtectorateBadge()
-    }
-}

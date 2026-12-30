@@ -997,16 +997,6 @@ private fun ContractActionButton(
     }
 }
 
-@Composable
-private fun BoxDivider() {
-    androidx.compose.foundation.layout.Box(
-        Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(VisorColors.Hairline),
-    )
-}
-
 /**
  * [V62e-4b] Текстовые исправления на стороне показа: старые сохранения
  * могли помнить «ПЕЛЕНГ ТИВИНЫ» и «Пакт Эгиды» в уже выданных контрактах.
@@ -1057,12 +1047,6 @@ private fun brokerTabLabel(broker: NpcBroker): String = when (broker) {
     NpcBroker.XYLAR_HIVE -> "Улей Ксилар"
 }
 
-private fun brokerFaction(broker: NpcBroker): Faction = when (broker) {
-    NpcBroker.AEGIS_UNION -> Faction.AEGIS
-    NpcBroker.VESPERA_PACT -> Faction.VESPERA
-    NpcBroker.XYLAR_HIVE -> Faction.XYLAR
-}
-
 private fun BrokerStanding.cooldownActive(now: Long): Boolean = cooldownUntil > now
 
 private fun standingCooldownSuffix(standing: BrokerStanding, now: Long): String =
@@ -1079,17 +1063,6 @@ private fun Resources.amountOf(resource: ContractResource): Double = when (resou
     ContractResource.METAL -> metal
     ContractResource.GAS -> gas
     ContractResource.CRYSTALS -> crystals
-}
-
-/** Награда компактно: только ненулевые ресурсы. */
-private fun formatResources(resources: Resources): String {
-    val parts = buildList {
-        // [V41a] Компактный вид (`133.9K MTL`): длинная строка не рвёт вёрстку.
-        if (resources.metal > 0.5) add("${formatAmount(resources.metal)} MTL")
-        if (resources.gas > 0.5) add("${formatAmount(resources.gas)} GAS")
-        if (resources.crystals > 0.5) add("${formatAmount(resources.crystals)} CRY")
-    }
-    return if (parts.isEmpty()) "—" else parts.joinToString(" · ")
 }
 
 private fun timeLabel(target: Long, now: Long): String =

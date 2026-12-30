@@ -237,8 +237,6 @@ private fun percent(value: Double): String = "${(value * 100.0).roundToLong()}%"
 
 private fun formatUnits(value: Double): String = String.format(Locale.US, "%.1f", value)
 
-private fun formatMultiplier(value: Double): String = String.format(Locale.US, "%.2f", value)
-
 /** [V67b] Форматирует множитель фракции (`1.0`, `1.15`, `1.07`) как чистый процент (`+0%`, `+15%`, `+7%`). */
 private fun formatMultiplierPercent(multiplier: Double): String {
     val pct = ((multiplier - 1.0) * 100.0).roundToLong()

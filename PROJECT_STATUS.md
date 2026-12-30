@@ -4,11 +4,15 @@
 Лимит файла (`<= 75` строк и `<= 10 240` байт) контролирует `scripts/check_locks.py`.
 
 ## Текущее состояние (`main`)
-- **База `main`:** `2253cfb` (`V67d`) + **`V68`** (балансный проход `core/`: закрыты эксплойты контрактов/разведки/сканера, добавлен 6-часовой детерминированный респавн и ап наград пульсаров, паритет пиратских цитаделей, доктрины видов `8%` и смягчённый `biomeAffinity`, симметрия ИИ-кластеров, логистика `A ↔ B`, единый лимит флагманов по Уровню Командира и ресурсные пакеты вех).
+- **База `main`:** `e07d8f7` (`V68`) + гигиена мёртвого кода `V66–V67` (балансный проход `core/`: закрыты эксплойты контрактов/разведки/сканера, 6-часовой детерминированный респавн и ап наград пульсаров, паритет пиратских цитаделей, доктрины видов `8%` и смягчённый `biomeAffinity`, симметрия ИИ-кластеров, логистика `A ↔ B`, единый лимит флагманов по Уровню Командира и ресурсные пакеты вех).
 - **Активный HUD:** стеклянный пак V63 (`NineSliceImage`, `androidApp/NINE_SLICE_INSETS.txt`), полноэкранные меню (`0.96f × 0.94f`), `HudTunerConfig DEFAULTS_VERSION = 15`, постоянный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`.
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt`.
 
 ## Последние этапы
+- **`[Гигиена V66–V67]` — удаление подтверждённо мёртвого UI/кода и синхронизация `repo-map.md` (без `UNLOCK=`):**
+  - Удалены 3 файла с нулём внешних вызовов: `AdaptiveHudScaffold.kt`, `hud/HudPreview.kt`, `render/PlanetLighting.kt`; из `repo-map.md` убраны их упоминания.
+  - Удалены невызываемые хелперы: `BattleReplayHud.kt` (`defaultLinePoint`, `isAttackerSquad`, `holoUnitPosition`, `bezierPoint`), `ContractsScreen.kt` (`BoxDivider`, `brokerFaction`, `formatResources`), `TechScreen.kt` (`formatTechCost`, `formatTechStock`), `HudChrome.kt` вне `@LOCKED` (`TopButtonPng`, `topButtonSrcRect`, `dockIcon`), `HudChromeBits.kt` (`SystemProtectorateBadge`), `CommanderProfile.kt` (`formatMultiplier`).
+  - Проверки: `test --offline --rerun-tasks`, `-p androidApp compileDebugKotlin --offline`, `git diff --check`, `python scripts/check_locks.py` — все пройдены.
 - **`[V68]` — Баланс-аудит `core/`: закрытие P1-эксплойтов, 6ч респавн пульсаров, доктрины `8%` и паритет ИИ-кластеров (`core/`, без `UNLOCK=`):**
   - **A. Закрытие P1-эксплойтов (`Contracts.kt`, `CommanderProgression.kt`, `MissionResolutionResolver.kt`, `BalanceConfig.kt`, `EventSpawnRules.kt`, `ServerStateHelpers.kt`, `GameStateSeed.kt`):** `REFRESH_WINDOW_MS` 15→60 мин, убран мгновенный авто-рефилл при `issuedCounter > 0`, после `deliver()` выставляется реальный `cooldownUntil` (15–60 мин по тиру/объёму); `RECON` снижен до `2 XP` и `+10 SC` с сохранением телеметрии; `scannerCooldownMs` 120→600 с, `maxActivePerSystem` 5→2, `gasAnomalyReward` 2 400→900 GAS, `ASTEROID_CACHE` 2 500/1 200/400→1 200/600/200.
   - **B. Живые пульсары и паритет цитаделей (`ServerTickResolver.kt`, `ServerStateHelpers.kt`, `GameStateSeed.kt`, `GameState.kt`, `BalanceConfig.kt`):** добавлен детерминированный 6-часовой респавн рейдовых аномалий в `StarClass.PULSAR` (`lastPulsarRespawnAt = 0L` для сейв-совместимости); награды подняты до `Vela X-1` `5 200/2 600/1 300`, `Cygni-PSR` `3 800/1 800/1 000`; базовые награды `PirateCitadelRules` снижены вдвое до `4 500/3 800/1 800`.
