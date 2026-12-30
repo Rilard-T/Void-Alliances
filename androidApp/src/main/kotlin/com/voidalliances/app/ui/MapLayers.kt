@@ -442,7 +442,8 @@ fun GalaxyMapLayer(
             )
             drawGalaxySection5AllianceMembranes(
                 showAlliances, lod, showLabels, bounds, viewRect, w, h, zoom, pan,
-                allianceZones, allianceMembraneShapes, atmosphereCache, reusableZonePath, tuner,
+                allianceZones, allianceMembraneShapes, sysScreenX, sysScreenY,
+                atmosphereCache, reusableZonePath, tuner,
                 safeLeft, safeTop, safeRight, safeBottom, backdropLabels,
             )
             drawGalaxySection6Hyperlanes(

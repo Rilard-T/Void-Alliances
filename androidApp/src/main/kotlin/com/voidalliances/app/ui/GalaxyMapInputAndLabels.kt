@@ -307,28 +307,80 @@ internal fun DrawScope.drawBackdropLabel(
     val effectiveMinTop = if (label.minTopY.isFinite()) maxOf(safeTop, label.minTopY) else safeTop
     val maxTop = (safeBottom - th).coerceAtLeast(effectiveMinTop)
     val baseTop = label.y.coerceIn(effectiveMinTop, maxTop)
+    val maxLeft = (safeRight - tw - screenPad).coerceAtLeast(safeLeft + screenPad)
+    val pinnedNearTop = baseTop <= effectiveMinTop + 1f
+    val isAllianceBadge = label.minTopY.isFinite()
+    var placedLeft = left
+    var placedTop = Float.NaN
     val candL = left - labelPad
     val candR = left + tw + labelPad
-    val pinnedNearTop = baseTop <= effectiveMinTop + 1f
-    var placedTop = Float.NaN
-    for (attempt in 0 until 3) {
-        val deltaY = when (attempt) {
-            0 -> 0f
-            1 -> if (pinnedNearTop) th + 3.dp.toPx() else -(th + 3.dp.toPx())
-            else -> if (pinnedNearTop) (th + 3.dp.toPx()) * 2f else th + 3.dp.toPx()
+    if (isAllianceBadge) {
+        // [V69d] Метка альянса имеет приоритет: перебираем свободные позиции
+        // вокруг clamped-якоря (в safeRect ниже safeTop + 30.dp), а при полной
+        // занятости гарантированно рисуем в фолбэк-якоре, чтобы `◆ AEGS` не терялась.
+        val rowStep = th + 3.dp.toPx()
+        val colStep = maxOf(tw * 0.85f, 28.dp.toPx())
+        var found = false
+        var row = 0
+        while (row < 7 && !found) {
+            val rowDelta = when (row) {
+                0 -> 0f
+                1 -> if (pinnedNearTop) rowStep else -rowStep
+                2 -> if (pinnedNearTop) rowStep * 2f else rowStep
+                3 -> if (pinnedNearTop) rowStep * 3f else -rowStep * 2f
+                4 -> if (pinnedNearTop) rowStep * 4f else rowStep * 2f
+                5 -> if (pinnedNearTop) rowStep * 5f else -rowStep * 3f
+                else -> if (pinnedNearTop) rowStep * 6f else rowStep * 3f
+            }
+            val candT = (baseTop + rowDelta).coerceIn(effectiveMinTop, maxTop)
+            val candB = candT + th
+            var col = 0
+            while (col < 5 && !found) {
+                val colDelta = when (col) {
+                    0 -> 0f
+                    1 -> colStep
+                    2 -> -colStep
+                    3 -> colStep * 2f
+                    else -> -colStep * 2f
+                }
+                val candLeft = (left + colDelta).coerceIn(safeLeft + screenPad, maxLeft)
+                val l = candLeft - labelPad
+                val r = candLeft + tw + labelPad
+                if (!labelCollider.overlaps(l, candT, r, candB)) {
+                    placedLeft = candLeft
+                    placedTop = candT
+                    labelCollider.add(l, candT, r, candB)
+                    found = true
+                }
+                col++
+            }
+            row++
         }
-        val candT = (baseTop + deltaY).coerceIn(effectiveMinTop, maxTop)
-        val candB = candT + th
-        if (!labelCollider.overlaps(candL, candT, candR, candB)) {
-            placedTop = candT
-            labelCollider.add(candL, candT, candR, candB)
-            break
+        if (!found) {
+            placedLeft = left
+            placedTop = baseTop
+            labelCollider.add(candL, baseTop, candR, baseTop + th)
         }
+    } else {
+        for (attempt in 0 until 3) {
+            val deltaY = when (attempt) {
+                0 -> 0f
+                1 -> if (pinnedNearTop) th + 3.dp.toPx() else -(th + 3.dp.toPx())
+                else -> if (pinnedNearTop) (th + 3.dp.toPx()) * 2f else th + 3.dp.toPx()
+            }
+            val candT = (baseTop + deltaY).coerceIn(effectiveMinTop, maxTop)
+            val candB = candT + th
+            if (!labelCollider.overlaps(candL, candT, candR, candB)) {
+                placedTop = candT
+                labelCollider.add(candL, candT, candR, candB)
+                break
+            }
+        }
+        if (!placedTop.isFinite()) return
     }
-    if (!placedTop.isFinite()) return
     drawText(
         textLayoutResult = layout,
         color = label.color,
-        topLeft = Offset(left, placedTop),
+        topLeft = Offset(placedLeft, placedTop),
     )
 }

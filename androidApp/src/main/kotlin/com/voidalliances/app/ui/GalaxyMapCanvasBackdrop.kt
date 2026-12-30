@@ -466,6 +466,8 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
     pan: Offset,
     allianceZones: List<GalaxyAllianceZone>,
     allianceMembraneShapes: Map<String, GalaxyMembraneShape>,
+    sysScreenX: FloatArray,
+    sysScreenY: FloatArray,
     atmosphereCache: GalaxyAtmosphereCache,
     reusableZonePath: Path,
     tuner: HudTunerConfig,
@@ -487,7 +489,26 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
             val p = galaxyProjectPoint(zone.gx, zone.gy, viewRect, zoom, pan, bounds)
             val r = (zone.radius.toFloat() * (spanX + spanY) * 0.5f * zoom).coerceAtLeast(38.dp.toPx())
             val cullR = r * shape.maxRadiusFactor * 1.32f
-            if (!isScreenPointVisible(p.x, p.y, cullR, w, h)) continue
+            // [V69d] Видимые системы альянса и clamped-якорь считаются ДО проверки видимости зоны,
+            // чтобы ушедшая вверх под HUD метка кластера не терялась и имела фолбэк-центроид.
+            var visibleCount = 0
+            var visibleSumX = 0f
+            var visibleSumY = 0f
+            for (s in zone.systemIndices.indices) {
+                val idx = zone.systemIndices[s]
+                if (idx !in sysScreenX.indices || idx !in sysScreenY.indices) continue
+                val sx = sysScreenX[idx]
+                val sy = sysScreenY[idx]
+                if (isScreenPointVisible(sx, sy, 0f, w, h)) {
+                    visibleCount++
+                    visibleSumX += sx
+                    visibleSumY += sy
+                }
+            }
+            val hasVisibleSystem = visibleCount > 0
+            val showAllianceBadge = showAlliances && hasVisibleSystem
+            val zoneCenterVisible = isScreenPointVisible(p.x, p.y, cullR, w, h)
+            if (!zoneCenterVisible && !showAllianceBadge) continue
             val color = zone.color
             val outerGlowBrush = when {
                 zone.own -> atmosphereCache.membraneOuterGlowOwn
@@ -537,29 +558,48 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
                 )
             }
             if (showLabels && lod != GalaxyZoomLod.TACTICAL) {
-                // [V67b/V68b-2] Подпись альянса (`◆ AEGS`, `◆ VESP`, `◆ XYLR`): зажата строго ниже
+                // [V67b/V68b-2/V69d] Подпись альянса (`◆ AEGS`, `◆ VESP`, `◆ XYLR`): зажата строго ниже
                 // верхней полосы ресурсов и пилюли `Термо/FPS` (`safeTop + 30.dp`), а у нижней
-                // кромки поднимается внутрь зоны, не уходя под верхний HUD.
+                // кромки поднимается внутрь зоны, не уходя под верхний HUD. В `АЛЬЯНСЫ` при
+                // невидимом центре зоны якорь берётся по видимому центроиду систем альянса.
                 val minAllianceTop = (safeTop + 30.dp.toPx())
                     .coerceAtMost((safeBottom - 18.dp.toPx()).coerceAtLeast(safeTop))
                 val maxAllianceTop = (safeBottom - 16.dp.toPx()).coerceAtLeast(minAllianceTop)
+                val anchorMargin = 28.dp.toPx()
+                val safeAnchorLeft = (safeLeft + anchorMargin)
+                    .coerceAtMost((safeRight - anchorMargin).coerceAtLeast(safeLeft + anchorMargin))
+                val safeAnchorRight = (safeRight - anchorMargin).coerceAtLeast(safeAnchorLeft)
+                val centerInSafe = zoneCenterVisible &&
+                    p.x >= safeLeft && p.x <= safeRight &&
+                    p.y >= minAllianceTop && p.y <= safeBottom
+                val useVisibleCentroid = showAllianceBadge && !centerInSafe
                 val belowY = p.y + r * 0.64f + 4.dp.toPx()
-                val preferredY = if (belowY + 18.dp.toPx() > safeBottom) {
+                val preferredY = if (useVisibleCentroid) {
+                    visibleSumY / visibleCount.toFloat() + 28.dp.toPx()
+                } else if (belowY + 18.dp.toPx() > safeBottom) {
                     p.y - r * 0.48f
                 } else {
                     belowY
                 }
+                val rawAnchorX = if (useVisibleCentroid) {
+                    visibleSumX / visibleCount.toFloat()
+                } else {
+                    p.x
+                }
+                val anchorX = rawAnchorX.coerceIn(safeAnchorLeft, safeAnchorRight)
                 val safeAllianceY = preferredY.coerceIn(minAllianceTop, maxAllianceTop)
-                backdropLabels.add(
-                    GalaxyBackdropLabel(
-                        text = "◆ ${zone.tag.uppercase(Locale.US)}",
-                        x = p.x.coerceIn(safeLeft + 28.dp.toPx(), safeRight - 28.dp.toPx()),
-                        y = safeAllianceY,
-                        style = atmosphereCache.allianceBackdropStyle,
-                        color = color.copy(alpha = 0.92f),
-                        minTopY = minAllianceTop,
-                    ),
-                )
+                if (isScreenPointVisible(anchorX, safeAllianceY, 0f, w, h) || showAllianceBadge) {
+                    backdropLabels.add(
+                        GalaxyBackdropLabel(
+                            text = "◆ ${zone.tag.uppercase(Locale.US)}",
+                            x = anchorX,
+                            y = safeAllianceY,
+                            style = atmosphereCache.allianceBackdropStyle,
+                            color = color.copy(alpha = 0.92f),
+                            minTopY = minAllianceTop,
+                        ),
+                    )
+                }
             }
         }
     }

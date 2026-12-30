@@ -145,6 +145,7 @@ internal fun rememberGalaxyMapDerivedData(
     }
     val allianceZones = remember(state.alliances, state.planets, state.systems, state.player.id, accent) {
         val byId = state.systems.associateBy { it.id }
+        val indexById = state.systems.withIndex().associate { it.value.id to it.index }
         state.alliances.mapNotNull { alliance ->
             val memberIds = alliance.members
                 .map { it.playerId }
@@ -168,6 +169,7 @@ internal fun rememberGalaxyMapDerivedData(
                 own = isOwn,
                 color = GalaxyAlliancePalette.colorForAlliance(alliance, isOwn, accent),
                 paletteSlot = slot,
+                systemIndices = owned.mapNotNull { indexById[it.id] }.toIntArray(),
             )
         }
     }

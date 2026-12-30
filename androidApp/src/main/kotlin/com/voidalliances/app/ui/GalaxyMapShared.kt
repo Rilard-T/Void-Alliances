@@ -164,6 +164,8 @@ internal data class GalaxyAllianceZone(
     val own: Boolean,
     val color: Color,
     val paletteSlot: Int,
+    /** [V69d] Индексы систем альянса в `state.systems` для фолбэк-якоря метки (0 аллокаций в кадре). */
+    val systemIndices: IntArray = IntArray(0),
 )
 
 /** [V62e-4c] Маршрут летящего флота игрока на карте Галактика (включая цитадели). */
