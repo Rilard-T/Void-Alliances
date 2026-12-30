@@ -4,12 +4,17 @@
 Лимит файла (`<= 75` строк и `<= 10 240` байт) контролирует `scripts/check_locks.py`.
 
 ## Текущее состояние (`main`)
-- **База `main`:** `0d61460` (распил `MapLayers.kt` на модули) + `V69d` (гарантированная видимость `◆ AEGS` в `АЛЬЯНСЫ` и аудит `СТЫЧКИ`), поверх `V69c`/`V69b`.
+- **База `main`:** `4769f62` (`V69d`) + `V69e` (локальные связные кластеры альянсов без глобальных пузырей и clip-safe вёрстка крыльев дока).
 - **Активный HUD:** стеклянный пак V63 (`NineSliceImage`, `androidApp/NINE_SLICE_INSETS.txt`), полноэкранные меню (`0.96f × 0.94f`), `HudTunerConfig DEFAULTS_VERSION = 15`, постоянный док `ГАЛАКТИКА | СИСТЕМА | ИМПЕРИЯ`.
 - **Замки регрессий:** `.agents/locked_files.txt` (`StarSystemRenderer.kt`, `SystemCameraController.kt`, `Shaders.kt`) и `// @LOCKED` в `HudChrome.kt`.
 
 ## Последние этапы
-- **`[V69d]` — гарантированная видимость `◆ AEGS` и аудит `СТЫЧКИ` (`androidApp/`, без `UNLOCK=`):**
+- **`[V69e]` — локальные связные территории альянсов и clip-safe крылья дока (`androidApp/`, без `UNLOCK=`):**
+  - **P1 Зоны альянсов (`GalaxyMapShared.kt`, `GalaxyMapDerivedData.kt`, `GalaxyMapCanvasBackdrop.kt`, `MapLayers.kt`):** вместо одного глобального пузыря на весь альянс владения разбиваются в `remember` на локальные связные компоненты по гиперлиниям (`<= 42f`): `1` звезда → компактный ореол (`HALO`), `2` звезды → капсула вдоль гиперлинии (`CAPSULE`), `3+` без чужих/`SOL` внутри → плотный сглаженный контур (`CONTOUR`, отступ `4.6`), `3+` с чужой звездой/`SOL` внутри оболочки → звёздные ореолы + узкие коридоры по гиперлиниям (`CORRIDORS`). Метки `◆ AEGS / VESP / XYLR` привязаны к столичному или крупнейшему видимому локальному кластеру с сохранением `V69d` `safeRect` + фолбэка `drawBackdropLabel`. 0 новых аллокаций в `Canvas`, порядок слоёв `0 → 12` сохранён.
+  - **P1 Крылья дока (`HudChrome.kt`, вне `@LOCKED`):** убраны `wrapContentHeight(unbounded = true)` и сдвиг `offset(y = +*BottomTrimDp.dp)` внутри обрезанного `.clip(DOCK_*_WING_SHAPE)`; контент размещён через `fillMaxSize()`, `Arrangement.spacedBy(2.dp, Alignment.CenterVertically)`, `padding(top = 2.dp, bottom = 5.dp)` с безопасной иконкой `16..26 dp` (`26 dp` на базовом масштабе) и запасом снизу `>= 5 dp` (текст `>= 8.5 dp` до клипа) при сохранении трапециевидного hit-box и выравнивания с орбом.
+  - **Гигиена:** удалён `docs/MapLayers_decomposition_report.md`.
+  - **Проверки:** `test --offline --rerun-tasks` — **563 PASSED, 0 FAILED**; `-p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL (0 новых предупреждений); `git diff --check` чисто; `python scripts/check_locks.py` OK.
+- **`[V69d]` — гарантированная видимость `◆ AEGS` и аудит `СТЫЧКИ` (`4769f62`, `androidApp/`, без `UNLOCK=`):**
   - **P1 `◆ AEGS` (`GalaxyMapCanvasBackdrop.kt`, `GalaxyMapInputAndLabels.kt`, `GalaxyMapDerivedData.kt`, `GalaxyMapShared.kt`, `MapLayers.kt`):** якорь каждой из 3 меток альянсов зажимается в `safeRect` (`y >= safeTop + 30.dp`, `x` в `safeLeft..safeRight`) до проверки видимости; в `АЛЬЯНСЫ` при невидимом центре зоны берётся центроид видимых систем альянса; `drawBackdropLabel` перебирает свободные позиции и гарантированно рисует метку альянса при занятости коллайдера подписями `KEPLER`/`ORION`/`SIRIUS`. 0 новых аллокаций в `Canvas`, порядок слоёв `0 → 12` сохранён.
   - **`СТЫЧКИ` (`GalaxyMapCanvasEntities.kt` секция `7a`, `GalaxyHudSection.kt`, `GalaxyMapLegend.kt`):** проверены условие `showActivity && !demoMode && aiSkirmishRoutes.isNotEmpty()`, индексы `fromIdx`/`toIdx`, прогресс `departedAtMs..resolvesAtMs` и передача `state.aiSkirmishes.size` в `СТЫЧКИ · N` — логика корректна, правки не потребовались.
   - **Проверки:** `test --offline --rerun-tasks` — **563 PASSED, 0 FAILED**; `-p androidApp compileDebugKotlin --offline` — BUILD SUCCESSFUL (0 новых предупреждений); `git diff --check` чисто; `python scripts/check_locks.py` OK.

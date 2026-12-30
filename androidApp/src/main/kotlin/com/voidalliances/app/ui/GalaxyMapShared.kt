@@ -155,7 +155,39 @@ internal data class GalaxySystemTelemetry(
     val subLabelNear: String,
 )
 
-/** Зона влияния альянса (центр, радиус и палитра в координатах галактики). */
+/** [V69e] Максимальная длина ребра гиперлинии (в координатах галактики) для объединения систем в один локальный кластер альянса. */
+internal const val GALAXY_ALLIANCE_CLUSTER_MAX_EDGE_DIST = 42.0
+
+/** [V69e] Отступ сглаженного контура локального кластера альянса (примерно в 2 раза плотнее прежнего пузыря). */
+internal const val GALAXY_ALLIANCE_CONTOUR_PAD = 4.6
+
+/** [V69e] Геометрический режим локального кластера альянса (предвычисляется в remember, 0 аллокаций в Canvas). */
+internal enum class GalaxyAllianceClusterKind {
+    /** 1 система: плотный компактный круглый ореол вокруг звезды. */
+    HALO,
+    /** 2 системы, соединённые ребром: плотная капсула (stadium) строго вдоль гиперлинии. */
+    CAPSULE,
+    /** 3+ систем без чужих/нейтральных систем и SOL внутри оболочки: компактный сглаженный контур. */
+    CONTOUR,
+    /** 3+ систем, чья выпуклая оболочка задевает чужую систему или SOL: ореолы звёзд + узкие коридоры по гиперлиниям. */
+    CORRIDORS,
+}
+
+/** [V69e] Один локальный связный кластер альянса с предвычисленной геометрией (0 аллокаций в DrawScope). */
+internal class GalaxyAllianceCluster(
+    val kind: GalaxyAllianceClusterKind,
+    val systemIndices: IntArray,
+    val edgeFromIndices: IntArray,
+    val edgeToIndices: IntArray,
+    val contourGx: FloatArray,
+    val contourGy: FloatArray,
+    val gx: Double,
+    val gy: Double,
+    val radius: Double,
+    val hasCapital: Boolean,
+)
+
+/** Зона влияния альянса: набор локальных связных кластеров и палитра (0 аллокаций в кадре). */
 internal data class GalaxyAllianceZone(
     val tag: String,
     val gx: Double,
@@ -166,6 +198,8 @@ internal data class GalaxyAllianceZone(
     val paletteSlot: Int,
     /** [V69d] Индексы систем альянса в `state.systems` для фолбэк-якоря метки (0 аллокаций в кадре). */
     val systemIndices: IntArray = IntArray(0),
+    /** [V69e] Локальные связные кластеры альянса (столичный первый, далее по убыванию размера). */
+    val clusters: List<GalaxyAllianceCluster> = emptyList(),
 )
 
 /** [V62e-4c] Маршрут летящего флота игрока на карте Галактика (включая цитадели). */

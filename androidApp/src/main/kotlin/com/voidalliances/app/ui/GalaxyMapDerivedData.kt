@@ -143,62 +143,6 @@ internal fun rememberGalaxyMapDerivedData(
         }
         result
     }
-    val allianceZones = remember(state.alliances, state.planets, state.systems, state.player.id, accent) {
-        val byId = state.systems.associateBy { it.id }
-        val indexById = state.systems.withIndex().associate { it.value.id to it.index }
-        state.alliances.mapNotNull { alliance ->
-            val memberIds = alliance.members
-                .map { it.playerId }
-                .filter { it.isNotBlank() && !AllianceRules.isPirateId(it) }
-                .toSet()
-            val owned = state.planets
-                .filter { it.ownerId != null && it.ownerId in memberIds }
-                .mapNotNull { byId[it.systemId] }
-                .distinctBy { it.id }
-            if (owned.isEmpty()) return@mapNotNull null
-            val gx = owned.map { it.x }.average()
-            val gy = owned.map { it.y }.average()
-            val radius = owned.maxOf { hypot(it.x - gx, it.y - gy) }.coerceAtLeast(5.0)
-            val isOwn = state.player.id in memberIds
-            val slot = GalaxyAlliancePalette.paletteSlot(alliance)
-            GalaxyAllianceZone(
-                tag = alliance.tag.ifBlank { alliance.name },
-                gx = gx,
-                gy = gy,
-                radius = radius * 1.38,
-                own = isOwn,
-                color = GalaxyAlliancePalette.colorForAlliance(alliance, isOwn, accent),
-                paletteSlot = slot,
-                systemIndices = owned.mapNotNull { indexById[it.id] }.toIntArray(),
-            )
-        }
-    }
-
-    val homeSystemId = remember(state.planets, state.systems) {
-        state.homeSystemIdOf(state.player.id)
-            ?: state.planets.firstOrNull { it.ownerId == state.player.id }?.systemId
-            ?: state.systems.firstOrNull()?.id
-    }
-    val homeTargets = remember(homeSystemId, ownSystemIds) {
-        (listOfNotNull(homeSystemId) + ownSystemIds).distinct()
-    }
-
-    // Порядок подписей: важные системы (выбранная, SOL, чокпоинты, свои, закладки) ставятся первыми.
-    val labelOrder = remember(state.systems, ownSystemIds, homeSystemId, selectedSystemId, bookmarks) {
-        state.systems.sortedWith(
-            compareBy<StarSystem> {
-                when {
-                    it.id == selectedSystemId -> 0
-                    it.id == homeSystemId -> 1
-                    it.checkpoint != HyperCheckpoint.NONE -> 2
-                    it.id in ownSystemIds -> 3
-                    it.id in bookmarks -> 4
-                    else -> 5
-                }
-            }.thenBy { it.id },
-        )
-    }
-
     // Гиперсеть: используем канонические `state.hyperlanes` из ядра (`V66a-1`),
     // а при их отсутствии (демо 300 систем / старый сейв) строим детерминированный граф.
     val hyperlanes = remember(state.systems, state.hyperlanes, systemsById) {
@@ -258,6 +202,40 @@ internal fun rememberGalaxyMapDerivedData(
                 edges.map { (u, v) -> sys[u] to sys[v] }
             }
         }
+    }
+
+    // [V69e] Локальные связные кластеры альянсов (по гиперлиниям <= 42f) без глобальных пузырей.
+    val allianceZones = remember(state.alliances, state.planets, state.systems, hyperlanes, state.player.id, accent) {
+        buildLocalAllianceZones(
+            state = state,
+            hyperlanes = hyperlanes,
+            accent = accent,
+        )
+    }
+
+    val homeSystemId = remember(state.planets, state.systems) {
+        state.homeSystemIdOf(state.player.id)
+            ?: state.planets.firstOrNull { it.ownerId == state.player.id }?.systemId
+            ?: state.systems.firstOrNull()?.id
+    }
+    val homeTargets = remember(homeSystemId, ownSystemIds) {
+        (listOfNotNull(homeSystemId) + ownSystemIds).distinct()
+    }
+
+    // Порядок подписей: важные системы (выбранная, SOL, чокпоинты, свои, закладки) ставятся первыми.
+    val labelOrder = remember(state.systems, ownSystemIds, homeSystemId, selectedSystemId, bookmarks) {
+        state.systems.sortedWith(
+            compareBy<StarSystem> {
+                when {
+                    it.id == selectedSystemId -> 0
+                    it.id == homeSystemId -> 1
+                    it.checkpoint != HyperCheckpoint.NONE -> 2
+                    it.id in ownSystemIds -> 3
+                    it.id in bookmarks -> 4
+                    else -> 5
+                }
+            }.thenBy { it.id },
+        )
     }
 
     val alliedMemberIds = remember(state.alliances, state.player.id) {
@@ -492,4 +470,321 @@ internal fun rememberGalaxyMapDerivedData(
         aiSkirmishDashStroke = aiSkirmishDashStroke,
         aiSkirmishRoutes = aiSkirmishRoutes,
     )
+}
+
+/**
+ * [V69e] Разбивает владения каждого альянса на локальные связные компоненты по гиперлиниям
+ * (длина ребра <= [GALAXY_ALLIANCE_CLUSTER_MAX_EDGE_DIST]) и предвычисляет геометрию каждого
+ * кластера (ореол / капсула / сглаженный контур / коридоры) с запретом накрывать чужие системы и SOL.
+ */
+private fun buildLocalAllianceZones(
+    state: GameState,
+    hyperlanes: List<Pair<StarSystem, StarSystem>>,
+    accent: Color,
+): List<GalaxyAllianceZone> {
+    if (state.alliances.isEmpty() || state.systems.isEmpty()) return emptyList()
+    val byId = state.systems.associateBy { it.id }
+    val indexById = HashMap<String, Int>(state.systems.size * 2)
+    state.systems.forEachIndexed { idx, sys -> indexById[sys.id] = idx }
+
+    // Локальная смежность по гиперлиниям с порогом дистанции <= 42f.
+    val localNeighbors = HashMap<String, MutableList<String>>(state.systems.size * 2)
+    for (i in hyperlanes.indices) {
+        val (a, b) = hyperlanes[i]
+        if (a.id == b.id) continue
+        if (hypot(a.x - b.x, a.y - b.y) <= GALAXY_ALLIANCE_CLUSTER_MAX_EDGE_DIST) {
+            localNeighbors.getOrPut(a.id) { ArrayList(4) }.add(b.id)
+            localNeighbors.getOrPut(b.id) { ArrayList(4) }.add(a.id)
+        }
+    }
+
+    val emptyInt = IntArray(0)
+    val emptyFloat = FloatArray(0)
+
+    return state.alliances.mapNotNull { alliance ->
+        val memberIds = alliance.members
+            .map { it.playerId }
+            .filter { it.isNotBlank() && !AllianceRules.isPirateId(it) }
+            .toSet()
+        val owned = state.planets
+            .filter { it.ownerId != null && it.ownerId in memberIds }
+            .mapNotNull { byId[it.systemId] }
+            .distinctBy { it.id }
+        if (owned.isEmpty()) return@mapNotNull null
+
+        val ownedIds = owned.map { it.id }.toSet()
+        val leaderHomeId = state.homeSystemIdOf(alliance.leaderId)
+        val capitalSystemIds = state.planets
+            .filter {
+                it.ownerId != null && it.ownerId in memberIds &&
+                    (it.capitalFaction != null || it.systemId == leaderHomeId)
+            }
+            .map { it.systemId }
+            .toSet()
+
+        // Связные компоненты (BFS) по локальным гиперлиниям внутри владений альянса.
+        val visited = HashSet<String>(owned.size * 2)
+        val components = ArrayList<List<StarSystem>>(4)
+        for (start in owned) {
+            if (!visited.add(start.id)) continue
+            val queue = ArrayDeque<StarSystem>()
+            val comp = ArrayList<StarSystem>(4)
+            queue.addLast(start)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                comp.add(cur)
+                val nbrs = localNeighbors[cur.id] ?: continue
+                for (nId in nbrs) {
+                    if (nId in ownedIds && visited.add(nId)) {
+                        byId[nId]?.let { queue.addLast(it) }
+                    }
+                }
+            }
+            components.add(comp)
+        }
+
+        val clusters = components.map { comp ->
+            val compIds = comp.map { it.id }.toSet()
+            val compIndices = comp.mapNotNull { indexById[it.id] }.toIntArray()
+            val cx = comp.map { it.x }.average()
+            val cy = comp.map { it.y }.average()
+            val rad = comp.maxOf { hypot(it.x - cx, it.y - cy) }.coerceAtLeast(3.5)
+            val hasCapital = comp.any { it.id in capitalSystemIds }
+
+            // Внутренние неориентированные гиперлинии кластера.
+            val edgeFrom = ArrayList<Int>(comp.size)
+            val edgeTo = ArrayList<Int>(comp.size)
+            val seenEdges = HashSet<Long>(comp.size * 2)
+            for (sys in comp) {
+                val uIdx = indexById[sys.id] ?: continue
+                val nbrs = localNeighbors[sys.id] ?: continue
+                for (nId in nbrs) {
+                    if (nId !in compIds) continue
+                    val vIdx = indexById[nId] ?: continue
+                    val lo = minOf(uIdx, vIdx)
+                    val hi = maxOf(uIdx, vIdx)
+                    val key = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFF_FFFFL)
+                    if (seenEdges.add(key)) {
+                        edgeFrom.add(lo)
+                        edgeTo.add(hi)
+                    }
+                }
+            }
+            val edgeFromArr = if (edgeFrom.isEmpty()) emptyInt else edgeFrom.toIntArray()
+            val edgeToArr = if (edgeTo.isEmpty()) emptyInt else edgeTo.toIntArray()
+
+            when {
+                comp.size == 1 -> GalaxyAllianceCluster(
+                    kind = GalaxyAllianceClusterKind.HALO,
+                    systemIndices = compIndices,
+                    edgeFromIndices = emptyInt,
+                    edgeToIndices = emptyInt,
+                    contourGx = emptyFloat,
+                    contourGy = emptyFloat,
+                    gx = cx,
+                    gy = cy,
+                    radius = rad,
+                    hasCapital = hasCapital,
+                )
+                comp.size == 2 -> {
+                    val u = compIndices[0]
+                    val v = compIndices[1]
+                    GalaxyAllianceCluster(
+                        kind = GalaxyAllianceClusterKind.CAPSULE,
+                        systemIndices = compIndices,
+                        edgeFromIndices = if (edgeFromArr.isNotEmpty()) edgeFromArr else intArrayOf(u),
+                        edgeToIndices = if (edgeToArr.isNotEmpty()) edgeToArr else intArrayOf(v),
+                        contourGx = emptyFloat,
+                        contourGy = emptyFloat,
+                        gx = cx,
+                        gy = cy,
+                        radius = rad,
+                        hasCapital = hasCapital,
+                    )
+                }
+                else -> {
+                    val hull = computeConvexHull2D(comp)
+                    val intrudesForeign = hull.size < 3 || state.systems.any { other ->
+                        other.id !in compIds && isPointInOrNearConvexHull(
+                            px = other.x,
+                            py = other.y,
+                            hull = hull,
+                            pad = GALAXY_ALLIANCE_CONTOUR_PAD,
+                        )
+                    }
+                    if (intrudesForeign) {
+                        GalaxyAllianceCluster(
+                            kind = GalaxyAllianceClusterKind.CORRIDORS,
+                            systemIndices = compIndices,
+                            edgeFromIndices = edgeFromArr,
+                            edgeToIndices = edgeToArr,
+                            contourGx = emptyFloat,
+                            contourGy = emptyFloat,
+                            gx = cx,
+                            gy = cy,
+                            radius = rad,
+                            hasCapital = hasCapital,
+                        )
+                    } else {
+                        val (contourX, contourY) = buildRoundedHullContour(hull, GALAXY_ALLIANCE_CONTOUR_PAD)
+                        GalaxyAllianceCluster(
+                            kind = GalaxyAllianceClusterKind.CONTOUR,
+                            systemIndices = compIndices,
+                            edgeFromIndices = emptyInt,
+                            edgeToIndices = emptyInt,
+                            contourGx = contourX,
+                            contourGy = contourY,
+                            gx = cx,
+                            gy = cy,
+                            radius = rad + GALAXY_ALLIANCE_CONTOUR_PAD,
+                            hasCapital = hasCapital,
+                        )
+                    }
+                }
+            }
+        }.sortedWith(
+            compareByDescending<GalaxyAllianceCluster> { it.hasCapital }
+                .thenByDescending { it.systemIndices.size }
+                .thenBy { it.systemIndices.minOrNull() ?: Int.MAX_VALUE },
+        )
+
+        val primary = clusters.first()
+        val isOwn = state.player.id in memberIds
+        val slot = GalaxyAlliancePalette.paletteSlot(alliance)
+        GalaxyAllianceZone(
+            tag = alliance.tag.ifBlank { alliance.name },
+            gx = primary.gx,
+            gy = primary.gy,
+            radius = primary.radius,
+            own = isOwn,
+            color = GalaxyAlliancePalette.colorForAlliance(alliance, isOwn, accent),
+            paletteSlot = slot,
+            systemIndices = owned.mapNotNull { indexById[it.id] }.toIntArray(),
+            clusters = clusters,
+        )
+    }
+}
+
+/** [V69e] Выпуклая оболочка в порядке против часовой стрелки (Andrew's monotone chain, детерминированно). */
+private fun computeConvexHull2D(points: List<StarSystem>): List<StarSystem> {
+    if (points.size <= 2) return points
+    val sorted = points.sortedWith(compareBy<StarSystem> { it.x }.thenBy { it.y }.thenBy { it.id })
+    fun cross(o: StarSystem, a: StarSystem, b: StarSystem): Double =
+        (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+
+    val lower = ArrayList<StarSystem>(sorted.size)
+    for (p in sorted) {
+        while (lower.size >= 2 && cross(lower[lower.size - 2], lower[lower.size - 1], p) <= 1e-6) {
+            lower.removeAt(lower.size - 1)
+        }
+        lower.add(p)
+    }
+    val upper = ArrayList<StarSystem>(sorted.size)
+    for (i in sorted.indices.reversed()) {
+        val p = sorted[i]
+        while (upper.size >= 2 && cross(upper[upper.size - 2], upper[upper.size - 1], p) <= 1e-6) {
+            upper.removeAt(upper.size - 1)
+        }
+        upper.add(p)
+    }
+    lower.removeAt(lower.size - 1)
+    upper.removeAt(upper.size - 1)
+    lower.addAll(upper)
+    return lower
+}
+
+/** [V69e] Проверяет, попадает ли точка (px, py) внутрь CCW-оболочки [hull] или ближе [pad] к её границе. */
+private fun isPointInOrNearConvexHull(
+    px: Double,
+    py: Double,
+    hull: List<StarSystem>,
+    pad: Double,
+): Boolean {
+    val n = hull.size
+    if (n < 3) return false
+    var inside = true
+    val padSq = pad * pad
+    for (i in 0 until n) {
+        val a = hull[i]
+        val b = hull[(i + 1) % n]
+        val cross = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x)
+        if (cross < -1e-6) inside = false
+        if (pointToSegmentDistSq(px, py, a.x, a.y, b.x, b.y) <= padSq) return true
+    }
+    return inside
+}
+
+private fun pointToSegmentDistSq(
+    px: Double,
+    py: Double,
+    ax: Double,
+    ay: Double,
+    bx: Double,
+    by: Double,
+): Double {
+    val abx = bx - ax
+    val aby = by - ay
+    val lenSq = abx * abx + aby * aby
+    if (lenSq <= 1e-9) {
+        val dx = px - ax
+        val dy = py - ay
+        return dx * dx + dy * dy
+    }
+    val t = (((px - ax) * abx + (py - ay) * aby) / lenSq).coerceIn(0.0, 1.0)
+    val projX = ax + t * abx
+    val projY = ay + t * aby
+    val dx = px - projX
+    val dy = py - projY
+    return dx * dx + dy * dy
+}
+
+/**
+ * [V69e] Строит компактный скруглённый внешний контур вокруг CCW-оболочки [hull]
+ * с равномерным отступом [pad] (3 точки на каждую вершину: prevNormal, биссектриса, nextNormal).
+ */
+private fun buildRoundedHullContour(
+    hull: List<StarSystem>,
+    pad: Double,
+): Pair<FloatArray, FloatArray> {
+    val n = hull.size
+    val outX = FloatArray(n * 3)
+    val outY = FloatArray(n * 3)
+    for (i in 0 until n) {
+        val prev = hull[(i - 1 + n) % n]
+        val curr = hull[i]
+        val next = hull[(i + 1) % n]
+
+        // Для CCW-оболочки правая нормаль (dy, -dx) направлена строго наружу.
+        val e1x = curr.x - prev.x
+        val e1y = curr.y - prev.y
+        val l1 = hypot(e1x, e1y).coerceAtLeast(1e-6)
+        val n1x = e1y / l1
+        val n1y = -e1x / l1
+
+        val e2x = next.x - curr.x
+        val e2y = next.y - curr.y
+        val l2 = hypot(e2x, e2y).coerceAtLeast(1e-6)
+        val n2x = e2y / l2
+        val n2y = -e2x / l2
+
+        var bx = n1x + n2x
+        var by = n1y + n2y
+        val bl = hypot(bx, by)
+        if (bl > 1e-6) {
+            bx /= bl
+            by /= bl
+        } else {
+            bx = n1x
+            by = n1y
+        }
+
+        val base = i * 3
+        outX[base] = (curr.x + n1x * pad).toFloat()
+        outY[base] = (curr.y + n1y * pad).toFloat()
+        outX[base + 1] = (curr.x + bx * pad).toFloat()
+        outY[base + 1] = (curr.y + by * pad).toFloat()
+        outX[base + 2] = (curr.x + n2x * pad).toFloat()
+        outY[base + 2] = (curr.y + n2y * pad).toFloat()
+    }
+    return outX to outY
 }

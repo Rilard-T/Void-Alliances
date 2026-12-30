@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.hypot
 import androidx.compose.ui.text.TextMeasurer
 import com.voidalliances.app.ui.hud.HudTunerConfig
 
@@ -465,7 +466,6 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
     zoom: Float,
     pan: Offset,
     allianceZones: List<GalaxyAllianceZone>,
-    allianceMembraneShapes: Map<String, GalaxyMembraneShape>,
     sysScreenX: FloatArray,
     sysScreenY: FloatArray,
     atmosphereCache: GalaxyAtmosphereCache,
@@ -477,38 +477,25 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
     safeBottom: Float,
     backdropLabels: ArrayList<GalaxyBackdropLabel>,
 ) {
-    // --- 5. Органические мембраны 3 смешанных ИИ-альянсов и альянса игрока ---
+    // --- 5. [V69e] Локальные связные территории альянсов (ореол / капсула / контур / коридоры) ---
+    // Никаких глобальных пузырей поверх SOL и чужих систем; 0 новых аллокаций в DrawScope.
     if (showAlliances || lod == GalaxyZoomLod.MACRO) {
         val borderAlpha = tuner.galaxyBorderAlpha.coerceIn(0f, 1f)
-        val allianceModeBoost = if (showAlliances) 0.66f else 0.56f
+        val allianceModeBoost = if (showAlliances) 0.72f else 0.56f
         val spanX = (0.60f * w) / (bounds[1] - bounds[0]).toFloat().coerceAtLeast(1e-3f)
         val spanY = (0.50f * h) / (bounds[3] - bounds[2]).toFloat().coerceAtLeast(1e-3f)
+        val avgSpan = (spanX + spanY) * 0.5f
+        val clusterDensityScale = 1f / (1f + 0.0046f * (sysScreenX.size - 12).coerceAtLeast(0))
+        val starHaloR = (26.dp.toPx() * clusterDensityScale *
+            zoom.coerceIn(0.70f, 2.25f) * tuner.galaxyNodeScale.coerceIn(0.6f, 1.8f))
+            .coerceIn(13.dp.toPx(), 42.dp.toPx())
+        val capsuleR = (starHaloR * 0.78f).coerceIn(10.dp.toPx(), 32.dp.toPx())
+        val corridorR = (starHaloR * 0.44f).coerceIn(6.dp.toPx(), 18.dp.toPx())
+
         for (i in allianceZones.indices) {
             val zone = allianceZones[i]
-            val shape = allianceMembraneShapes[zone.tag] ?: continue
-            val p = galaxyProjectPoint(zone.gx, zone.gy, viewRect, zoom, pan, bounds)
-            val r = (zone.radius.toFloat() * (spanX + spanY) * 0.5f * zoom).coerceAtLeast(38.dp.toPx())
-            val cullR = r * shape.maxRadiusFactor * 1.32f
-            // [V69d] Видимые системы альянса и clamped-якорь считаются ДО проверки видимости зоны,
-            // чтобы ушедшая вверх под HUD метка кластера не терялась и имела фолбэк-центроид.
-            var visibleCount = 0
-            var visibleSumX = 0f
-            var visibleSumY = 0f
-            for (s in zone.systemIndices.indices) {
-                val idx = zone.systemIndices[s]
-                if (idx !in sysScreenX.indices || idx !in sysScreenY.indices) continue
-                val sx = sysScreenX[idx]
-                val sy = sysScreenY[idx]
-                if (isScreenPointVisible(sx, sy, 0f, w, h)) {
-                    visibleCount++
-                    visibleSumX += sx
-                    visibleSumY += sy
-                }
-            }
-            val hasVisibleSystem = visibleCount > 0
-            val showAllianceBadge = showAlliances && hasVisibleSystem
-            val zoneCenterVisible = isScreenPointVisible(p.x, p.y, cullR, w, h)
-            if (!zoneCenterVisible && !showAllianceBadge) continue
+            val clusters = zone.clusters
+            if (clusters.isEmpty()) continue
             val color = zone.color
             val outerGlowBrush = when {
                 zone.own -> atmosphereCache.membraneOuterGlowOwn
@@ -522,46 +509,239 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
                     atmosphereCache.membraneFillAi[zone.paletteSlot]
                 else -> atmosphereCache.membraneFillRival
             }
-            withTransform({
-                translate(left = p.x, top = p.y)
-                scale(scaleX = r * 1.24f, scaleY = r * 1.16f, pivot = Offset.Zero)
-            }) {
-                drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = allianceModeBoost)
+
+            // Выбираем лучший видимый локальный кластер для метки `◆ TAG`:
+            // `clusters` уже отсортирован [столичный первый, далее крупнейшие].
+            var anchorCluster: GalaxyAllianceCluster? = null
+            var anchorVisCount = 0
+            var anchorVisSumX = 0f
+            var anchorVisSumY = 0f
+
+            for (c in clusters.indices) {
+                val cluster = clusters[c]
+                var visCount = 0
+                var visSumX = 0f
+                var visSumY = 0f
+                val sysIdx = cluster.systemIndices
+                for (s in sysIdx.indices) {
+                    val idx = sysIdx[s]
+                    if (idx !in sysScreenX.indices || idx !in sysScreenY.indices) continue
+                    val sx = sysScreenX[idx]
+                    val sy = sysScreenY[idx]
+                    if (isScreenPointVisible(sx, sy, 0f, w, h)) {
+                        visCount++
+                        visSumX += sx
+                        visSumY += sy
+                    }
+                }
+                if (anchorCluster == null && visCount > 0) {
+                    anchorCluster = cluster
+                    anchorVisCount = visCount
+                    anchorVisSumX = visSumX
+                    anchorVisSumY = visSumY
+                }
+
+                when (cluster.kind) {
+                    GalaxyAllianceClusterKind.HALO -> {
+                        if (sysIdx.isEmpty()) continue
+                        val idx = sysIdx[0]
+                        if (idx !in sysScreenX.indices || idx !in sysScreenY.indices) continue
+                        val px = sysScreenX[idx]
+                        val py = sysScreenY[idx]
+                        if (!isScreenPointVisible(px, py, starHaloR * 1.35f, w, h)) continue
+                        withTransform({
+                            translate(left = px, top = py)
+                            scale(scaleX = starHaloR * 1.24f, scaleY = starHaloR * 1.18f, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = 0.62f * allianceModeBoost)
+                        }
+                        withTransform({
+                            translate(left = px, top = py)
+                            scale(scaleX = starHaloR, scaleY = starHaloR, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(brush = fillBrush, radius = 1f, center = Offset.Zero, alpha = 0.72f * allianceModeBoost)
+                        }
+                        if (borderAlpha > 0.02f) {
+                            val center = Offset(px, py)
+                            drawCircle(
+                                color = color.copy(alpha = 0.10f * borderAlpha * allianceModeBoost),
+                                radius = starHaloR,
+                                center = center,
+                                style = atmosphereCache.membraneOuterGlowStroke,
+                            )
+                            drawCircle(
+                                color = color.copy(alpha = 0.20f * borderAlpha * allianceModeBoost),
+                                radius = starHaloR,
+                                center = center,
+                                style = atmosphereCache.membraneMidGlowStroke,
+                            )
+                            drawCircle(
+                                color = color.copy(alpha = 0.52f * borderAlpha * allianceModeBoost),
+                                radius = starHaloR,
+                                center = center,
+                                style = atmosphereCache.membraneRimStroke,
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.18f * borderAlpha * allianceModeBoost),
+                                radius = starHaloR,
+                                center = center,
+                                style = atmosphereCache.membraneCoreStroke,
+                            )
+                        }
+                    }
+
+                    GalaxyAllianceClusterKind.CAPSULE -> {
+                        if (cluster.edgeFromIndices.isEmpty() || cluster.edgeToIndices.isEmpty()) continue
+                        val u = cluster.edgeFromIndices[0]
+                        val v = cluster.edgeToIndices[0]
+                        if (u !in sysScreenX.indices || v !in sysScreenX.indices) continue
+                        val x1 = sysScreenX[u]
+                        val y1 = sysScreenY[u]
+                        val x2 = sysScreenX[v]
+                        val y2 = sysScreenY[v]
+                        if (!isGalaxySegmentVisible(x1, y1, x2, y2, w, h, capsuleR * 1.6f)) continue
+                        buildAllianceCapsulePath(x1, y1, x2, y2, capsuleR, reusableZonePath)
+                        withTransform({
+                            translate(left = x1, top = y1)
+                            scale(scaleX = starHaloR * 1.05f, scaleY = starHaloR * 1.05f, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = 0.42f * allianceModeBoost)
+                        }
+                        withTransform({
+                            translate(left = x2, top = y2)
+                            scale(scaleX = starHaloR * 1.05f, scaleY = starHaloR * 1.05f, pivot = Offset.Zero)
+                        }) {
+                            drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = 0.42f * allianceModeBoost)
+                        }
+                        drawPath(
+                            path = reusableZonePath,
+                            color = color.copy(alpha = 0.14f * allianceModeBoost),
+                        )
+                        if (borderAlpha > 0.02f) {
+                            drawAllianceContourStrokes(
+                                path = reusableZonePath,
+                                color = color,
+                                borderAlpha = borderAlpha,
+                                allianceModeBoost = allianceModeBoost,
+                                atmosphereCache = atmosphereCache,
+                            )
+                        }
+                    }
+
+                    GalaxyAllianceClusterKind.CONTOUR -> {
+                        if (cluster.contourGx.size < 3) continue
+                        val p = galaxyProjectPoint(cluster.gx, cluster.gy, viewRect, zoom, pan, bounds)
+                        val boundR = (cluster.radius.toFloat() * avgSpan * zoom) + starHaloR * 1.4f
+                        if (!isScreenPointVisible(p.x, p.y, boundR, w, h)) continue
+                        buildAllianceSmoothContourPath(
+                            contourGx = cluster.contourGx,
+                            contourGy = cluster.contourGy,
+                            viewRect = viewRect,
+                            zoom = zoom,
+                            pan = pan,
+                            bounds = bounds,
+                            outPath = reusableZonePath,
+                        )
+                        for (s in sysIdx.indices) {
+                            val idx = sysIdx[s]
+                            if (idx !in sysScreenX.indices) continue
+                            val sx = sysScreenX[idx]
+                            val sy = sysScreenY[idx]
+                            if (!isScreenPointVisible(sx, sy, starHaloR * 1.2f, w, h)) continue
+                            withTransform({
+                                translate(left = sx, top = sy)
+                                scale(scaleX = starHaloR, scaleY = starHaloR, pivot = Offset.Zero)
+                            }) {
+                                drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = 0.36f * allianceModeBoost)
+                            }
+                        }
+                        drawPath(
+                            path = reusableZonePath,
+                            color = color.copy(alpha = 0.14f * allianceModeBoost),
+                        )
+                        if (borderAlpha > 0.02f) {
+                            drawAllianceContourStrokes(
+                                path = reusableZonePath,
+                                color = color,
+                                borderAlpha = borderAlpha,
+                                allianceModeBoost = allianceModeBoost,
+                                atmosphereCache = atmosphereCache,
+                            )
+                        }
+                    }
+
+                    GalaxyAllianceClusterKind.CORRIDORS -> {
+                        val edgeFrom = cluster.edgeFromIndices
+                        val edgeTo = cluster.edgeToIndices
+                        for (e in edgeFrom.indices) {
+                            val u = edgeFrom[e]
+                            val v = edgeTo[e]
+                            if (u !in sysScreenX.indices || v !in sysScreenX.indices) continue
+                            val x1 = sysScreenX[u]
+                            val y1 = sysScreenY[u]
+                            val x2 = sysScreenX[v]
+                            val y2 = sysScreenY[v]
+                            if (!isGalaxySegmentVisible(x1, y1, x2, y2, w, h, corridorR * 1.6f)) continue
+                            buildAllianceCapsulePath(x1, y1, x2, y2, corridorR, reusableZonePath)
+                            drawPath(
+                                path = reusableZonePath,
+                                color = color.copy(alpha = 0.13f * allianceModeBoost),
+                            )
+                            if (borderAlpha > 0.02f) {
+                                drawPath(
+                                    path = reusableZonePath,
+                                    color = color.copy(alpha = 0.34f * borderAlpha * allianceModeBoost),
+                                    style = atmosphereCache.membraneRimStroke,
+                                )
+                            }
+                        }
+                        val nodeR = starHaloR * 0.90f
+                        for (s in sysIdx.indices) {
+                            val idx = sysIdx[s]
+                            if (idx !in sysScreenX.indices) continue
+                            val sx = sysScreenX[idx]
+                            val sy = sysScreenY[idx]
+                            if (!isScreenPointVisible(sx, sy, nodeR * 1.3f, w, h)) continue
+                            withTransform({
+                                translate(left = sx, top = sy)
+                                scale(scaleX = nodeR * 1.18f, scaleY = nodeR * 1.18f, pivot = Offset.Zero)
+                            }) {
+                                drawCircle(brush = outerGlowBrush, radius = 1f, center = Offset.Zero, alpha = 0.50f * allianceModeBoost)
+                            }
+                            withTransform({
+                                translate(left = sx, top = sy)
+                                scale(scaleX = nodeR, scaleY = nodeR, pivot = Offset.Zero)
+                            }) {
+                                drawCircle(brush = fillBrush, radius = 1f, center = Offset.Zero, alpha = 0.64f * allianceModeBoost)
+                            }
+                            if (borderAlpha > 0.02f) {
+                                val center = Offset(sx, sy)
+                                drawCircle(
+                                    color = color.copy(alpha = 0.48f * borderAlpha * allianceModeBoost),
+                                    radius = nodeR,
+                                    center = center,
+                                    style = atmosphereCache.membraneRimStroke,
+                                )
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.16f * borderAlpha * allianceModeBoost),
+                                    radius = nodeR,
+                                    center = center,
+                                    style = atmosphereCache.membraneCoreStroke,
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            withTransform({
-                translate(left = p.x, top = p.y)
-                scale(scaleX = r, scaleY = r, pivot = Offset.Zero)
-            }) {
-                drawPath(path = shape.unitPath, brush = fillBrush, alpha = 0.82f * allianceModeBoost)
-            }
-            if (borderAlpha > 0.02f) {
-                val organic = shape.buildScreenPath(p, r, reusableZonePath)
-                drawPath(
-                    path = organic,
-                    color = color.copy(alpha = 0.07f * borderAlpha * allianceModeBoost),
-                    style = atmosphereCache.membraneOuterGlowStroke,
-                )
-                drawPath(
-                    path = organic,
-                    color = color.copy(alpha = 0.14f * borderAlpha * allianceModeBoost),
-                    style = atmosphereCache.membraneMidGlowStroke,
-                )
-                drawPath(
-                    path = organic,
-                    color = color.copy(alpha = 0.46f * borderAlpha * allianceModeBoost),
-                    style = atmosphereCache.membraneRimStroke,
-                )
-                drawPath(
-                    path = organic,
-                    color = Color.White.copy(alpha = 0.16f * borderAlpha * allianceModeBoost),
-                    style = atmosphereCache.membraneCoreStroke,
-                )
-            }
-            if (showLabels && lod != GalaxyZoomLod.TACTICAL) {
-                // [V67b/V68b-2/V69d] Подпись альянса (`◆ AEGS`, `◆ VESP`, `◆ XYLR`): зажата строго ниже
-                // верхней полосы ресурсов и пилюли `Термо/FPS` (`safeTop + 30.dp`), а у нижней
-                // кромки поднимается внутрь зоны, не уходя под верхний HUD. В `АЛЬЯНСЫ` при
-                // невидимом центре зоны якорь берётся по видимому центроиду систем альянса.
+
+            if (showLabels && lod != GalaxyZoomLod.TACTICAL && anchorCluster != null) {
+                // [V67b/V68b-2/V69d/V69e] Подпись альянса (`◆ AEGS`, `◆ VESP`, `◆ XYLR`):
+                // привязана к столичному или крупнейшему видимому локальному кластеру, зажата в safeRect
+                // ниже верхней полосы и `Термо/FPS` (`safeTop + 30.dp`) с гарантированным фолбэком.
+                val showAllianceBadge = showAlliances && anchorVisCount > 0
+                val p = galaxyProjectPoint(anchorCluster.gx, anchorCluster.gy, viewRect, zoom, pan, bounds)
+                val r = maxOf(anchorCluster.radius.toFloat() * avgSpan * zoom, starHaloR)
+                val clusterCenterVisible = isScreenPointVisible(p.x, p.y, r * 1.2f, w, h)
                 val minAllianceTop = (safeTop + 30.dp.toPx())
                     .coerceAtMost((safeBottom - 18.dp.toPx()).coerceAtLeast(safeTop))
                 val maxAllianceTop = (safeBottom - 16.dp.toPx()).coerceAtLeast(minAllianceTop)
@@ -569,20 +749,20 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
                 val safeAnchorLeft = (safeLeft + anchorMargin)
                     .coerceAtMost((safeRight - anchorMargin).coerceAtLeast(safeLeft + anchorMargin))
                 val safeAnchorRight = (safeRight - anchorMargin).coerceAtLeast(safeAnchorLeft)
-                val centerInSafe = zoneCenterVisible &&
+                val centerInSafe = clusterCenterVisible &&
                     p.x >= safeLeft && p.x <= safeRight &&
                     p.y >= minAllianceTop && p.y <= safeBottom
                 val useVisibleCentroid = showAllianceBadge && !centerInSafe
-                val belowY = p.y + r * 0.64f + 4.dp.toPx()
+                val belowY = p.y + r * 0.72f + 6.dp.toPx()
                 val preferredY = if (useVisibleCentroid) {
-                    visibleSumY / visibleCount.toFloat() + 28.dp.toPx()
+                    anchorVisSumY / anchorVisCount.toFloat() + 26.dp.toPx()
                 } else if (belowY + 18.dp.toPx() > safeBottom) {
-                    p.y - r * 0.48f
+                    p.y - r * 0.56f
                 } else {
                     belowY
                 }
                 val rawAnchorX = if (useVisibleCentroid) {
-                    visibleSumX / visibleCount.toFloat()
+                    anchorVisSumX / anchorVisCount.toFloat()
                 } else {
                     p.x
                 }
@@ -603,6 +783,155 @@ internal fun DrawScope.drawGalaxySection5AllianceMembranes(
             }
         }
     }
+}
+
+private fun DrawScope.drawAllianceContourStrokes(
+    path: Path,
+    color: Color,
+    borderAlpha: Float,
+    allianceModeBoost: Float,
+    atmosphereCache: GalaxyAtmosphereCache,
+) {
+    drawPath(
+        path = path,
+        color = color.copy(alpha = 0.08f * borderAlpha * allianceModeBoost),
+        style = atmosphereCache.membraneOuterGlowStroke,
+    )
+    drawPath(
+        path = path,
+        color = color.copy(alpha = 0.16f * borderAlpha * allianceModeBoost),
+        style = atmosphereCache.membraneMidGlowStroke,
+    )
+    drawPath(
+        path = path,
+        color = color.copy(alpha = 0.50f * borderAlpha * allianceModeBoost),
+        style = atmosphereCache.membraneRimStroke,
+    )
+    drawPath(
+        path = path,
+        color = Color.White.copy(alpha = 0.18f * borderAlpha * allianceModeBoost),
+        style = atmosphereCache.membraneCoreStroke,
+    )
+}
+
+/**
+ * [V69e] Строит капсулу (stadium) вокруг отрезка (x1, y1)-(x2, y2) радиуса [r]
+ * в переиспользуемый [outPath] через кубические полуокружности (0 аллокаций).
+ */
+private fun buildAllianceCapsulePath(
+    x1: Float,
+    y1: Float,
+    x2: Float,
+    y2: Float,
+    r: Float,
+    outPath: Path,
+) {
+    outPath.reset()
+    val dx = x2 - x1
+    val dy = y2 - y1
+    val len = hypot(dx, dy)
+    val k = 0.5522848f * r
+    if (len < 0.5f) {
+        outPath.moveTo(x1 + r, y1)
+        outPath.cubicTo(x1 + r, y1 + k, x1 + k, y1 + r, x1, y1 + r)
+        outPath.cubicTo(x1 - k, y1 + r, x1 - r, y1 + k, x1 - r, y1)
+        outPath.cubicTo(x1 - r, y1 - k, x1 - k, y1 - r, x1, y1 - r)
+        outPath.cubicTo(x1 + k, y1 - r, x1 + r, y1 - k, x1 + r, y1)
+        outPath.close()
+        return
+    }
+    val ux = dx / len
+    val uy = dy / len
+    val nx = -uy
+    val ny = ux
+    val nrX = nx * r
+    val nrY = ny * r
+    val urX = ux * r
+    val urY = uy * r
+    val nkX = nx * k
+    val nkY = ny * k
+    val ukX = ux * k
+    val ukY = uy * k
+
+    outPath.moveTo(x1 + nrX, y1 + nrY)
+    outPath.lineTo(x2 + nrX, y2 + nrY)
+    // Полуокружность вокруг (x2, y2): +n -> +u -> -n
+    outPath.cubicTo(
+        x2 + nrX + ukX, y2 + nrY + ukY,
+        x2 + urX + nkX, y2 + urY + nkY,
+        x2 + urX, y2 + urY,
+    )
+    outPath.cubicTo(
+        x2 + urX - nkX, y2 + urY - nkY,
+        x2 - nrX + ukX, y2 - nrY + ukY,
+        x2 - nrX, y2 - nrY,
+    )
+    outPath.lineTo(x1 - nrX, y1 - nrY)
+    // Полуокружность вокруг (x1, y1): -n -> -u -> +n
+    outPath.cubicTo(
+        x1 - nrX - ukX, y1 - nrY - ukY,
+        x1 - urX - nkX, y1 - urY - nkY,
+        x1 - urX, y1 - urY,
+    )
+    outPath.cubicTo(
+        x1 - urX + nkX, y1 - urY + nkY,
+        x1 + nrX - ukX, y1 + nrY - ukY,
+        x1 + nrX, y1 + nrY,
+    )
+    outPath.close()
+}
+
+/**
+ * [V69e] Проецирует предвычисленный скруглённый контур кластера в экранные координаты
+ * и строит замкнутый C¹-сплайн (квадратичный по серединам) в [outPath] без аллокаций.
+ */
+private fun buildAllianceSmoothContourPath(
+    contourGx: FloatArray,
+    contourGy: FloatArray,
+    viewRect: Rect,
+    zoom: Float,
+    pan: Offset,
+    bounds: DoubleArray,
+    outPath: Path,
+) {
+    outPath.reset()
+    val n = contourGx.size
+    if (n < 3) return
+    val projPadX = viewRect.width * GALAXY_CLUSTER_PAD
+    val projPadY = viewRect.height * GALAXY_CLUSTER_PAD
+    val projSpanW = viewRect.width - 2f * projPadX
+    val projSpanH = viewRect.height - 2f * projPadY
+    val projCx = viewRect.left + viewRect.width * 0.5f
+    val projCy = viewRect.top + viewRect.height * 0.5f
+    val invSpanGx = 1.0 / (bounds[1] - bounds[0]).coerceAtLeast(1e-3)
+    val invSpanGy = 1.0 / (bounds[3] - bounds[2]).coerceAtLeast(1e-3)
+
+    fun projX(gx: Float): Float {
+        val nx = ((gx.toDouble() - bounds[0]) * invSpanGx).toFloat()
+        val baseX = viewRect.left + projPadX + nx * projSpanW
+        return projCx + (baseX - projCx) * zoom + pan.x
+    }
+
+    fun projY(gy: Float): Float {
+        val ny = ((gy.toDouble() - bounds[2]) * invSpanGy).toFloat()
+        val baseY = viewRect.top + projPadY + ny * projSpanH
+        return projCy + (baseY - projCy) * zoom + pan.y
+    }
+
+    val lastX = projX(contourGx[n - 1])
+    val lastY = projY(contourGy[n - 1])
+    var currX = projX(contourGx[0])
+    var currY = projY(contourGy[0])
+    outPath.moveTo((lastX + currX) * 0.5f, (lastY + currY) * 0.5f)
+    for (k in 0 until n) {
+        val nextIdx = if (k + 1 < n) k + 1 else 0
+        val nextX = projX(contourGx[nextIdx])
+        val nextY = projY(contourGy[nextIdx])
+        outPath.quadraticTo(currX, currY, (currX + nextX) * 0.5f, (currY + nextY) * 0.5f)
+        currX = nextX
+        currY = nextY
+    }
+    outPath.close()
 }
 
 internal fun DrawScope.drawGalaxySection6Hyperlanes(

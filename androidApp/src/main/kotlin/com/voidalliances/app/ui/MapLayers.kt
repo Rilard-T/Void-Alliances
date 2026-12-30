@@ -245,9 +245,6 @@ fun GalaxyMapLayer(
     val systemMembraneShapes = remember(state.systems) {
         state.systems.associate { s -> s.id to createOrganicMembraneShape(s.id, controlPoints = 10) }
     }
-    val allianceMembraneShapes = remember(allianceZones) {
-        allianceZones.associate { z -> z.tag to createOrganicMembraneShape("alliance:${z.tag}", controlPoints = 11) }
-    }
     val reusableLabelCollider = remember { GalaxyLabelCollider(96) }
     val reusableBackdropLabels = remember { ArrayList<GalaxyBackdropLabel>(16) }
     val reusableZonePath = remember { Path() }
@@ -442,7 +439,7 @@ fun GalaxyMapLayer(
             )
             drawGalaxySection5AllianceMembranes(
                 showAlliances, lod, showLabels, bounds, viewRect, w, h, zoom, pan,
-                allianceZones, allianceMembraneShapes, sysScreenX, sysScreenY,
+                allianceZones, sysScreenX, sysScreenY,
                 atmosphereCache, reusableZonePath, tuner,
                 safeLeft, safeTop, safeRight, safeBottom, backdropLabels,
             )

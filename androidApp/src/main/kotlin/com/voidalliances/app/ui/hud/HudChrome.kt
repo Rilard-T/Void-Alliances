@@ -1522,9 +1522,6 @@ private fun HomeDirectionPointer(
 }
 private const val DOCK_ORB_GLOW_FACTOR = 1.04f
 private const val DOCK_LABEL_BOTTOM_DP = 5f
-
-/** [V61] Базовый подъём иконок/подписей дока (плюс ползунки `iconOffsetY/textOffsetY`). */
-private const val DOCK_CONTENT_LIFT_DP = 3f
 private const val DOCK_ORB_LABEL_CLEARANCE_DP = 2f
 
 /** Внешний радиус свечения шара дока в dp HUD-масштаба. */
@@ -1641,7 +1638,7 @@ private fun DockWingPart(
             modifier = Modifier
                 .matchParentSize()
                 .clip(clipShape),
-            contentAlignment = Alignment.BottomCenter,
+            contentAlignment = Alignment.Center,
         ) {
             if (image != null) {
                 Canvas(Modifier.matchParentSize()) {
@@ -1849,6 +1846,10 @@ fun UnifiedBottomDock(
             } else {
                 0f
             }
+            val leftSafeIconDp = minOf(
+                leftWingIconDp.value,
+                (leftVisibleH - 34f).coerceIn(16f, 26f),
+            ).coerceIn(16f, 26f).dp
             DockWingPart(
                 image = leftWingImage,
                 srcOffset = IntOffset(0, DOCK_WING_SRC_TOP_PX),
@@ -1866,27 +1867,26 @@ fun UnifiedBottomDock(
                         .tunerTarget(TunerTarget.DOCK_LEFT_WING),
                     onClick = { onSelect(HudTab.GALAXY) },
                 ) {
+                    // [V69e] Строго внутри видимой трапеции без unbounded/offset(y) вниз:
+                    // иконка (~24..26 dp) + однострочная подпись + индикатор с запасом >= 5 dp снизу внутри clip.
                     Column(
                         Modifier
-                            .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                            .offset(y = leftBottomTrimDp.dp)
+                            .fillMaxSize()
                             .padding(
-                            start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
-                            end = leftWingTune.paddingH.coerceAtLeast(0f).dp,
-                            bottom = DOCK_LABEL_BOTTOM_DP.dp,
-                        ),
+                                start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
+                                end = leftWingTune.paddingH.coerceAtLeast(0f).dp,
+                                top = 2.dp,
+                                bottom = 5.dp,
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(
-                            (4f + leftWingTune.gap).coerceAtLeast(0f).dp,
-                        ),
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         HudAssetIcon(
                             HudAssets.ModeGalaxy,
-                            leftWingIconDp,
+                            leftSafeIconDp,
                             alpha = if (galaxyActive) 1f else 0.78f,
                             modifier = Modifier.offset(
                                 x = (leftWingTune.iconOffsetX + leftWingTune.contentOffsetX).dp,
-                                y = (-(DOCK_CONTENT_LIFT_DP + 1f + leftWingTune.iconOffsetY + leftWingTune.contentOffsetY)).dp,
                             ),
                         )
                         ChromeLabel(
@@ -1896,7 +1896,6 @@ fun UnifiedBottomDock(
                             scale = leftWingLabelScale,
                             modifier = Modifier.offset(
                                 x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
-                                y = (-(DOCK_CONTENT_LIFT_DP + leftWingTune.textOffsetY + leftWingTune.contentOffsetY)).dp,
                             ),
                         )
                         // [V65f] Фиксированный слот 1.5 dp под индикатором: высота Column
@@ -1905,7 +1904,6 @@ fun UnifiedBottomDock(
                             Modifier
                                 .offset(
                                     x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
-                                    y = (-(DOCK_CONTENT_LIFT_DP + leftWingTune.textOffsetY + leftWingTune.contentOffsetY)).dp,
                                 )
                                 .width(26.dp)
                                 .height(1.5.dp)
@@ -1928,6 +1926,10 @@ fun UnifiedBottomDock(
                     } else {
                         0f
                     }
+                    val rightSafeIconDp = minOf(
+                        rightWingIconDp.value,
+                        (rightVisibleH - 34f).coerceIn(16f, 26f),
+                    ).coerceIn(16f, 26f).dp
                     DockWingPart(
                         image = rightWingImage,
                         srcOffset = IntOffset(623 - 221, DOCK_WING_SRC_TOP_PX),
@@ -1945,31 +1947,29 @@ fun UnifiedBottomDock(
                             .tunerTarget(TunerTarget.DOCK_RIGHT_WING),
                         onClick = { (onEmpireClick ?: { onSelect(HudTab.BASE) }).invoke() },
                     ) {
+                        // [V69e] Строго внутри видимой трапеции без unbounded/offset(y) вниз.
                         Column(
                             Modifier
-                                .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                                .offset(y = rightBottomTrimDp.dp)
+                                .fillMaxSize()
                                 .padding(
-                                start = rightWingTune.paddingH.coerceAtLeast(0f).dp,
-                                end = rightWingTune.paddingH.coerceAtLeast(0f).dp,
-                                bottom = DOCK_LABEL_BOTTOM_DP.dp,
-                            ),
+                                    start = rightWingTune.paddingH.coerceAtLeast(0f).dp,
+                                    end = rightWingTune.paddingH.coerceAtLeast(0f).dp,
+                                    top = 2.dp,
+                                    bottom = 5.dp,
+                                ),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(
-                                (4f + rightWingTune.gap).coerceAtLeast(0f).dp,
-                            ),
+                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                         ) {
                             Box(
                                 modifier = Modifier.offset(
                                     x = (rightWingTune.iconOffsetX + rightWingTune.contentOffsetX).dp,
-                                    y = (-(DOCK_CONTENT_LIFT_DP + 1f + rightWingTune.iconOffsetY + rightWingTune.contentOffsetY)).dp,
                                 ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 VisorIcon(
                                     imageVector = VisorIcons.HudEmpire,
                                     tint = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
-                                    size = rightWingIconDp,
+                                    size = rightSafeIconDp,
                                 )
                                 // [V62e-8] Индикатор уведомлений привязан строго к иконке крыла ИМПЕРИЯ:
                                 // двигается/масштабируется вместе с крылом и исчезает при hideRightWing = true.
@@ -1996,7 +1996,6 @@ fun UnifiedBottomDock(
                                 scale = rightWingLabelScale,
                                 modifier = Modifier.offset(
                                     x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
-                                    y = (-(DOCK_CONTENT_LIFT_DP + rightWingTune.textOffsetY + rightWingTune.contentOffsetY)).dp,
                                 ),
                             )
                             // [V65f] Тот же фиксированный слот 1.5 dp на правом крыле ИМПЕРИЯ.
@@ -2004,7 +2003,6 @@ fun UnifiedBottomDock(
                                 Modifier
                                     .offset(
                                         x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
-                                        y = (-(DOCK_CONTENT_LIFT_DP + rightWingTune.textOffsetY + rightWingTune.contentOffsetY)).dp,
                                     )
                                     .width(26.dp)
                                     .height(1.5.dp)
