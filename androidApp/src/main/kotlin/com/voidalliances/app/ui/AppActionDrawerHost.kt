@@ -105,6 +105,8 @@ internal class AppActionDrawerCallbacks(
     val onOpenFleetFlagship: ((String, ShipType) -> Unit)? = null,
     /** [V66b-2] Перевести фокус на активную газовую аномалию из карточки газового гиганта. */
     val onFocusAnomaly: ((String) -> Unit)? = null,
+    /** [V70a-2] Переход к активному флоту операции аномалии (кнопка `К ФЛОТУ →`). */
+    val onFocusMission: ((String) -> Unit)? = null,
 )
 
 @Composable
@@ -787,6 +789,7 @@ internal fun AppActionDrawerHost(
                             }
                         },
                         onClose = callbacks.onClearAnomaly,
+                        onFocusMission = callbacks.onFocusMission,
                         onOpenShipyard = callbacks.onOpenShipyardFor,
                         onOpenFleet = callbacks.onOpenFleetTroops,
                         onOpenFlagshipComposition = callbacks.onOpenFleetFlagship?.let { open ->

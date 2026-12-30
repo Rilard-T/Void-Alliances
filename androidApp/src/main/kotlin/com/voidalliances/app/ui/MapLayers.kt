@@ -115,6 +115,8 @@ class GalaxyMapActions {
     internal var topStartHudBoundsPx: Rect? by mutableStateOf(null)
     /** [V64i] Измеренный экранный прямоугольник баннера `ПРОЛОГ · X/7` на Галактике (root px, `null` когда скрыт). */
     internal var prologueChipBoundsPx: Rect? by mutableStateOf(null)
+    /** [V70a-2] Измеренный экранный прямоугольник пилюли компаса (root px, `null` когда скрыт). */
+    internal var compassBoundsPx: Rect? by mutableStateOf(null)
 
     /** Перебор домашней системы и своих колоний, как у прежней кнопки `ДОМ`. */
     fun cycleHome() {
@@ -247,6 +249,14 @@ fun GalaxyMapLayer(
     }
     val reusableLabelCollider = remember { GalaxyLabelCollider(96) }
     val reusableBackdropLabels = remember { ArrayList<GalaxyBackdropLabel>(16) }
+    // [V70a-2] Базовые радиусы гало звёзд в px (0 аллокаций в DrawScope).
+    val starHaloPx = remember(state.systems, starVisuals, density) {
+        val pxPerDp = density.density
+        FloatArray(state.systems.size) { i ->
+            val visual = starVisuals[state.systems[i].id]
+            (visual?.haloRadiusDp ?: 12.5f) * pxPerDp
+        }
+    }
     val reusableZonePath = remember { Path() }
     val reusableArcPath = remember { Path() }
     val reusableShapePath = remember { Path() }
@@ -393,6 +403,34 @@ fun GalaxyMapLayer(
             labelCollider.clear()
             val backdropLabels = reusableBackdropLabels
             backdropLabels.clear()
+            // [V70a-2] Резервируем экранные прямоугольники HUD (верхний левый стек,
+            // ПРОЛОГ и пилюля компаса) с запасом 4 dp, чтобы подписи звёзд не наезжали на них.
+            if (showLabels) {
+                val rootOffX = mapRootOffsetPx.x
+                val rootOffY = mapRootOffsetPx.y
+                val hudPad = 4.dp.toPx()
+                val hudRect = actions?.topStartHudBoundsPx
+                if (hudRect != null) {
+                    labelCollider.add(
+                        hudRect.left - rootOffX - hudPad, hudRect.top - rootOffY - hudPad,
+                        hudRect.right - rootOffX + hudPad, hudRect.bottom - rootOffY + hudPad,
+                    )
+                }
+                val prologueRect = actions?.prologueChipBoundsPx
+                if (prologueRect != null) {
+                    labelCollider.add(
+                        prologueRect.left - rootOffX - hudPad, prologueRect.top - rootOffY - hudPad,
+                        prologueRect.right - rootOffX + hudPad, prologueRect.bottom - rootOffY + hudPad,
+                    )
+                }
+                val compassRect = actions?.compassBoundsPx
+                if (compassRect != null) {
+                    labelCollider.add(
+                        compassRect.left - rootOffX - hudPad, compassRect.top - rootOffY - hudPad,
+                        compassRect.right - rootOffX + hudPad, compassRect.bottom - rootOffY + hudPad,
+                    )
+                }
+            }
 
             val labelPad = 4.5.dp.toPx()
             val labelPadY = 1.5.dp.toPx()
@@ -495,6 +533,10 @@ fun GalaxyMapLayer(
                 drawGalaxySection12BackdropLabels(
                     backdropLabels, safeLeft, safeTop, safeRight, safeBottom,
                     screenPad, labelPad, labelCollider, textMeasurer,
+                    zoom = zoom,
+                    starScreenX = sysScreenX,
+                    starScreenY = sysScreenY,
+                    starHaloPx = starHaloPx,
                 )
             }
         }

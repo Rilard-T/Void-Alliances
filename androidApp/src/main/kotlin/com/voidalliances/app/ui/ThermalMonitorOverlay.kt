@@ -68,6 +68,8 @@ private fun ThermalMonitorOverlay(
 ) {
     val context = LocalContext.current
     var sample by remember { mutableStateOf(ThermalSample()) }
+    // [V70a-2] Подписка на реальный статус паузы GL: `GL: ON` -> `GL: PAUSE` без 2.5 с лага опроса.
+    val liveGlActive by RenderTelemetry.glActiveFlow.collectAsState()
 
     LaunchedEffect(Unit) {
         var baseline: Float? = null
@@ -123,7 +125,7 @@ private fun ThermalMonitorOverlay(
         String.format(Locale.US, "%.1f°C (%s%.1f°C)", t, sign, delta)
     } ?: "—°C"
     val currentText = sample.currentMa?.let { ma -> " · ${ma} мА" } ?: ""
-    val glText = if (sample.glActive) {
+    val glText = if (liveGlActive) {
         if (sample.glFps > 0) "GL: ON ${sample.glFps} FPS" else "GL: ON"
     } else {
         "GL: PAUSE"

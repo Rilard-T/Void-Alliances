@@ -768,12 +768,17 @@ internal fun DrawScope.drawGalaxySection12BackdropLabels(
     labelPad: Float,
     labelCollider: GalaxyLabelCollider,
     textMeasurer: TextMeasurer,
+    zoom: Float = 1f,
+    starScreenX: FloatArray? = null,
+    starScreenY: FloatArray? = null,
+    starHaloPx: FloatArray? = null,
 ) {
     clipRect(safeLeft, safeTop, safeRight, safeBottom) {
             // --- 12. Подписи фона: секторы и зоны альянсов — только на свободном месте ---
             for (i in 0 until backdropLabels.size) {
                 drawBackdropLabel(backdropLabels[i],
-                    safeLeft = safeLeft, safeTop = safeTop, safeRight = safeRight, safeBottom = safeBottom, screenPad = screenPad, labelPad = labelPad, labelCollider = labelCollider, textMeasurer = textMeasurer
+                    safeLeft = safeLeft, safeTop = safeTop, safeRight = safeRight, safeBottom = safeBottom, screenPad = screenPad, labelPad = labelPad, labelCollider = labelCollider, textMeasurer = textMeasurer,
+                    zoom = zoom, starScreenX = starScreenX, starScreenY = starScreenY, starHaloPx = starHaloPx,
                 )
             }
     }

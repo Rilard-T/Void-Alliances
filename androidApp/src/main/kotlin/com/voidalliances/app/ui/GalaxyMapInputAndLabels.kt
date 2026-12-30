@@ -281,6 +281,34 @@ internal fun DrawScope.drawLabel(
     return placedTop + th
 }
 
+/** [V70a-2] Проверка пересечения прямоугольника подписи с гало звёзд (0 аллокаций). */
+private fun labelRectHitsStarHalo(
+    l: Float,
+    t: Float,
+    r: Float,
+    b: Float,
+    xs: FloatArray,
+    ys: FloatArray,
+    halos: FloatArray,
+    zoom: Float,
+): Boolean {
+    val count = minOf(xs.size, ys.size, halos.size)
+    val z = zoom.coerceIn(0.75f, 2.25f)
+    for (i in 0 until count) {
+        val radius = halos[i] * z * 1.15f
+        if (radius <= 0.5f) continue
+        val hx = xs[i]
+        val hy = ys[i]
+        if (!hx.isFinite() || !hy.isFinite()) continue
+        val nx = if (hx < l) l else if (hx > r) r else hx
+        val ny = if (hy < t) t else if (hy > b) b else hy
+        val dx = hx - nx
+        val dy = hy - ny
+        if (dx * dx + dy * dy < radius * radius) return true
+    }
+    return false
+}
+
 /** Подпись фона: без плашки, с мягким 3-шаговым подбором свободной строки (0 аллокаций). */
 internal fun DrawScope.drawBackdropLabel(
     label: GalaxyBackdropLabel,
@@ -292,6 +320,10 @@ internal fun DrawScope.drawBackdropLabel(
     labelPad: Float,
     labelCollider: GalaxyLabelCollider,
     textMeasurer: TextMeasurer,
+    zoom: Float = 1f,
+    starScreenX: FloatArray? = null,
+    starScreenY: FloatArray? = null,
+    starHaloPx: FloatArray? = null,
 ) {
     val layout = textMeasurer.measure(
         text = label.text,
@@ -346,7 +378,14 @@ internal fun DrawScope.drawBackdropLabel(
                 val candLeft = (left + colDelta).coerceIn(safeLeft + screenPad, maxLeft)
                 val l = candLeft - labelPad
                 val r = candLeft + tw + labelPad
-                if (!labelCollider.overlaps(l, candT, r, candB)) {
+                // [V70a-2] Для тегов альянсов сначала ищем позицию вне коллайдера и вне гало ближайших звёзд;
+                // если все кандидаты заняты — сработает гарантированный фолбэк ниже.
+                val hitsHalo = if (starHaloPx != null && starScreenX != null && starScreenY != null) {
+                    labelRectHitsStarHalo(l, candT, r, candB, starScreenX, starScreenY, starHaloPx, zoom)
+                } else {
+                    false
+                }
+                if (!hitsHalo && !labelCollider.overlaps(l, candT, r, candB)) {
                     placedLeft = candLeft
                     placedTop = candT
                     labelCollider.add(l, candT, r, candB)

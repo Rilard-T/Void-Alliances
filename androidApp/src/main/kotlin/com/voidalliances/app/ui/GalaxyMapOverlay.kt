@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -31,6 +32,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.hypot
@@ -235,10 +238,16 @@ internal fun GalaxyMapCompassOverlay(
             val viewGy = bounds[2] + ny * (bounds[3] - bounds[2])
             val distance = hypot(compassTarget.x - viewGx, compassTarget.y - viewGy)
 
+            DisposableEffect(actions) {
+                onDispose { actions?.compassBoundsPx = null }
+            }
             Box(
                 modifier = Modifier
                     .offset(x = edgeX - 42.dp, y = edgeY - 11.dp)
-                    .width(84.dp),
+                    .width(84.dp)
+                    .onGloballyPositioned { coords ->
+                        actions?.compassBoundsPx = coords.boundsInRoot()
+                    },
             ) {
                 VisorPressableBox(
                     onClick = { onCenterSystem(compassTarget, 1.35f) },

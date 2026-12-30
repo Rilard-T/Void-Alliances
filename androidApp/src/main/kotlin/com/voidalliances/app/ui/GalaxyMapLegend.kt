@@ -46,8 +46,10 @@ internal fun GalaxyMapLegend(
     val shape = RoundedCornerShape(6.dp)
     Row(
         modifier = Modifier
-            .background(VisorColors.Surface.copy(alpha = 0.86f), shape)
-            .border(1.dp, VisorColors.BorderSubtle.copy(alpha = 0.85f), shape)
+            // [V70a-2] Плотнее тёмная подложка + контрастная тонкая рамка Visor:
+            // легенда остаётся читаемой поверх звёзд/гало карты Галактики.
+            .background(VisorColors.BgDeep.copy(alpha = 0.88f), shape)
+            .border(1.dp, VisorColors.BorderSubtle.copy(alpha = 0.95f), shape)
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),

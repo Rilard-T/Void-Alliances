@@ -1847,9 +1847,9 @@ fun UnifiedBottomDock(
                 0f
             }
             val leftSafeIconDp = minOf(
-                leftWingIconDp.value,
-                (leftVisibleH - 34f).coerceIn(16f, 26f),
-            ).coerceIn(16f, 26f).dp
+                leftWingIconDp.value * 1.15f,
+                (leftVisibleH - 30f).coerceIn(18f, 30f),
+            ).coerceIn(18f, 30f).dp
             DockWingPart(
                 image = leftWingImage,
                 srcOffset = IntOffset(0, DOCK_WING_SRC_TOP_PX),
@@ -1867,43 +1867,18 @@ fun UnifiedBottomDock(
                         .tunerTarget(TunerTarget.DOCK_LEFT_WING),
                     onClick = { onSelect(HudTab.GALAXY) },
                 ) {
-                    // [V69e] Строго внутри видимой трапеции без unbounded/offset(y) вниз:
-                    // иконка (~24..26 dp) + однострочная подпись + индикатор с запасом >= 5 dp снизу внутри clip.
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(
-                                start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
-                                end = leftWingTune.paddingH.coerceAtLeast(0f).dp,
-                                top = 2.dp,
-                                bottom = 5.dp,
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    ) {
-                        HudAssetIcon(
-                            HudAssets.ModeGalaxy,
-                            leftSafeIconDp,
-                            alpha = if (galaxyActive) 1f else 0.78f,
-                            modifier = Modifier.offset(
-                                x = (leftWingTune.iconOffsetX + leftWingTune.contentOffsetX).dp,
-                            ),
-                        )
-                        ChromeLabel(
-                            HudTab.GALAXY.label,
-                            HudType.Tab,
-                            color = if (galaxyActive) HudTokens.BorderActive else HudTokens.TextSecondary,
-                            scale = leftWingLabelScale,
-                            modifier = Modifier.offset(
-                                x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
-                            ),
-                        )
-                        // [V65f] Фиксированный слот 1.5 dp под индикатором: высота Column
-                        // идентична в активном и неактивном состоянии, текст не прыгает вверх.
+                    // [V70a-2] Индикатор вынесен из Column в overlay у нижней кромки:
+                    // активная/неактивная высота контента идентична (0 px скачка), а подпись
+                    // прижата к общей базовой линии `DOCK_LABEL_BOTTOM_DP` (как у орба).
+                    // Иконка увеличена до ~30 dp на `global = 1.0` и безопасно сжимается на малых крыльях;
+                    // оптический сдвиг 5 dp влево уводит контент от выреза орба.
+                    Box(Modifier.matchParentSize()) {
                         Box(
                             Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 3.dp)
                                 .offset(
-                                    x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
+                                    x = (-5f + leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
                                 )
                                 .width(26.dp)
                                 .height(1.5.dp)
@@ -1912,6 +1887,36 @@ fun UnifiedBottomDock(
                                     else Color.Transparent,
                                 ),
                         )
+                        Column(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset(x = (-5f).dp)
+                                .padding(
+                                    start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
+                                    end = leftWingTune.paddingH.coerceAtLeast(0f).dp,
+                                    bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            HudAssetIcon(
+                                HudAssets.ModeGalaxy,
+                                leftSafeIconDp,
+                                alpha = if (galaxyActive) 1f else 0.78f,
+                                modifier = Modifier.offset(
+                                    x = (leftWingTune.iconOffsetX + leftWingTune.contentOffsetX).dp,
+                                ),
+                            )
+                            ChromeLabel(
+                                HudTab.GALAXY.label,
+                                HudType.Tab,
+                                color = if (galaxyActive) HudTokens.BorderActive else HudTokens.TextSecondary,
+                                scale = leftWingLabelScale,
+                                modifier = Modifier.offset(
+                                    x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
+                                ),
+                            )
+                        }
                     }
                 }
                 if (!dimRightWing) {
@@ -1947,62 +1952,15 @@ fun UnifiedBottomDock(
                             .tunerTarget(TunerTarget.DOCK_RIGHT_WING),
                         onClick = { (onEmpireClick ?: { onSelect(HudTab.BASE) }).invoke() },
                     ) {
-                        // [V69e] Строго внутри видимой трапеции без unbounded/offset(y) вниз.
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(
-                                    start = rightWingTune.paddingH.coerceAtLeast(0f).dp,
-                                    end = rightWingTune.paddingH.coerceAtLeast(0f).dp,
-                                    top = 2.dp,
-                                    bottom = 5.dp,
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                        ) {
-                            Box(
-                                modifier = Modifier.offset(
-                                    x = (rightWingTune.iconOffsetX + rightWingTune.contentOffsetX).dp,
-                                ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                VisorIcon(
-                                    imageVector = VisorIcons.HudEmpire,
-                                    tint = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
-                                    size = rightSafeIconDp,
-                                )
-                                // [V62e-8] Индикатор уведомлений привязан строго к иконке крыла ИМПЕРИЯ:
-                                // двигается/масштабируется вместе с крылом и исчезает при hideRightWing = true.
-                                if (empireAlertLevel != EmpireAlertLevel.NONE) {
-                                    val dotColor = when (empireAlertLevel) {
-                                        EmpireAlertLevel.RED -> HudTokens.BadgeAlert
-                                        EmpireAlertLevel.AMBER -> HudTokens.BadgeAmber
-                                        EmpireAlertLevel.NONE -> Color.Transparent
-                                    }
-                                    Box(
-                                        Modifier
-                                            .align(Alignment.TopEnd)
-                                            .offset(x = 4.dp, y = (-2).dp)
-                                            .size(7.dp)
-                                            .background(dotColor, CircleShape)
-                                            .border(0.8.dp, Color(0xFF060E18), CircleShape),
-                                    )
-                                }
-                            }
-                            ChromeLabel(
-                                "ИМПЕРИЯ",
-                                HudType.Tab,
-                                color = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
-                                scale = rightWingLabelScale,
-                                modifier = Modifier.offset(
-                                    x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
-                                ),
-                            )
-                            // [V65f] Тот же фиксированный слот 1.5 dp на правом крыле ИМПЕРИЯ.
+                        // [V70a-2] Симметрично левому крылу: overlay-индикатор у нижней кромки,
+                        // общая базовая линия подписи, иконка до 30 dp и оптический сдвиг 5 dp вправо.
+                        Box(Modifier.matchParentSize()) {
                             Box(
                                 Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 3.dp)
                                     .offset(
-                                        x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
+                                        x = (5f + rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
                                     )
                                     .width(26.dp)
                                     .height(1.5.dp)
@@ -2011,6 +1969,57 @@ fun UnifiedBottomDock(
                                         else Color.Transparent,
                                     ),
                             )
+                            Column(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .offset(x = 5f.dp)
+                                    .padding(
+                                        start = rightWingTune.paddingH.coerceAtLeast(0f).dp,
+                                        end = rightWingTune.paddingH.coerceAtLeast(0f).dp,
+                                        bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.offset(
+                                        x = (rightWingTune.iconOffsetX + rightWingTune.contentOffsetX).dp,
+                                    ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    VisorIcon(
+                                        imageVector = VisorIcons.HudEmpire,
+                                        tint = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
+                                        size = rightSafeIconDp,
+                                    )
+                                    // [V62e-8] Индикатор уведомлений привязан строго к иконке крыла ИМПЕРИЯ:
+                                    // двигается/масштабируется вместе с крылом и исчезает при hideRightWing = true.
+                                    if (empireAlertLevel != EmpireAlertLevel.NONE) {
+                                        val dotColor = when (empireAlertLevel) {
+                                            EmpireAlertLevel.RED -> HudTokens.BadgeAlert
+                                            EmpireAlertLevel.AMBER -> HudTokens.BadgeAmber
+                                            EmpireAlertLevel.NONE -> Color.Transparent
+                                        }
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 4.dp, y = (-2).dp)
+                                                .size(7.dp)
+                                                .background(dotColor, CircleShape)
+                                                .border(0.8.dp, Color(0xFF060E18), CircleShape),
+                                        )
+                                    }
+                                }
+                                ChromeLabel(
+                                    "ИМПЕРИЯ",
+                                    HudType.Tab,
+                                    color = if (empireActive) HudTokens.BorderActive else HudTokens.TextSecondary,
+                                    scale = rightWingLabelScale,
+                                    modifier = Modifier.offset(
+                                        x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }

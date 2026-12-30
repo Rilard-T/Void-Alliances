@@ -135,6 +135,9 @@ object PlanetLightSettings {
  * и не создаёт никаких аллокаций или циклов.
  */
 object RenderTelemetry {
+    private val _glActiveFlow = MutableStateFlow(false)
+    /** [V70a-2] Реактивный флаг активности GL-цикла для мгновенного обновления `GL: ON/PAUSE`. */
+    val glActiveFlow: StateFlow<Boolean> = _glActiveFlow.asStateFlow()
     @Volatile var glActive: Boolean = false
     @Volatile var measuredGlFps: Int = 0
     private var windowStartNs: Long = 0L
@@ -142,6 +145,7 @@ object RenderTelemetry {
 
     fun onLoopStateChanged(active: Boolean) {
         glActive = active
+        _glActiveFlow.value = active
         if (!active) {
             resetFpsCounter()
         }

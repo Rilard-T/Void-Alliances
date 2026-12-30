@@ -538,7 +538,8 @@ private fun ColonyResourceFillCell(
 ) {
     val safeCap = capacity.coerceAtLeast(1.0)
     val ratio = (amount / safeCap).coerceIn(0.0, 1.0).toFloat()
-    val pct = kotlin.math.round(amount / safeCap * 100.0).toInt().coerceIn(0, 999)
+    // [V70a-2] Заполнение склада не может превышать 100% даже при оверфлоу/бонусе.
+    val pct = kotlin.math.round((amount / safeCap).coerceIn(0.0, 1.0) * 100.0).toInt().coerceIn(0, 100)
     val statusColor = when {
         ratio >= 0.95f -> VisorColors.Danger
         ratio >= 0.80f -> VisorColors.Warning
@@ -570,7 +571,7 @@ private fun ColonyResourceFillCell(
         ) {
             HudGlyph(icon = icon, size = 11.dp, tint = statusColor)
             VisorText(
-                "$code ${formatAmount(amount)}",
+                "$code ${formatEmpireAmount(amount)}",
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
                 maxLines = 1,
@@ -589,11 +590,23 @@ private fun ColonyResourceFillCell(
             height = 3.dp,
         )
         VisorText(
-            "+${formatAmount(ratePerHour)}/ч · кап ${formatAmount(safeCap)}",
+            "+${formatEmpireAmount(ratePerHour)}/ч · кап ${formatEmpireAmount(safeCap)}",
             style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
             color = VisorColors.TextSecondary,
             maxLines = 1,
         )
+    }
+}
+
+/** [V70a-2] Единый формат чисел в карточке колонии: `1 000..9 999` с пробелом тысяч, `>= 10 000` через `K`/`M`. */
+private fun formatEmpireAmount(value: Double): String {
+    val rounded = kotlin.math.round(value).toLong()
+    return if (rounded in 1_000L..9_999L) {
+        val thousands = rounded / 1_000L
+        val rem = rounded % 1_000L
+        String.format(java.util.Locale.US, "%d %03d", thousands, rem)
+    } else {
+        formatAmount(value)
     }
 }
 

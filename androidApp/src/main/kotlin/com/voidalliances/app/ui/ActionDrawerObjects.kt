@@ -112,6 +112,8 @@ fun AnomalyActionContent(
     onFlagshipChange: (String, ShipType) -> Unit = { _, _ -> },
     onRaid: (Planet, Map<ShipType, Int>) -> Unit,
     onClose: () -> Unit,
+    /** [V70a-2] Переход к активному флоту операции (`К ФЛОТУ →`). */
+    onFocusMission: ((String) -> Unit)? = null,
     onOpenShipyard: ((planetId: String) -> Unit)? = null,
     onOpenFleet: (() -> Unit)? = null,
     /** [V65h-2] Вариант B: открыть ФЛОТ → ФЛАГМАНЫ на выбранном флагмане с возвратом к карточке. */
@@ -321,6 +323,21 @@ fun AnomalyActionContent(
     // [V62e-6a] По цели уже летит или дежурит наш флот: вместо формы
     // повторного вылета показываем карточку статуса текущей операции.
     if (assignedMission != null) {
+        // [V70a-2] Локальный тик таймера каждые 200 мс: карточка операции
+        // обновляется даже если родительский `now` не пересчитал композицию,
+        // поэтому `НА ОРБИТЕ` / `ПРИБЫТИЕ ЧЕРЕЗ` не замирает на `00:20 / 00:20`.
+        var liveNow by remember(assignedMission.missionId) { mutableStateOf(now) }
+        LaunchedEffect(assignedMission.missionId, now, state.timeScale) {
+            val baseNow = now
+            val startWall = android.os.SystemClock.elapsedRealtime()
+            val scale = state.timeScale.coerceAtLeast(0.1)
+            liveNow = baseNow
+            while (true) {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - startWall).coerceAtLeast(0L)
+                liveNow = baseNow + (elapsed * scale).toLong()
+                kotlinx.coroutines.delay(200L)
+            }
+        }
         val orbitProcMs = MissionRules.orbitProcedureMs(assignedMission, state.balanceConfig)
         val rawOrbitEnds = if (assignedMission.status == MissionStatus.ARRIVED && assignedMission.orbitEndsAt > 0L) {
             assignedMission.orbitEndsAt
@@ -328,8 +345,8 @@ fun AnomalyActionContent(
             assignedMission.arrivalTime + orbitProcMs
         }
         val showOrbit = assignedMission.status == MissionStatus.ARRIVED ||
-            (assignedMission.status == MissionStatus.IN_TRANSIT && now >= assignedMission.arrivalTime && orbitProcMs > 0L)
-        val showReturning = showOrbit && rawOrbitEnds > 0L && now >= rawOrbitEnds
+            (assignedMission.status == MissionStatus.IN_TRANSIT && liveNow >= assignedMission.arrivalTime && orbitProcMs > 0L)
+        val showReturning = showOrbit && rawOrbitEnds > 0L && liveNow >= rawOrbitEnds
         val missionStatus = when {
             showReturning -> "ВОЗВРАТ"
             showOrbit -> "НА ОРБИТЕ"
@@ -339,10 +356,11 @@ fun AnomalyActionContent(
         val ceilMs: (Long) -> Long = { raw -> ((raw.coerceAtLeast(1L) + 999L) / 1000L) * 1000L }
         val remainingMs = when {
             showReturning -> ceilMs((assignedMission.arrivalTime - assignedMission.departureTime).coerceAtLeast(1_000L))
-            showOrbit -> ceilMs(rawOrbitEnds - now)
-            assignedMission.status == MissionStatus.IN_TRANSIT -> ceilMs(assignedMission.arrivalTime - now)
+            showOrbit -> ceilMs(rawOrbitEnds - liveNow)
+            assignedMission.status == MissionStatus.IN_TRANSIT -> ceilMs(assignedMission.arrivalTime - liveNow)
             else -> 0L
         }
+        val focusMission = onFocusMission
         val missionShips = assignedMission.ships.filterValues { it > 0 }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             VisorText(
@@ -387,12 +405,29 @@ fun AnomalyActionContent(
                 )
             }
             Spacer(Modifier.weight(1f))
-            VisorSecondaryButton(
-                label = "ЗАКРЫТЬ",
-                accent = accent,
-                onClick = onClose,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (focusMission != null) {
+                    VisorPrimaryButton(
+                        label = "К ФЛОТУ →",
+                        accent = accent,
+                        onClick = {
+                            onClose()
+                            focusMission(assignedMission.missionId)
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                    )
+                }
+                VisorSecondaryButton(
+                    label = "ЗАКРЫТЬ",
+                    accent = accent,
+                    onClick = onClose,
+                    modifier = Modifier.weight(1f).heightIn(min = 28.dp),
+                )
+            }
         }
         return
     }

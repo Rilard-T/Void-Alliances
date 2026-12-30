@@ -1741,6 +1741,7 @@ fun VoidAlliancesApp(
                             clearSelection()
                             selectedAnomalyId = anomalyId
                         },
+                        onFocusMission = { missionId -> focusMissionFromOps(missionId) },
                     ),
                 )
             }
