@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.GenericShape
@@ -1867,6 +1868,7 @@ fun UnifiedBottomDock(
                 ) {
                     Column(
                         Modifier
+                            .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
                             .offset(y = leftBottomTrimDp.dp)
                             .padding(
                             start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
@@ -1945,6 +1947,7 @@ fun UnifiedBottomDock(
                     ) {
                         Column(
                             Modifier
+                                .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
                                 .offset(y = rightBottomTrimDp.dp)
                                 .padding(
                                 start = rightWingTune.paddingH.coerceAtLeast(0f).dp,

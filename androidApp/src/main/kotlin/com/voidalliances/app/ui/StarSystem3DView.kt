@@ -287,6 +287,7 @@ fun StarSystem3DView(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            view.rendererRef.detach()
             view.queueEvent { view.rendererRef.release() }
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
@@ -398,6 +399,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
                 onResume()
             }
             if (isAttachedToWindow) {
+                renderer.attach()
                 renderer.markActive()
                 loop.start()
             }
@@ -441,12 +443,15 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // [V69c] Живое приаттаченное окно гарантированно активирует рендерер.
+        renderer.attach()
         // Первый кадр сразу: возврат из ГАЛАКТИКИ/паузы не мигает чёрным.
         syncGlPauseState()
     }
 
     override fun onDetachedFromWindow() {
         loop.stop()
+        renderer.detach()
         super.onDetachedFromWindow()
     }
 

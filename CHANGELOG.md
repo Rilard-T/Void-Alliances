@@ -2,6 +2,11 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[V68b-1]` — аудит отображения enum/`Resources` и вёрстка под `fontScale = 1.3f` (`bb658c8`, без `UNLOCK=`):**
+  - Убраны внутренние `GOFA`-термины, `Resources.formatCompact()`, динамические `+8%` доктрины, фикс предупреждения `BattleReplayHud.kt`, вёрстка под `fontScale = 1.3f`.
+  - Проверки: **551 PASSED, 0 FAILED**; `compileDebugKotlin` BUILD SUCCESSFUL; `git diff --check` и `check_locks.py` OK.
+- **`[Гигиена VisorStyle]` — декомпозиция `VisorStyle.kt` на 8 модулей (`ec50845`, без `UNLOCK=`):**
+  - Корень `VisorStyle.kt` + 7 файлов `Visor*.kt` без изменения публичного API; **551 PASSED, 0 FAILED**.
 - **`[Гигиена V66–V67]` — удаление подтверждённо мёртвого UI/кода и синхронизация `repo-map.md` (`d6e0686`, без `UNLOCK=`):**
   - Удалены 3 файла с нулём внешних вызовов: `AdaptiveHudScaffold.kt`, `hud/HudPreview.kt`, `render/PlanetLighting.kt`; из `repo-map.md` убраны их упоминания.
   - Удалены невызываемые хелперы: `BattleReplayHud.kt` (`defaultLinePoint`, `isAttackerSquad`, `holoUnitPosition`, `bezierPoint`), `ContractsScreen.kt` (`BoxDivider`, `brokerFaction`, `formatResources`), `TechScreen.kt` (`formatTechCost`, `formatTechStock`), `HudChrome.kt` вне `@LOCKED` (`TopButtonPng`, `topButtonSrcRect`, `dockIcon`), `HudChromeBits.kt` (`SystemProtectorateBadge`), `CommanderProfile.kt` (`formatMultiplier`).

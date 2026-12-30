@@ -569,7 +569,39 @@ class StarSystemRenderer(
     private var width: Int = 1
     private var height: Int = 1
     @Volatile var isReleased: Boolean = false
+    @Volatile private var isAttached: Boolean = true
     @Volatile private var needsGlRecreate: Boolean = false
+    @Volatile private var lastSkipReason: Int = SKIP_NONE
+
+    /** [V69c] Привязывает жизненный цикл рендерера к живому окну `GLSurfaceView`. */
+    fun attach() {
+        val wasReleased = isReleased
+        val wasDetached = !isAttached
+        isAttached = true
+        if (wasReleased) {
+            isReleased = false
+            needsGlRecreate = true
+        }
+        if (wasReleased || wasDetached) {
+            DevLog.info(
+                "StarSystemRenderer",
+                "attach (wasReleased=$wasReleased, wasDetached=$wasDetached, hasPrograms=${programs != null})",
+            )
+        }
+    }
+
+    /** [V69c] Помечает отсоединение от окна (без уничтожения ресурсов до `release()`). */
+    fun detach() {
+        if (!isAttached) return
+        isAttached = false
+        DevLog.info("StarSystemRenderer", "detach (isReleased=$isReleased, hasPrograms=${programs != null})")
+    }
+
+    private fun logDrawSkipOnce(reason: Int, detail: String) {
+        if (lastSkipReason == reason) return
+        lastSkipReason = reason
+        DevLog.warn("StarSystemRenderer", "onDrawFrame skipped: $detail")
+    }
 
     private val viewMatrix = FloatArray(16)
 
@@ -1224,25 +1256,40 @@ class StarSystemRenderer(
     }
 
     override fun onSurfaceCreated(gl: javax.microedition.khronos.opengles.GL10?, config: javax.microedition.khronos.egl.EGLConfig?) {
-        if (isReleased) return
+        if (isReleased && !isAttached) {
+            DevLog.warn("StarSystemRenderer", "onSurfaceCreated skipped: released and detached")
+            return
+        }
+        val hadPrograms = programs != null
+        isReleased = false
         GLES30.glClearColor(0.012f, 0.031f, 0.071f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
-        // [V68b-2] При preserveEGLContextOnPause=true и повторном onSurfaceCreated в живом
+        // [V68b-2/V69c] При preserveEGLContextOnPause=true и повторном onSurfaceCreated в живом
         // EGL-контексте освобождаем существующие программы/VBO/текстуры до пересоздания.
         programs?.release()
         programs = null
         meshCache.release()
         textureProvider.release()
-        needsGlRecreate = false
-        programs = Programs()
+        try {
+            programs = Programs()
+            needsGlRecreate = false
+            DevLog.info(
+                "StarSystemRenderer",
+                "onSurfaceCreated ready (attached=$isAttached, hadPrograms=$hadPrograms)",
+            )
+        } catch (t: Throwable) {
+            programs = null
+            needsGlRecreate = true
+            DevLog.error("StarSystemRenderer", "onSurfaceCreated failed: ${t.message}")
+        }
     }
 
     override fun onSurfaceChanged(gl: javax.microedition.khronos.opengles.GL10?, w: Int, h: Int) {
-        if (isReleased) return
+        if (isReleased && !isAttached) return
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
@@ -1252,8 +1299,11 @@ class StarSystemRenderer(
     }
 
     override fun onDrawFrame(gl: javax.microedition.khronos.opengles.GL10?) {
-        // [V68b-2] isReleased строго терминален: запоздалый requestRender() не воскрешает рендерер.
-        if (isReleased) return
+        // [V69c] Отсекаем запоздалый requestRender() только для реально отвязанного и освобождённого view.
+        if (isReleased && !isAttached) {
+            logDrawSkipOnce(SKIP_RELEASED, "released and detached")
+            return
+        }
         // Восстанавливаем GL-состояние при необходимости, но не каждый кадр.
         if (needsGlRecreate || programs == null) {
             val now = System.currentTimeMillis()
@@ -1266,7 +1316,19 @@ class StarSystemRenderer(
                     DevLog.error("StarSystemRenderer", "GL recreate failed: ${t.message}")
                 }
             }
-            return
+            if (needsGlRecreate || programs == null) {
+                if (lastSkipReason != SKIP_NO_PROGRAMS) {
+                    logDrawSkipOnce(
+                        SKIP_NO_PROGRAMS,
+                        "programs=${programs != null}, needsGlRecreate=$needsGlRecreate",
+                    )
+                }
+                return
+            }
+        }
+        if (lastSkipReason != SKIP_NONE) {
+            lastSkipReason = SKIP_NONE
+            DevLog.info("StarSystemRenderer", "onDrawFrame resumed (${width}x${height})")
         }
         val viewport = viewportBuf
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, viewport, 0)
@@ -3461,13 +3523,19 @@ class StarSystemRenderer(
     }
 
     fun release() {
+        if (isAttached) {
+            DevLog.info("StarSystemRenderer", "release skipped: view is attached")
+            return
+        }
         if (isReleased) return
+        val hadPrograms = programs != null
         isReleased = true
         needsGlRecreate = false
         meshCache.release()
         textureProvider.release()
         programs?.release()
         programs = null
+        DevLog.info("StarSystemRenderer", "release complete (hadPrograms=$hadPrograms)")
     }
 
     /**
@@ -4442,6 +4510,11 @@ class StarSystemRenderer(
         private val WARP_VESPERA_ACCENT = Rgba(1f, 0.62f, 0.16f)
         private val WARP_XYLAR_CORE = Rgba(0.55f, 1f, 0.78f)
         private val WARP_XYLAR_ACCENT = Rgba(0.12f, 0.95f, 0.72f)
+
+        /** [V69c] Коды причины пропуска `onDrawFrame` для разового логирования в `DevLog` (0 аллокаций в кадре). */
+        private const val SKIP_NONE = 0
+        private const val SKIP_RELEASED = 1
+        private const val SKIP_NO_PROGRAMS = 2
 
         /** [V11-11] Якорь ПВО на поверхности сферы (тот же, что у 2D-выноски). */
         private val GEOSTATIONARY_LOCAL_DIR = run {
