@@ -138,7 +138,17 @@ fun StarSystem3DView(
     val sysPlanets = remember(state.planets, activeSystemId) {
         state.planets.filter { it.systemId == activeSystemId }
     }
-    val sysAnomalies = remember(state.anomalies, activeSystemId, now) {
+    val anomalyActivityKey = run {
+        var acc = 17
+        for (i in state.anomalies.indices) {
+            val a = state.anomalies[i]
+            if (a.systemId == activeSystemId && a.isActiveAt(now)) {
+                acc = acc * 31 + a.id.hashCode()
+            }
+        }
+        acc
+    }
+    val sysAnomalies = remember(state.anomalies, activeSystemId, anomalyActivityKey) {
         if (state.anomalies.isEmpty()) emptyList()
         else state.anomalies.filter { it.systemId == activeSystemId && it.isActiveAt(now) }
     }
@@ -178,6 +188,8 @@ fun StarSystem3DView(
         }
     }
     val accentRgba = remember(accent) { accent.toRgba() }
+    // [V70d] Спокойный режим 3D-БАЗЫ: без касаний и переходов камеры цикл снижается до ~30 FPS.
+    val staticBaseMode = basePlanetId != null && !autoRotate
 
     // [V63e] Единый SideEffect: список планет новой системы и switchSystemToBase
     // обновляются атомарно до первого GL-кадра, без подмены планеты и сжатых пинов.
@@ -215,6 +227,7 @@ fun StarSystem3DView(
         // билборды/корабли не вспыхивали светлыми квадратами на 1 кадр при входе на БАЗУ.
         renderer.planetaryRequested = basePlanetId != null
         renderer.baseSnapRequested = baseSnap && basePlanetId != null
+        glView?.setStaticBaseMode(staticBaseMode)
         if (baseScreenShiftNdc != null) renderer.baseScreenShiftNdc = baseScreenShiftNdc
         scene.basePlanetOverride = basePlanetOverride
         if (systemChanged) {
@@ -226,7 +239,7 @@ fun StarSystem3DView(
             } else {
                 renderer.resetToOverview(basePlanetId)
             }
-            glView?.wakeRender()
+            glView?.wakeRender(BASE_TRANSITION_TAIL_MS)
         }
     }
     // [V25-01] Единый бесшовный зум к своей колонии и плавный возврат.
@@ -237,19 +250,31 @@ fun StarSystem3DView(
     LaunchedEffect(basePlanetId, baseApproachToken, baseSnap) {
         if (baseSnap && basePlanetId != null) {
             renderer.snapToBase(basePlanetId)
+            glView?.wakeRender(BASE_TOUCH_TAIL_MS)
         } else {
             renderer.setBasePlanet(basePlanetId)
+            glView?.wakeRender(BASE_TRANSITION_TAIL_MS)
         }
-        glView?.wakeRender()
+    }
+    // [V70d] Смена слота/шторки/сдвига/косметики на БАЗЕ мгновенно возвращает 60 FPS на время реакции.
+    val baseVisualInit = remember { booleanArrayOf(false) }
+    LaunchedEffect(basePinsVisible, baseScreenShiftNdc, basePlanetOverride) {
+        if (!baseVisualInit[0]) {
+            baseVisualInit[0] = true
+            return@LaunchedEffect
+        }
+        if (staticBaseMode) {
+            glView?.markBaseInteraction(BASE_TOUCH_TAIL_MS)
+        }
     }
     LaunchedEffect(cameraFocus) {
         renderer.setCameraFocus(cameraFocus)
-        glView?.wakeRender()
+        glView?.wakeRender(BASE_TRANSITION_TAIL_MS)
     }
     LaunchedEffect(renderer, pullBackToken) {
         if (pullBackToken > 0) {
             renderer.beginPullBack(pullBackPlanetId)
-            glView?.wakeRender()
+            glView?.wakeRender(BASE_TRANSITION_TAIL_MS)
         }
     }
     // [A4/V65f] Вход в `СИСТЕМУ` и закрытие панелей: жёсткий сброс камеры
@@ -268,7 +293,7 @@ fun StarSystem3DView(
             lastHandledResetToken = systemResetToken
             if (basePlanetId == null && !renderer.isExitingBase()) {
                 renderer.resetSystemView()
-                glView?.wakeRender()
+                glView?.wakeRender(BASE_TRANSITION_TAIL_MS)
             }
         }
     }
@@ -324,6 +349,7 @@ fun StarSystem3DView(
                     it.onAnomalyTap = { anomaly -> currentOnAnomalyTap(anomaly) }
                     it.onFirstFrameRendered = { currentOnFirstFrameRendered?.invoke() }
                     it.visibility = if (surfaceHidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
+                    it.setStaticBaseMode(staticBaseMode)
                     if (!surfaceHidden && !renderPaused) {
                         it.armFirstFrameCallback()
                     }
@@ -331,6 +357,7 @@ fun StarSystem3DView(
                 }
             },
             update = {
+                it.setStaticBaseMode(staticBaseMode)
                 val targetVisibility = if (surfaceHidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 val wasHidden = it.visibility != android.view.View.VISIBLE
                 val targetPaused = renderPaused || surfaceHidden
@@ -401,12 +428,15 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 pinchGesture = true
+                markBaseInteraction(BASE_TOUCH_TAIL_MS)
                 renderer.stopMomentum()
                 return true
             }
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
+                markBaseInteraction(BASE_TOUCH_TAIL_MS)
                 renderer.applyZoom(detector.scaleFactor)
+                if (!renderPaused && !glPaused) loop.requestDragRender()
                 return true
             }
         })
@@ -433,6 +463,30 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     private var hostResumed: Boolean = true
     private var glPaused: Boolean = false
+    @Volatile private var staticBaseMode: Boolean = false
+    @Volatile private var baseTouchActive: Boolean = false
+    @Volatile private var baseInteractionUntilMs: Long = 0L
+
+    /** [V70d] Режим статичной 3D-БАЗЫ: без касаний и переходов цикл держит ~30 FPS. */
+    fun setStaticBaseMode(enabled: Boolean) {
+        if (staticBaseMode == enabled) return
+        staticBaseMode = enabled
+        markBaseInteraction(BASE_TRANSITION_TAIL_MS)
+    }
+
+    /** [V70d] Мгновенно возвращает полные 60 FPS на время жеста/инерции/перехода. */
+    fun markBaseInteraction(tailMs: Long = BASE_TOUCH_TAIL_MS) {
+        val until = android.os.SystemClock.uptimeMillis() + tailMs
+        if (until > baseInteractionUntilMs) {
+            baseInteractionUntilMs = until
+        }
+        renderer.markActive()
+    }
+
+    private fun isStaticBaseIdle(): Boolean {
+        if (!staticBaseMode || baseTouchActive || renderer.isExitingBase()) return false
+        return android.os.SystemClock.uptimeMillis() >= baseInteractionUntilMs
+    }
 
     /** [V67a] Синхронизирует реальную паузу `GLThread` (`onPause`/`onResume`) с жизненным циклом и `renderPaused`. */
     internal fun setHostResumed(resumed: Boolean) {
@@ -456,7 +510,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
             }
             if (isAttachedToWindow) {
                 renderer.attach()
-                renderer.markActive()
+                markBaseInteraction(BASE_TOUCH_TAIL_MS)
                 loop.start()
             }
         }
@@ -474,11 +528,12 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         view = this,
         isActive = { renderer.isCameraActive() },
         isIdlePlanetary = { renderer.isIdlePlanetary() },
+        isStaticBaseIdle = { isStaticBaseIdle() },
     )
 
-    /** [V55] Немедленно разбудить GL-цикл и запросить следующий кадр (без задержки отлёта). */
-    fun wakeRender() {
-        renderer.markActive()
+    /** [V55/V70d] Немедленно разбудить GL-цикл и запросить следующий кадр (без задержки отлёта). */
+    fun wakeRender(boostMs: Long = BASE_TOUCH_TAIL_MS) {
+        markBaseInteraction(boostMs)
         if (!renderPaused && !glPaused && isAttachedToWindow) {
             loop.start()
             requestRender()
@@ -487,6 +542,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     /** [V44b] Новый конфиг `HUD & 3D TUNER`: GL-поток + мгновенный кадр. */
     fun applyTuner(config: HudTunerConfig) {
+        markBaseInteraction(BASE_TOUCH_TAIL_MS)
         queueEvent {
             renderer.tuner = config
             renderer.markActive()
@@ -513,12 +569,18 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (renderPaused) return false
-        renderer.markActive()
+        markBaseInteraction(BASE_TOUCH_TAIL_MS)
         // [V40-01] Палец на сфере останавливает автоповорот планет, чтобы пины
         // построек не уезжали за горизонт во время жеста.
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> renderer.setTouchActive(true)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> renderer.setTouchActive(false)
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                baseTouchActive = true
+                renderer.setTouchActive(true)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                baseTouchActive = false
+                renderer.setTouchActive(false)
+            }
         }
         scaleDetector.onTouchEvent(event)
         if (scaleDetector.isInProgress) {
@@ -661,6 +723,7 @@ internal class AdaptiveRenderLoop(
     private val view: GLSurfaceView,
     private val isActive: () -> Boolean,
     private val isIdlePlanetary: () -> Boolean = { false },
+    private val isStaticBaseIdle: () -> Boolean = { false },
 ) {
     private val choreographer = Choreographer.getInstance()
     private var scheduled = false
@@ -703,12 +766,15 @@ internal class AdaptiveRenderLoop(
 
     private fun tick(frameTimeNanos: Long) {
         if (!scheduled) return
-        val active = isActive()
+        val staticBaseIdle = isStaticBaseIdle()
+        val active = !staticBaseIdle && isActive()
         val economy = PlanetLightSettings.renderProfile == PlanetLightSettings.RENDER_PROFILE_ECONOMY
-        // [V65b/V67a] Честный frame pacing для 120 Гц экранов (Galaxy S23):
-        // - «ПЛАВНЫЙ»: потолок строго 60 FPS на жестах, 30 FPS в обзоре, 15 FPS на статичной БАЗЕ;
-        // - «ЭКОНОМ»: потолок строго 30 FPS на жестах, 20 FPS в обзоре, 12 FPS на статичной БАЗЕ.
+        // [V65b/V67a/V70d] Честный frame pacing для 120 Гц экранов (Galaxy S23):
+        // - статичная БАЗА без касания и перехода камеры: ~30 FPS Плавный / 15 FPS Эконом;
+        // - «ПЛАВНЫЙ»: потолок строго 60 FPS на жестах, 30 FPS в обзоре, 15 FPS в покое;
+        // - «ЭКОНОМ»: потолок строго 30 FPS на жестах, 20 FPS в обзоре, 12 FPS в покое.
         val targetFps = when {
+            staticBaseIdle -> if (economy) 15 else 30
             economy -> when {
                 active -> 30
                 isIdlePlanetary() -> 12
@@ -730,5 +796,11 @@ internal class AdaptiveRenderLoop(
         choreographer.postFrameCallback(callback)
     }
 }
+
+/** [V70d] Хвост 60 FPS после отпускания пальца на статичной БАЗЕ (инерция вращения/зума). */
+private const val BASE_TOUCH_TAIL_MS = 750L
+
+/** [V70d] Хвост 60 FPS на перелёты и переходы камеры БАЗЫ. */
+private const val BASE_TRANSITION_TAIL_MS = 1_100L
 
 private fun Color.toRgba(): Rgba = Rgba(red, green, blue, alpha)

@@ -360,7 +360,16 @@ internal fun rememberGalaxyMapRouteSearchData(
         )
     }
 
-    val galaxyAnomalyTimeBucket = if (anomaliesBySystem.isEmpty()) 0L else now / 5_000L
+    // [V70d] Монотонный ключ активных аномалий: списки поиска/закладок перестраиваются
+    // только при реальном появлении или истечении аномалии, а не по таймеру.
+    val activeAnomaliesKey = run {
+        var acc = 17
+        for (i in state.anomalies.indices) {
+            val a = state.anomalies[i]
+            if (a.isActiveAt(now)) acc = acc * 31 + a.id.hashCode()
+        }
+        acc
+    }
     val searchRows = remember(
         query,
         searchFilter,
@@ -370,7 +379,7 @@ internal fun rememberGalaxyMapRouteSearchData(
         ownSystemIds,
         allianceTagBySystem,
         allianceColorBySystem,
-        galaxyAnomalyTimeBucket,
+        activeAnomaliesKey,
         accent,
     ) {
         filterGalaxySearchRows(
@@ -394,7 +403,7 @@ internal fun rememberGalaxyMapRouteSearchData(
         ownSystemIds,
         allianceTagBySystem,
         allianceColorBySystem,
-        galaxyAnomalyTimeBucket,
+        activeAnomaliesKey,
         accent,
     ) {
         val list = bookmarks.mapNotNull { systemsById[it] }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
-import com.voidalliances.core.combat.UnitDestroyed
 import com.voidalliances.core.model.Faction
 
 /** Вкладки тактического экрана: чистый отчёт и 2D-голографическая запись. */
@@ -40,10 +41,13 @@ private enum class ReplayTab(val title: String) {
     RECORD("ЗАПИСЬ")
 }
 
+private val SCRUBBER_TICKS = floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+private val SPEED_OPTIONS = intArrayOf(1, 2, 4)
+
 @Composable
 fun BattleReplayHud(
     replay: BattleReplay,
-    playbackMs: Long,
+    playbackMsProvider: () -> Long,
     accent: Color,
     attackerFaction: Faction,
     speed: Int,
@@ -59,57 +63,25 @@ fun BattleReplayHud(
 ) {
     val report = replay.report
     val tabs = ReplayTab.entries
+    val tabLabels = remember { tabs.map { it.title to null } }
     // Вкладка `ОТЧЁТ` открывается первой: чистая сводка без плеера.
     var selectedTab by remember(report.battleId) { mutableStateOf(ReplayTab.REPORT) }
     LaunchedEffect(selectedTab) {
         onRecordTabActiveChange(selectedTab == ReplayTab.RECORD)
     }
     val tabIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
-    val rawDuration = replay.durationMs.coerceAtLeast(1L)
-    val duration = maxOf(rawDuration, MIN_VISUAL_REPLAY_MS)
-    val effectivePlaybackMs = if (duration > rawDuration) {
-        ((playbackMs.toDouble() / duration.toDouble()) * rawDuration.toDouble()).toLong().coerceIn(0L, rawDuration)
-    } else {
-        playbackMs
-    }
-    val balance = remember(replay, effectivePlaybackMs / 120L) { forceBalanceAt(report, effectivePlaybackMs) }
-    val outcome = outcomeLabel(report, localPlayerId)
+    // [V70d] Все тяжёлые структуры голограммы предвычисляются ровно 1 раз в `remember(replay)`.
+    val precomputed = remember(replay) { buildHoloReplayPrecomputed(replay) }
+    val duration = precomputed.durationMs
+    val outcome = remember(report, localPlayerId) { outcomeLabel(report, localPlayerId) }
     val headlineColor = if (outcome == "ПОРАЖЕНИЕ") VisorColors.Danger else accent
-    val progress = (playbackMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    val groundStartMs = remember(report) { groundAssaultStartMs(report) }
-    val visualGroundStartMs = remember(groundStartMs, rawDuration, duration) {
-        groundStartMs?.let {
-            ((it.toDouble() / rawDuration.toDouble()) * duration.toDouble()).toLong().coerceIn(0L, duration)
-        }
-    }
-    val visualOrbitalDurationMs = (visualGroundStartMs ?: duration).coerceAtLeast(MIN_VISUAL_REPLAY_MS)
-    val units = remember(report, groundStartMs) { buildHoloUnits(report, groundStartMs) }
-    val formation = remember(report, visualOrbitalDurationMs) {
-        buildHoloFormation(report, visualOrbitalDurationMs)
-    }
-    val volleys = remember(report, formation, visualOrbitalDurationMs) {
-        buildHoloVolleys(report, formation, visualOrbitalDurationMs)
-    }
-    val destroyedAt = remember(report) {
-        report.events.filterIsInstance<UnitDestroyed>()
-            .groupBy { it.squadId }
-            .mapValues { (_, events) -> events.minOf { it.timestampMs } }
-    }
     val totalRounds = (report.spaceRounds + report.groundRounds).coerceAtLeast(1)
-    val roundStartsMs = remember(report, rawDuration, duration, groundStartMs) {
-        buildRoundStartTimestampsMs(
-            report = report,
-            rawDurationMs = rawDuration,
-            visualDurationMs = duration,
-            groundStartRawMs = groundStartMs,
-        )
-    }
-    val currentRound = (roundStartsMs.indexOfLast { it <= playbackMs + 10L } + 1)
-        .coerceIn(1, totalRounds)
+    val roundStartsMs = precomputed.roundStartsMs
     val stepSeek = onStepSeek ?: onSeek
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Закреплённая шапка: тип операции, цель и итог. Никаких `BATTLE_...` ID.
+        // Не зависит от покадрового `playbackMs` и не рекомпозируется во время проигрывания.
         VisorModalHeader(
             title = report.operationKind.title,
             subtitle = reportHeaderSubtitle(report, outcome),
@@ -120,7 +92,7 @@ fun BattleReplayHud(
 
         // Закреплённая полоса вкладок `ОТЧЁТ` / `ЗАПИСЬ` — вне прокручиваемого контента.
         VisorTabStrip(
-            tabs = tabs.map { it.title to null },
+            tabs = tabLabels,
             selectedIndex = tabIndex,
             accent = accent,
             onSelect = { idx -> selectedTab = tabs[idx.coerceIn(0, tabs.lastIndex)] },
@@ -137,19 +109,11 @@ fun BattleReplayHud(
                 )
                 ReplayTab.RECORD -> RecordTab(
                     report = report,
-                    playbackMs = effectivePlaybackMs,
-                    visualPlaybackMs = playbackMs,
-                    durationMs = duration,
-                    visualOrbitalDurationMs = visualOrbitalDurationMs,
+                    precomputed = precomputed,
+                    playbackMsProvider = playbackMsProvider,
                     outcome = outcome,
                     accent = accent,
                     attackerFaction = attackerFaction,
-                    balance = balance,
-                    groundStartMs = groundStartMs,
-                    units = units,
-                    formation = formation,
-                    volleys = volleys,
-                    destroyedAt = destroyedAt,
                 )
             }
         }
@@ -157,12 +121,11 @@ fun BattleReplayHud(
         // Панель воспроизведения строго на вкладке `ЗАПИСЬ`.
         if (selectedTab == ReplayTab.RECORD) {
             ReplayTransport(
-                playbackMs = playbackMs,
+                playbackMsProvider = playbackMsProvider,
                 durationMs = duration,
-                progress = progress,
                 report = report,
-                groundStartMs = groundStartMs,
-                currentRound = currentRound,
+                visualGroundStartMs = precomputed.visualGroundStartMs,
+                roundStartsMs = roundStartsMs,
                 totalRounds = totalRounds,
                 accent = accent,
                 paused = paused,
@@ -170,11 +133,13 @@ fun BattleReplayHud(
                 onSeekFraction = { fraction -> onSeek((duration * fraction).toLong()) },
                 onFirstRound = { stepSeek(roundStartsMs.firstOrNull() ?: 0L) },
                 onPrevRound = {
-                    val prevIdx = roundStartsMs.indexOfLast { it < playbackMs - 50L }
+                    val cur = playbackMsProvider()
+                    val prevIdx = roundStartsMs.indexOfLast { it < cur - 50L }
                     stepSeek(if (prevIdx >= 0) roundStartsMs[prevIdx] else 0L)
                 },
                 onNextRound = {
-                    val nextIdx = roundStartsMs.indexOfFirst { it > playbackMs + 50L }
+                    val cur = playbackMsProvider()
+                    val nextIdx = roundStartsMs.indexOfFirst { it > cur + 50L }
                     stepSeek(if (nextIdx >= 0) roundStartsMs[nextIdx] else duration)
                 },
                 onLastRound = { stepSeek(duration) },
@@ -189,17 +154,16 @@ fun BattleReplayHud(
 /**
  * Компактная панель управления реплеем Visor HUD v2.2.
  *
- * Только для вкладки `ЗАПИСЬ`: Play/Pause, скраббер с меткой перехода к
- * наземной фазе, скорость `1x / 2x / 4x` и возврат к отчёту.
+ * [V70d] Скраббер читает `playbackMsProvider` строго в фазе Draw (`Canvas`), а часы
+ * и номер раунда изолированы через `derivedStateOf` (обновление <= 1 Гц / на смене раунда).
  */
 @Composable
 private fun ReplayTransport(
-    playbackMs: Long,
+    playbackMsProvider: () -> Long,
     durationMs: Long,
-    progress: Float,
     report: BattleReport,
-    groundStartMs: Long?,
-    currentRound: Int,
+    visualGroundStartMs: Long?,
+    roundStartsMs: List<Long>,
     totalRounds: Int,
     accent: Color,
     paused: Boolean,
@@ -213,6 +177,8 @@ private fun ReplayTransport(
     onSpeedChange: (Int) -> Unit,
     onShowReport: () -> Unit,
 ) {
+    val isSpaceAnomaly = remember(report) { report.isSpaceAnomalyBattle() || report.isCitadelRaid() }
+    val durationClock = remember(durationMs) { replayClock(durationMs) }
     VisorPanelShell(
         accent = accent,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -223,7 +189,6 @@ private fun ReplayTransport(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val isSpaceAnomaly = report.isSpaceAnomalyBattle() || report.isCitadelRaid()
             VisorText(
                 if (isSpaceAnomaly && report.groundRounds == 0) {
                     "КОСМ. ${report.spaceRounds} Р."
@@ -233,10 +198,9 @@ private fun ReplayTransport(
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )
-            VisorText(
-                "${replayClock(playbackMs)} / ${replayClock(durationMs)}",
-                style = VisorType.micro,
-                color = VisorColors.TextPrimary,
+            ReplayClockLabel(
+                playbackMsProvider = playbackMsProvider,
+                durationClock = durationClock,
             )
         }
         Box(
@@ -253,34 +217,45 @@ private fun ReplayTransport(
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val w = size.width
-                val cy = size.height / 2f
-                drawLine(VisorColors.BorderSubtle, Offset(0f, cy), Offset(w, cy), 2.dp.toPx())
+                val cy = size.height * 0.5f
+                val progress = if (durationMs > 0L) {
+                    (playbackMsProvider().toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val trackStroke = 2.dp.toPx()
+                drawLine(VisorColors.BorderSubtle, Offset(0f, cy), Offset(w, cy), trackStroke)
                 drawLine(
                     accent.copy(alpha = 0.90f),
                     Offset(0f, cy),
                     Offset(w * progress, cy),
-                    2.dp.toPx(),
+                    trackStroke,
                 )
                 // Метка перехода к наземному штурму.
-                if (groundStartMs != null && durationMs > 0L) {
-                    val gx = (w * (groundStartMs.toFloat() / durationMs.toFloat())).coerceIn(0f, w)
+                if (visualGroundStartMs != null && durationMs > 0L) {
+                    val gx = (w * (visualGroundStartMs.toFloat() / durationMs.toFloat())).coerceIn(0f, w)
+                    val markHalfH = 6.dp.toPx()
                     drawLine(
                         HoloDefenderAlert.copy(alpha = 0.85f),
-                        Offset(gx, cy - 6.dp.toPx()),
-                        Offset(gx, cy + 6.dp.toPx()),
+                        Offset(gx, cy - markHalfH),
+                        Offset(gx, cy + markHalfH),
                         1.4.dp.toPx(),
                     )
                 }
-                listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { tick ->
-                    val x = (w * tick).coerceIn(0f, (w - 0.5f).coerceAtLeast(0f))
+                val tickHalfH = 4.dp.toPx()
+                val tickStroke = 1.dp.toPx()
+                val tickColor = VisorColors.TextSecondary.copy(alpha = 0.55f)
+                val maxTickX = (w - 0.5f).coerceAtLeast(0f)
+                for (i in SCRUBBER_TICKS.indices) {
+                    val x = (w * SCRUBBER_TICKS[i]).coerceIn(0f, maxTickX)
                     drawLine(
-                        VisorColors.TextSecondary.copy(alpha = 0.55f),
-                        Offset(x, cy - 4.dp.toPx()),
-                        Offset(x, cy + 4.dp.toPx()),
-                        1.dp.toPx(),
+                        tickColor,
+                        Offset(x, cy - tickHalfH),
+                        Offset(x, cy + tickHalfH),
+                        tickStroke,
                     )
                 }
-                val head = w * progress.coerceIn(0f, 1f)
+                val head = w * progress
                 drawCircle(accent, 4.dp.toPx(), Offset(head, cy))
                 drawCircle(VisorColors.BgDeep, 2.dp.toPx(), Offset(head, cy))
             }
@@ -325,7 +300,8 @@ private fun ReplayTransport(
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                 modifier = Modifier.widthIn(min = 28.dp).heightIn(min = 26.dp),
             )
-            listOf(1, 2, 4).forEach { value ->
+            for (i in SPEED_OPTIONS.indices) {
+                val value = SPEED_OPTIONS[i]
                 VisorTab(
                     label = "${value}×",
                     selected = speed == value,
@@ -335,11 +311,10 @@ private fun ReplayTransport(
                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp),
                 )
             }
-            VisorText(
-                "РАУНД $currentRound / $totalRounds",
-                style = VisorType.micro,
-                color = VisorColors.TextPrimary,
-                maxLines = 1,
+            ReplayRoundLabel(
+                playbackMsProvider = playbackMsProvider,
+                roundStartsMs = roundStartsMs,
+                totalRounds = totalRounds,
                 modifier = Modifier.weight(1f),
             )
             VisorSecondaryButton(
@@ -353,26 +328,54 @@ private fun ReplayTransport(
 }
 
 @Composable
+private fun ReplayClockLabel(
+    playbackMsProvider: () -> Long,
+    durationClock: String,
+) {
+    val wholeSecond by remember(playbackMsProvider) {
+        derivedStateOf { (playbackMsProvider() / 1_000L).coerceAtLeast(0L) }
+    }
+    VisorText(
+        "${replayClock(wholeSecond * 1_000L)} / $durationClock",
+        style = VisorType.micro,
+        color = VisorColors.TextPrimary,
+    )
+}
+
+@Composable
+private fun ReplayRoundLabel(
+    playbackMsProvider: () -> Long,
+    roundStartsMs: List<Long>,
+    totalRounds: Int,
+    modifier: Modifier = Modifier,
+) {
+    val currentRound by remember(playbackMsProvider, roundStartsMs, totalRounds) {
+        derivedStateOf {
+            val ms = playbackMsProvider()
+            (roundStartsMs.indexOfLast { it <= ms + 10L } + 1).coerceIn(1, totalRounds)
+        }
+    }
+    VisorText(
+        "РАУНД $currentRound / $totalRounds",
+        style = VisorType.micro,
+        color = VisorColors.TextPrimary,
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun RecordTab(
     report: BattleReport,
-    playbackMs: Long,
-    visualPlaybackMs: Long,
-    durationMs: Long,
-    visualOrbitalDurationMs: Long,
+    precomputed: HoloReplayPrecomputed,
+    playbackMsProvider: () -> Long,
     outcome: String,
     accent: Color,
     attackerFaction: Faction,
-    balance: ForceBalance,
-    groundStartMs: Long?,
-    units: List<HoloUnit>,
-    formation: List<HoloFormationGroup>,
-    volleys: List<HoloVolley>,
-    destroyedAt: Map<String, Long>,
 ) {
-    val inGround = groundStartMs != null && playbackMs >= groundStartMs
-    val transitionFlash = groundStartMs != null && inGround &&
-        playbackMs - groundStartMs in 0L..1_800L
-    val isFinished = visualPlaybackMs >= durationMs
+    val isSpaceAnomaly = remember(report) { report.isSpaceAnomalyBattle() || report.isCitadelRaid() }
+    val groundStartMs = precomputed.groundStartMs
+
     Box(
         Modifier
             .fillMaxSize()
@@ -380,110 +383,192 @@ private fun RecordTab(
     ) {
         HoloReplayCanvas(
             report = report,
-            playbackMs = playbackMs,
-            visualPlaybackMs = visualPlaybackMs,
-            visualOrbitalDurationMs = visualOrbitalDurationMs,
+            precomputed = precomputed,
+            visualPlaybackMsProvider = playbackMsProvider,
             accent = accent,
-            attackerFaction = attackerFaction,
-            balance = balance,
-            groundStartMs = groundStartMs,
-            units = units,
-            formation = formation,
-            volleys = volleys,
-            destroyedAt = destroyedAt,
             modifier = Modifier.fillMaxSize(),
         )
-        val isSpaceAnomaly = report.isSpaceAnomalyBattle() || report.isCitadelRaid()
-        val unitLabel = if (inGround) "ЕД." else "КОР."
-        // Верхняя строка: стороны боя и текущая фаза.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorText(
-                "АТАКА · ${attackerFaction.shortTag()}",
-                style = VisorType.micro,
-                color = VisorColors.AccentHighlight,
-            )
-            VisorBadge(
-                text = when {
-                    transitionFlash -> "ПЕРЕХОД К НАЗЕМНОМУ ШТУРМУ"
-                    inGround -> "ФАЗА 2 · НАЗЕМНЫЙ ШТУРМ"
-                    isSpaceAnomaly -> "КОСМИЧЕСКИЙ БОЙ"
-                    else -> "ФАЗА 1 · ОРБИТА"
-                },
-                color = if (inGround) HoloDefender else accent,
-            )
-            VisorText(
-                if (isSpaceAnomaly) "ПРОТИВНИК" else "ОБОРОНА",
-                style = VisorType.micro,
-                color = HoloDefender,
-            )
-        }
-        // [V70b] Финальный штамп исхода поверх голограммы при `t >= duration` (0 аллокаций в DrawScope).
-        if (isFinished) {
-            val stampLabel = when (outcome) {
-                "ПОБЕДА" -> "ПОБЕДА"
-                "ПОРАЖЕНИЕ" -> "ПОРАЖЕНИЕ"
-                "НИЧЬЯ" -> "НИЧЬЯ"
-                else -> outcome
-            }
-            val stampColor = when (outcome) {
-                "ПОБЕДА" -> VisorColors.Gas
-                "ПОРАЖЕНИЕ" -> VisorColors.Danger
-                else -> VisorColors.Warning
-            }
-            val stampShape = remember { RoundedCornerShape(6.dp) }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .background(VisorColors.BgDeep.copy(alpha = 0.86f), stampShape)
-                    .border(1.4.dp, stampColor.copy(alpha = 0.90f), stampShape)
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                VisorText(
-                    stampLabel,
-                    style = VisorType.title,
-                    color = stampColor,
-                    maxLines = 1,
-                )
-                VisorText(
-                    "АТАКА ${balance.attackerLeft} $unitLabel · ПОТЕРИ ПРОТИВНИКА ${balance.defenderLost}",
-                    style = VisorType.micro,
-                    color = VisorColors.TextPrimary,
-                    maxLines = 1,
-                )
+        RecordTopBarOverlay(
+            precomputed = precomputed,
+            playbackMsProvider = playbackMsProvider,
+            groundStartMs = groundStartMs,
+            isSpaceAnomaly = isSpaceAnomaly,
+            attackerFaction = attackerFaction,
+            accent = accent,
+        )
+        RecordFinishStampOverlay(
+            report = report,
+            precomputed = precomputed,
+            playbackMsProvider = playbackMsProvider,
+            groundStartMs = groundStartMs,
+            outcome = outcome,
+        )
+        RecordBottomBarOverlay(
+            report = report,
+            precomputed = precomputed,
+            playbackMsProvider = playbackMsProvider,
+            groundStartMs = groundStartMs,
+            isSpaceAnomaly = isSpaceAnomaly,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.RecordTopBarOverlay(
+    precomputed: HoloReplayPrecomputed,
+    playbackMsProvider: () -> Long,
+    groundStartMs: Long?,
+    isSpaceAnomaly: Boolean,
+    attackerFaction: Faction,
+    accent: Color,
+) {
+    val phaseCode by remember(precomputed, playbackMsProvider, groundStartMs) {
+        derivedStateOf {
+            if (groundStartMs == null) {
+                0
+            } else {
+                val eff = precomputed.toEffectiveMs(playbackMsProvider())
+                when {
+                    eff < groundStartMs -> 0
+                    eff - groundStartMs <= 1_800L -> 2
+                    else -> 1
+                }
             }
         }
-        // Нижняя строка: потери и состояние сторон по таймлайну (в финале правая сводка всегда сохраняется).
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VisorText(
-                "АТАКА ${balance.attackerLeft} $unitLabel · ПОТЕРИ ${balance.attackerLost}",
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-            )
-            val defenderSummary = when {
-                isSpaceAnomaly -> "ЦЕЛИ ${balance.defenderLeft} КОР. · ПОТЕРИ ${balance.defenderLost}"
-                else -> "ОБОРОНА ${balance.defenderLeft} $unitLabel · ПОТЕРИ ${balance.defenderLost}"
-            }
-            VisorText(
-                defenderSummary,
-                style = VisorType.micro,
-                color = VisorColors.TextSecondary,
-            )
+    }
+    val inGround = phaseCode != 0
+    val transitionFlash = phaseCode == 2
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .align(Alignment.TopCenter)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(
+            "АТАКА · ${attackerFaction.shortTag()}",
+            style = VisorType.micro,
+            color = VisorColors.AccentHighlight,
+        )
+        VisorBadge(
+            text = when {
+                transitionFlash -> "ПЕРЕХОД К НАЗЕМНОМУ ШТУРМУ"
+                inGround -> "ФАЗА 2 · НАЗЕМНЫЙ ШТУРМ"
+                isSpaceAnomaly -> "КОСМИЧЕСКИЙ БОЙ"
+                else -> "ФАЗА 1 · ОРБИТА"
+            },
+            color = if (inGround) HoloDefender else accent,
+        )
+        VisorText(
+            if (isSpaceAnomaly) "ПРОТИВНИК" else "ОБОРОНА",
+            style = VisorType.micro,
+            color = HoloDefender,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.RecordFinishStampOverlay(
+    report: BattleReport,
+    precomputed: HoloReplayPrecomputed,
+    playbackMsProvider: () -> Long,
+    groundStartMs: Long?,
+    outcome: String,
+) {
+    val isFinished by remember(precomputed, playbackMsProvider) {
+        derivedStateOf { playbackMsProvider() >= precomputed.durationMs }
+    }
+    if (!isFinished) return
+    val finalBalance = remember(report, precomputed) {
+        forceBalanceAt(report, precomputed.rawDurationMs)
+    }
+    val inGroundAtEnd = groundStartMs != null && precomputed.rawDurationMs >= groundStartMs
+    val unitLabel = if (inGroundAtEnd) "ЕД." else "КОР."
+    val stampLabel = when (outcome) {
+        "ПОБЕДА" -> "ПОБЕДА"
+        "ПОРАЖЕНИЕ" -> "ПОРАЖЕНИЕ"
+        "НИЧЬЯ" -> "НИЧЬЯ"
+        else -> outcome
+    }
+    val stampColor = when (outcome) {
+        "ПОБЕДА" -> VisorColors.Gas
+        "ПОРАЖЕНИЕ" -> VisorColors.Danger
+        else -> VisorColors.Warning
+    }
+    val stampShape = remember { RoundedCornerShape(6.dp) }
+    Column(
+        modifier = Modifier
+            .align(Alignment.Center)
+            .background(VisorColors.BgDeep.copy(alpha = 0.86f), stampShape)
+            .border(1.4.dp, stampColor.copy(alpha = 0.90f), stampShape)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        VisorText(
+            stampLabel,
+            style = VisorType.title,
+            color = stampColor,
+            maxLines = 1,
+        )
+        VisorText(
+            "АТАКА ${finalBalance.attackerLeft} $unitLabel · ПОТЕРИ ПРОТИВНИКА ${finalBalance.defenderLost}",
+            style = VisorType.micro,
+            color = VisorColors.TextPrimary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.RecordBottomBarOverlay(
+    report: BattleReport,
+    precomputed: HoloReplayPrecomputed,
+    playbackMsProvider: () -> Long,
+    groundStartMs: Long?,
+    isSpaceAnomaly: Boolean,
+) {
+    val balanceStep by remember(precomputed, playbackMsProvider) {
+        derivedStateOf {
+            precomputed.balanceStepKey(precomputed.toEffectiveMs(playbackMsProvider()))
         }
+    }
+    val inGround by remember(precomputed, playbackMsProvider, groundStartMs) {
+        derivedStateOf {
+            groundStartMs != null && precomputed.toEffectiveMs(playbackMsProvider()) >= groundStartMs
+        }
+    }
+    val balance = remember(report, precomputed, balanceStep) {
+        val sampleMs = when {
+            balanceStep > precomputed.destroyEventTimesMs.size -> precomputed.rawDurationMs
+            balanceStep <= 0 -> -1L
+            else -> precomputed.destroyEventTimesMs[balanceStep - 1]
+        }
+        forceBalanceAt(report, sampleMs)
+    }
+    val unitLabel = if (inGround) "ЕД." else "КОР."
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisorText(
+            "АТАКА ${balance.attackerLeft} $unitLabel · ПОТЕРИ ${balance.attackerLost}",
+            style = VisorType.micro,
+            color = VisorColors.TextSecondary,
+        )
+        val defenderSummary = when {
+            isSpaceAnomaly -> "ЦЕЛИ ${balance.defenderLeft} КОР. · ПОТЕРИ ${balance.defenderLost}"
+            else -> "ОБОРОНА ${balance.defenderLeft} $unitLabel · ПОТЕРИ ${balance.defenderLost}"
+        }
+        VisorText(
+            defenderSummary,
+            style = VisorType.micro,
+            color = VisorColors.TextSecondary,
+        )
     }
 }

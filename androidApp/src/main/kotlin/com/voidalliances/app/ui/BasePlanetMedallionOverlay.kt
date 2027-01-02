@@ -196,7 +196,7 @@ fun PlanetBaseMedallionOverlay(
                     val completesAt = slot.upgradeCompletesAt
                     val constructing = occupied && completesAt != null
                     val buildColor = if (slot.level < 1) Color(0xFF4CEBFF) else Color(0xFFFFB347)
-                    val progress: Float? = if (constructing && slotType != null && completesAt != null) {
+                    val progress: Float? = if (constructing) {
                         val totalMs = Economy.upgradeDurationSeconds(
                             type = slotType,
                             currentLevel = slot.level,
@@ -330,47 +330,45 @@ fun PlanetBaseMedallionOverlay(
                                     }
                                 }
                                 val type = slotType
-                                if (type != null) {
-                                    val vectorIcon = VisorIcons.buildingVectorIconOrNull(type)
-                                    if (needsRepair) {
-                                        Box(
-                                            Modifier.offset(
-                                                x = medTune.iconOffsetX.dp,
-                                                y = medTune.iconOffsetY.dp,
-                                            ),
-                                        ) {
-                                            VisorIcon(
-                                                imageVector = VisorIcons.buildingIcon(type),
-                                                tint = VisorColors.Warning,
-                                                size = 18.dp * medTune.iconScale,
-                                            )
-                                        }
-                                    } else if (vectorIcon != null) {
-                                        Box(
-                                            Modifier.offset(
-                                                x = medTune.iconOffsetX.dp,
-                                                y = medTune.iconOffsetY.dp,
-                                            ),
-                                        ) {
-                                            VisorIcon(
-                                                imageVector = vectorIcon,
-                                                tint = holoCyanInner,
-                                                size = 20.dp * medTune.iconScale,
-                                            )
-                                        }
-                                    } else {
-                                        Image(
-                                            painter = painterResource(hudBuildingIconRes(type)),
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(20.dp * medTune.iconScale)
-                                                .offset(
-                                                    x = medTune.iconOffsetX.dp,
-                                                    y = (-2f + medTune.iconOffsetY).dp,
-                                                ),
-                                            contentScale = ContentScale.Fit,
+                                val vectorIcon = VisorIcons.buildingVectorIconOrNull(type)
+                                if (needsRepair) {
+                                    Box(
+                                        Modifier.offset(
+                                            x = medTune.iconOffsetX.dp,
+                                            y = medTune.iconOffsetY.dp,
+                                        ),
+                                    ) {
+                                        VisorIcon(
+                                            imageVector = VisorIcons.buildingIcon(type),
+                                            tint = VisorColors.Warning,
+                                            size = 18.dp * medTune.iconScale,
                                         )
                                     }
+                                } else if (vectorIcon != null) {
+                                    Box(
+                                        Modifier.offset(
+                                            x = medTune.iconOffsetX.dp,
+                                            y = medTune.iconOffsetY.dp,
+                                        ),
+                                    ) {
+                                        VisorIcon(
+                                            imageVector = vectorIcon,
+                                            tint = holoCyanInner,
+                                            size = 20.dp * medTune.iconScale,
+                                        )
+                                    }
+                                } else {
+                                    Image(
+                                        painter = painterResource(hudBuildingIconRes(type)),
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(20.dp * medTune.iconScale)
+                                            .offset(
+                                                x = medTune.iconOffsetX.dp,
+                                                y = (-2f + medTune.iconOffsetY).dp,
+                                            ),
+                                        contentScale = ContentScale.Fit,
+                                    )
                                 }
                                 // [V62d-4] Прогресс-дуга строго по окружности базового
                                 // кольца (тот же центр и радиус): циан — стройка,
@@ -431,7 +429,7 @@ fun PlanetBaseMedallionOverlay(
                                     color = Color(0xFFF4FBFF),
                                 )
                             }
-                            if (constructing && completesAt != null) {
+                            if (constructing) {
                                 Box(
                                     Modifier
                                         .padding(top = 1.dp)

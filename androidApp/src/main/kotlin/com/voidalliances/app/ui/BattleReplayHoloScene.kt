@@ -4,16 +4,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.voidalliances.core.combat.BattlePhase
+import com.voidalliances.core.combat.BattleReplay
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BattleSide
+import com.voidalliances.core.combat.GroundProgress
+import com.voidalliances.core.combat.GroundSectorId
+import com.voidalliances.core.combat.GroundSectorReport
+import com.voidalliances.core.combat.PhaseTransition
 import com.voidalliances.core.combat.SquadManeuver
+import com.voidalliances.core.combat.UnitDestroyed
 import com.voidalliances.core.combat.WeaponStyle
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipType
+import com.voidalliances.core.model.TroopType
 
 /** Одна боевая единица на 2D-голограмме: отряд с траекторией и временем старта. */
 internal data class HoloUnit(
@@ -70,6 +77,153 @@ internal data class HoloVolley(
     val fireMs: Long,
     val flightMs: Long,
 )
+
+/** [V70d] Залп с предразрешёнными индексами кораблей для 0-аллокационной отрисовки. */
+internal class HoloIndexedVolley(
+    val shooterIdx: Int,
+    val targetIdx: Int,
+    val fromSide: BattleSide,
+    val style: WeaponStyle,
+    val fireMs: Long,
+    val flightMs: Long,
+)
+
+/**
+ * [V70d] Единый предвычисленный снапшот 2D-реплея: собирается ровно один раз в
+ * `remember(replay)` и исключает пересборки/аллокации на кадрах `DrawScope`.
+ */
+internal class HoloReplayPrecomputed(
+    val rawDurationMs: Long,
+    val durationMs: Long,
+    val groundStartMs: Long?,
+    val visualGroundStartMs: Long?,
+    val visualOrbitalDurationMs: Long,
+    val units: List<HoloUnit>,
+    val formation: List<HoloFormationGroup>,
+    val volleys: List<HoloVolley>,
+    val destroyedAt: Map<String, Long>,
+    val roundStartsMs: List<Long>,
+    val orderedInstances: List<HoloShipInstance>,
+    val groupInstanceIndices: Array<IntArray>,
+    val indexedVolleys: List<HoloIndexedVolley>,
+    val groundSectorByIndex: Array<GroundSectorReport?>,
+    val groundDurationMs: Long,
+    val groundProgressEvents: List<GroundProgress>,
+    val troopKinds: List<TroopType>,
+    val destroyEventTimesMs: LongArray,
+    val lastEventMs: Long,
+) {
+    fun toEffectiveMs(visualPlaybackMs: Long): Long = if (durationMs > rawDurationMs) {
+        ((visualPlaybackMs.toDouble() / durationMs.toDouble()) * rawDurationMs.toDouble())
+            .toLong()
+            .coerceIn(0L, rawDurationMs)
+    } else {
+        visualPlaybackMs.coerceIn(0L, rawDurationMs)
+    }
+
+    /** Монотонный ключ баланса сил: меняется только при пересечении `UnitDestroyed` или в финале. */
+    fun balanceStepKey(effectiveMs: Long): Int {
+        if (lastEventMs == 0L || effectiveMs >= lastEventMs) return destroyEventTimesMs.size + 1
+        var count = 0
+        for (i in destroyEventTimesMs.indices) {
+            if (destroyEventTimesMs[i] <= effectiveMs) count++ else break
+        }
+        return count
+    }
+}
+
+/** [V70d] Однократное предвычисление всех тяжёлых структур реплея. */
+internal fun buildHoloReplayPrecomputed(replay: BattleReplay): HoloReplayPrecomputed {
+    val report = replay.report
+    val rawDuration = replay.durationMs.coerceAtLeast(1L)
+    val duration = maxOf(rawDuration, MIN_VISUAL_REPLAY_MS)
+    val groundStartMs = groundAssaultStartMs(report)
+    val visualGroundStartMs = groundStartMs?.let {
+        ((it.toDouble() / rawDuration.toDouble()) * duration.toDouble()).toLong().coerceIn(0L, duration)
+    }
+    val visualOrbitalDurationMs = (visualGroundStartMs ?: duration).coerceAtLeast(MIN_VISUAL_REPLAY_MS)
+    val units = buildHoloUnits(report, groundStartMs)
+    val formation = buildHoloFormation(report, visualOrbitalDurationMs)
+    val volleys = buildHoloVolleys(report, formation, visualOrbitalDurationMs)
+    val destroyedAt = report.events.filterIsInstance<UnitDestroyed>()
+        .groupBy { it.squadId }
+        .mapValues { (_, events) -> events.minOf { it.timestampMs } }
+    val roundStartsMs = buildRoundStartTimestampsMs(
+        report = report,
+        rawDurationMs = rawDuration,
+        visualDurationMs = duration,
+        groundStartRawMs = groundStartMs,
+    )
+
+    val allInstances = formation.flatMap { it.instances }
+    // Флагманы рисуются первыми в тылу, эскорт — поверх.
+    val orderedInstances = allInstances.filter { it.flagship } + allInstances.filterNot { it.flagship }
+    val indexById = HashMap<String, Int>(orderedInstances.size * 2)
+    orderedInstances.forEachIndexed { idx, inst -> indexById[inst.id] = idx }
+    val groupInstanceIndices = Array(formation.size) { gIdx ->
+        val insts = formation[gIdx].instances
+        IntArray(insts.size) { i -> indexById[insts[i].id] ?: -1 }
+    }
+    val indexedVolleys = volleys.mapNotNull { v ->
+        val sIdx = indexById[v.shooterId] ?: return@mapNotNull null
+        val tIdx = indexById[v.targetId] ?: return@mapNotNull null
+        HoloIndexedVolley(
+            shooterIdx = sIdx,
+            targetIdx = tIdx,
+            fromSide = v.fromSide,
+            style = v.style,
+            fireMs = v.fireMs,
+            flightMs = v.flightMs,
+        )
+    }
+
+    val groundSectorByIndex = arrayOfNulls<GroundSectorReport>(GroundSectorId.entries.size)
+    report.groundSectors.forEach { sector ->
+        val ord = sector.sector.ordinal
+        if (ord in groundSectorByIndex.indices) {
+            groundSectorByIndex[ord] = sector
+        }
+    }
+    val groundTransition = report.events.filterIsInstance<PhaseTransition>()
+        .firstOrNull { it.newPhase == BattlePhase.GROUND_ASSAULT }
+    val lastEventMs = report.events.maxOfOrNull { it.timestampMs } ?: 0L
+    val groundDurationMs = when {
+        groundTransition != null && groundTransition.durationMs > 0L -> groundTransition.durationMs
+        groundStartMs != null && lastEventMs > groundStartMs -> (lastEventMs - groundStartMs).coerceAtLeast(1_000L)
+        else -> 1_000L
+    }
+    val groundProgressEvents = report.events.filterIsInstance<GroundProgress>()
+        .sortedBy { it.timestampMs }
+    val troopKinds = (report.survivingAttackerTroops.keys + report.attackerLosses.troops.keys)
+        .distinct()
+        .sortedBy { it.ordinal }
+    val destroyEventTimesMs = report.events.filterIsInstance<UnitDestroyed>()
+        .map { it.timestampMs }
+        .sorted()
+        .toLongArray()
+
+    return HoloReplayPrecomputed(
+        rawDurationMs = rawDuration,
+        durationMs = duration,
+        groundStartMs = groundStartMs,
+        visualGroundStartMs = visualGroundStartMs,
+        visualOrbitalDurationMs = visualOrbitalDurationMs,
+        units = units,
+        formation = formation,
+        volleys = volleys,
+        destroyedAt = destroyedAt,
+        roundStartsMs = roundStartsMs,
+        orderedInstances = orderedInstances,
+        groupInstanceIndices = groupInstanceIndices,
+        indexedVolleys = indexedVolleys,
+        groundSectorByIndex = groundSectorByIndex,
+        groundDurationMs = groundDurationMs,
+        groundProgressEvents = groundProgressEvents,
+        troopKinds = troopKinds,
+        destroyEventTimesMs = destroyEventTimesMs,
+        lastEventMs = lastEventMs,
+    )
+}
 
 /**
  * [V63e] Строит эшелоны обоих флотов с реальным отображением числа единиц:
@@ -360,7 +514,7 @@ internal fun buildHoloUnits(report: BattleReport, groundStartMs: Long?): List<Ho
     return result
 }
 
-/** Векторные силуэты классов на голограмме: носитель-флагман, эскорт, ПВО. */
+/** Векторные силуэты классов на голограмме: носитель-флагман, эскорт, ПВО (0 аллокаций в DrawScope). */
 internal fun DrawScope.drawHoloShipGlyph(
     hull: ShipClass?,
     center: Offset,
@@ -368,6 +522,8 @@ internal fun DrawScope.drawHoloShipGlyph(
     color: Color,
     alpha: Float,
     flagship: Boolean,
+    reusablePath: Path,
+    styles: HoloCanvasStyles,
 ) {
     val a = alpha.coerceIn(0f, 1f)
     if (a <= 0.01f) return
@@ -375,7 +531,7 @@ internal fun DrawScope.drawHoloShipGlyph(
     val x = center.x
     val y = center.y
     val scale = if (flagship) 1.35f else 1f
-    val stroke = (if (flagship) 1.6.dp else 1.2.dp).toPx()
+    val strokeStyle = if (flagship) styles.stroke16 else styles.stroke12
     when (hull) {
         ShipClass.CARRIER -> {
             val length = 15.dp.toPx() * scale
@@ -386,22 +542,18 @@ internal fun DrawScope.drawHoloShipGlyph(
                     color = c.copy(alpha = a * 0.35f),
                     radius = length * 0.95f,
                     center = center,
-                    style = Stroke(
-                        width = 0.8.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
-                    ),
+                    style = styles.carrierRingDashStroke,
                 )
             }
-            val path = Path().apply {
-                moveTo(x - length * facing, y - half)
-                lineTo(x + length * 0.55f * facing, y - half * 0.6f)
-                lineTo(x + length * facing, y)
-                lineTo(x + length * 0.55f * facing, y + half * 0.6f)
-                lineTo(x - length * facing, y + half)
-                close()
-            }
-            drawPath(path, c.copy(alpha = a * 0.20f))
-            drawPath(path, c, style = Stroke(stroke))
+            reusablePath.reset()
+            reusablePath.moveTo(x - length * facing, y - half)
+            reusablePath.lineTo(x + length * 0.55f * facing, y - half * 0.6f)
+            reusablePath.lineTo(x + length * facing, y)
+            reusablePath.lineTo(x + length * 0.55f * facing, y + half * 0.6f)
+            reusablePath.lineTo(x - length * facing, y + half)
+            reusablePath.close()
+            drawPath(reusablePath, c.copy(alpha = a * 0.20f))
+            drawPath(reusablePath, c, style = strokeStyle)
             drawLine(
                 c.copy(alpha = a * 0.65f),
                 Offset(x - length * 0.7f * facing, y - half * 0.35f),
@@ -419,28 +571,26 @@ internal fun DrawScope.drawHoloShipGlyph(
         ShipClass.FIGHTER -> {
             val length = 11.dp.toPx() * scale
             val half = 5.dp.toPx() * scale
-            val path = Path().apply {
-                moveTo(x + length * facing, y)
-                lineTo(x - length * 0.8f * facing, y - half)
-                lineTo(x - length * 0.35f * facing, y)
-                lineTo(x - length * 0.8f * facing, y + half)
-                close()
-            }
-            drawPath(path, c.copy(alpha = a * 0.18f))
-            drawPath(path, c, style = Stroke(stroke))
+            reusablePath.reset()
+            reusablePath.moveTo(x + length * facing, y)
+            reusablePath.lineTo(x - length * 0.8f * facing, y - half)
+            reusablePath.lineTo(x - length * 0.35f * facing, y)
+            reusablePath.lineTo(x - length * 0.8f * facing, y + half)
+            reusablePath.close()
+            drawPath(reusablePath, c.copy(alpha = a * 0.18f))
+            drawPath(reusablePath, c, style = strokeStyle)
         }
         ShipClass.INTERCEPTOR -> {
             val length = 12.dp.toPx() * scale
             val half = 3.6.dp.toPx() * scale
-            val path = Path().apply {
-                moveTo(x + length * facing, y)
-                lineTo(x - length * 0.7f * facing, y - half)
-                lineTo(x - length * facing, y)
-                lineTo(x - length * 0.7f * facing, y + half)
-                close()
-            }
-            drawPath(path, c.copy(alpha = a * 0.18f))
-            drawPath(path, c, style = Stroke(stroke))
+            reusablePath.reset()
+            reusablePath.moveTo(x + length * facing, y)
+            reusablePath.lineTo(x - length * 0.7f * facing, y - half)
+            reusablePath.lineTo(x - length * facing, y)
+            reusablePath.lineTo(x - length * 0.7f * facing, y + half)
+            reusablePath.close()
+            drawPath(reusablePath, c.copy(alpha = a * 0.18f))
+            drawPath(reusablePath, c, style = strokeStyle)
             drawLine(
                 c.copy(alpha = a * 0.7f),
                 Offset(x - length * 0.6f * facing, y),
@@ -451,17 +601,16 @@ internal fun DrawScope.drawHoloShipGlyph(
         ShipClass.BOMBER -> {
             val length = 9.dp.toPx() * scale
             val half = 4.6.dp.toPx() * scale
-            val path = Path().apply {
-                moveTo(x + length * facing, y - half * 0.5f)
-                lineTo(x + length * 0.4f * facing, y - half)
-                lineTo(x - length * facing, y - half)
-                lineTo(x - length * facing, y + half)
-                lineTo(x + length * 0.4f * facing, y + half)
-                lineTo(x + length * facing, y + half * 0.5f)
-                close()
-            }
-            drawPath(path, c.copy(alpha = a * 0.18f))
-            drawPath(path, c, style = Stroke(stroke))
+            reusablePath.reset()
+            reusablePath.moveTo(x + length * facing, y - half * 0.5f)
+            reusablePath.lineTo(x + length * 0.4f * facing, y - half)
+            reusablePath.lineTo(x - length * facing, y - half)
+            reusablePath.lineTo(x - length * facing, y + half)
+            reusablePath.lineTo(x + length * 0.4f * facing, y + half)
+            reusablePath.lineTo(x + length * facing, y + half * 0.5f)
+            reusablePath.close()
+            drawPath(reusablePath, c.copy(alpha = a * 0.18f))
+            drawPath(reusablePath, c, style = strokeStyle)
             drawCircle(c.copy(alpha = a * 0.8f), 1.5.dp.toPx(), Offset(x - length * 0.75f * facing, y - half * 0.45f))
             drawCircle(c.copy(alpha = a * 0.8f), 1.5.dp.toPx(), Offset(x - length * 0.75f * facing, y + half * 0.45f))
         }
@@ -477,13 +626,13 @@ internal fun DrawScope.drawHoloShipGlyph(
                 color = c,
                 topLeft = Offset(x - length, y - half),
                 size = Size(length * 2f, half * 2f),
-                style = Stroke(stroke),
+                style = strokeStyle,
             )
         }
         null -> {
             // Орбитальная оборона: основание, стволы и сектор захвата.
             drawCircle(c.copy(alpha = a * 0.14f), 5.4.dp.toPx(), center)
-            drawCircle(c, 4.6.dp.toPx(), center, style = Stroke(stroke))
+            drawCircle(c, 4.6.dp.toPx(), center, style = strokeStyle)
             drawCircle(c.copy(alpha = a * 0.55f), 1.6.dp.toPx(), center)
             drawLine(
                 c,
@@ -504,7 +653,7 @@ internal fun DrawScope.drawHoloShipGlyph(
                 useCenter = false,
                 topLeft = Offset(x - 8.dp.toPx(), y - 8.dp.toPx()),
                 size = Size(16.dp.toPx(), 16.dp.toPx()),
-                style = Stroke(0.9.dp.toPx()),
+                style = styles.stroke09,
             )
         }
     }

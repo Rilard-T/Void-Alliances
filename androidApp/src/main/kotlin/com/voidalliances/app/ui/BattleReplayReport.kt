@@ -16,18 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.voidalliances.core.combat.BattlePhase
 import com.voidalliances.core.combat.BattleReport
 import com.voidalliances.core.combat.BuildingDamageReport
 import com.voidalliances.core.combat.GroundProgress
 import com.voidalliances.core.combat.GroundSectorId
 import com.voidalliances.core.combat.GroundSectorStatus
-import com.voidalliances.core.combat.PhaseTransition
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
@@ -341,13 +336,15 @@ internal fun LossesWell(
 
 /**
  * Наземная фаза на той же 2D-голограмме: скан секторов поверхности,
- * зона высадки, маркеры отрядов и прогресс захвата из `GroundProgress`.
+ * зона высадки, маркеры отрядов и прогресс захвата из `GroundProgress` (0 аллокаций в DrawScope).
  */
 internal fun DrawScope.drawGroundHolo(
     report: BattleReport,
+    precomputed: HoloReplayPrecomputed,
     playbackMs: Long,
     groundStartMs: Long,
     accent: Color,
+    styles: HoloCanvasStyles,
     fieldLeft: Float,
     fieldRight: Float,
     fieldTop: Float,
@@ -361,7 +358,8 @@ internal fun DrawScope.drawGroundHolo(
     val gap = 5.dp.toPx()
     val cellW = ((mapRight - mapLeft) - gap) / 2f
     val cellH = (fieldH - gap) / 2f
-    val sectorByIndex = report.groundSectors.associateBy { it.sector.ordinal }
+    val sectorByIndex = precomputed.groundSectorByIndex
+    val reusablePath = styles.reusablePath
 
     // Горизонтальные линии сканирования поверхности.
     var scanY = fieldTop
@@ -382,35 +380,26 @@ internal fun DrawScope.drawGroundHolo(
         Offset(landingX, fieldTop + 4.dp.toPx()),
         Offset(landingX, fieldBottom - 4.dp.toPx()),
         1.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+        pathEffect = styles.groundCorridorDashEffect,
     )
     for (zone in 0 until 3) {
         val zy = fieldTop + fieldH * (0.22f + 0.28f * zone)
-        val marker = Path().apply {
-            moveTo(landingX - 3.5.dp.toPx(), zy - 3.dp.toPx())
-            lineTo(landingX + 4.5.dp.toPx(), zy)
-            lineTo(landingX - 3.5.dp.toPx(), zy + 3.dp.toPx())
-            close()
-        }
-        drawPath(marker, VisorColors.AccentHighlight.copy(alpha = 0.80f))
+        reusablePath.reset()
+        reusablePath.moveTo(landingX - 3.5.dp.toPx(), zy - 3.dp.toPx())
+        reusablePath.lineTo(landingX + 4.5.dp.toPx(), zy)
+        reusablePath.lineTo(landingX - 3.5.dp.toPx(), zy + 3.dp.toPx())
+        reusablePath.close()
+        drawPath(reusablePath, VisorColors.AccentHighlight.copy(alpha = 0.80f))
     }
 
-    fun cellCenter(index: Int): Offset {
-        val col = index % 2
-        val cellRow = index / 2
-        return Offset(
-            mapLeft + col * (cellW + gap) + cellW / 2f,
-            fieldTop + cellRow * (cellH + gap) + cellH / 2f,
-        )
-    }
-
-    GroundSectorId.entries.forEach { sectorId ->
-        val index = sectorId.ordinal
+    val sectorEntries = GroundSectorId.entries
+    for (i in sectorEntries.indices) {
+        val index = sectorEntries[i].ordinal
         val col = index % 2
         val cellRow = index / 2
         val left = mapLeft + col * (cellW + gap)
         val top = fieldTop + cellRow * (cellH + gap)
-        val sectorReport = sectorByIndex[index]
+        val sectorReport = if (index in sectorByIndex.indices) sectorByIndex[index] else null
         val condition = sectorReport?.let { sectorCondition(it) }
         val color = when (condition) {
             SectorCondition.DESTROYED -> VisorColors.Danger
@@ -427,7 +416,7 @@ internal fun DrawScope.drawGroundHolo(
             color = color.copy(alpha = if (sectorReport != null) 0.78f else 0.32f),
             topLeft = Offset(left, top),
             size = Size(cellW, cellH),
-            style = Stroke(1.dp.toPx()),
+            style = styles.stroke10,
         )
         val tick = 5.dp.toPx()
         drawLine(color, Offset(left, top), Offset(left + tick, top), 1.6.dp.toPx())
@@ -449,27 +438,20 @@ internal fun DrawScope.drawGroundHolo(
             drawCircle(
                 color = color.copy(alpha = 0.55f * (1f - pulse)),
                 radius = 8.dp.toPx() + 16.dp.toPx() * pulse,
-                center = cellCenter(index),
-                style = Stroke(1.4.dp.toPx()),
+                center = Offset(left + cellW * 0.5f, top + cellH * 0.5f),
+                style = styles.stroke14,
             )
         }
     }
 
-    // Прогресс наземной фазы по событиям `GroundProgress`.
-    val transition = report.events.filterIsInstance<PhaseTransition>()
-        .firstOrNull { it.newPhase == BattlePhase.GROUND_ASSAULT }
-    val lastProgress = report.events.filterIsInstance<GroundProgress>()
-        .filter { it.timestampMs <= playbackMs }
-        .maxByOrNull { it.timestampMs }
-    val durationMs = when {
-        transition != null && transition.durationMs > 0L -> transition.durationMs
-        report.events.isNotEmpty() -> {
-            val end = report.events.maxOfOrNull { it.timestampMs } ?: groundStartMs
-            (end - groundStartMs).coerceAtLeast(1_000L)
-        }
-        else -> 1_000L
+    // Прогресс наземной фазы по предвычисленным событиям `GroundProgress`.
+    var lastProgress: GroundProgress? = null
+    val progressEvents = precomputed.groundProgressEvents
+    for (i in progressEvents.indices) {
+        val ev = progressEvents[i]
+        if (ev.timestampMs <= playbackMs) lastProgress = ev else break
     }
-    val localProgress = ((playbackMs - groundStartMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val localProgress = ((playbackMs - groundStartMs).toFloat() / precomputed.groundDurationMs.toFloat()).coerceIn(0f, 1f)
     val capturedShare = if (lastProgress != null && lastProgress.sectorsTotal > 0) {
         lastProgress.sectorsCaptured.toFloat() / lastProgress.sectorsTotal.toFloat()
     } else {
@@ -477,27 +459,29 @@ internal fun DrawScope.drawGroundHolo(
     }
 
     // Маркеры десанта: высадка слева -> сектора поверхности.
-    val troopKinds = (report.survivingAttackerTroops.keys + report.attackerLosses.troops.keys)
-        .distinct()
-        .sortedBy { it.ordinal }
-    troopKinds.forEachIndexed { index, troop ->
+    val troopKinds = precomputed.troopKinds
+    val sectors = report.groundSectors
+    for (index in troopKinds.indices) {
+        val troop = troopKinds[index]
         val start = Offset(landingX + 6.dp.toPx(), fieldTop + fieldH * (0.22f + 0.28f * (index % 3)))
-        val targetIndex = if (report.groundSectors.isEmpty()) index % 4
-        else report.groundSectors[index % report.groundSectors.size].sector.ordinal
-        val end = cellCenter(targetIndex)
+        val targetIndex = if (sectors.isEmpty()) index % 4 else sectors[index % sectors.size].sector.ordinal
+        val tCol = targetIndex % 2
+        val tRow = targetIndex / 2
+        val endX = mapLeft + tCol * (cellW + gap) + cellW * 0.5f
+        val endY = fieldTop + tRow * (cellH + gap) + cellH * 0.5f
         val startAt = 0.08f + 0.10f * index
         val travel = ((localProgress - startAt) / 0.55f).coerceIn(0f, 1f)
         val eased = travel * travel * (3f - 2f * travel)
         val position = Offset(
-            start.x + (end.x - start.x) * eased,
-            start.y + (end.y - start.y) * eased,
+            start.x + (endX - start.x) * eased,
+            start.y + (endY - start.y) * eased,
         )
         drawLine(
             VisorColors.AccentHighlight.copy(alpha = 0.24f),
             start,
             position,
             1.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())),
+            pathEffect = styles.groundTrailDashEffect,
         )
         val markerColor = when (troop) {
             TroopType.INFANTRY -> VisorColors.AccentHighlight
@@ -509,22 +493,21 @@ internal fun DrawScope.drawGroundHolo(
                 markerColor.copy(alpha = 0.92f),
                 3.2.dp.toPx(),
                 position,
-                style = Stroke(1.4.dp.toPx()),
+                style = styles.stroke14,
             )
             TroopType.MECH -> {
-                val tri = Path().apply {
-                    moveTo(position.x, position.y - 4.dp.toPx())
-                    lineTo(position.x + 3.6.dp.toPx(), position.y + 3.dp.toPx())
-                    lineTo(position.x - 3.6.dp.toPx(), position.y + 3.dp.toPx())
-                    close()
-                }
-                drawPath(tri, markerColor.copy(alpha = 0.92f), style = Stroke(1.4.dp.toPx()))
+                reusablePath.reset()
+                reusablePath.moveTo(position.x, position.y - 4.dp.toPx())
+                reusablePath.lineTo(position.x + 3.6.dp.toPx(), position.y + 3.dp.toPx())
+                reusablePath.lineTo(position.x - 3.6.dp.toPx(), position.y + 3.dp.toPx())
+                reusablePath.close()
+                drawPath(reusablePath, markerColor.copy(alpha = 0.92f), style = styles.stroke14)
             }
             TroopType.SIEGE_TANK -> drawRect(
                 color = markerColor.copy(alpha = 0.92f),
                 topLeft = Offset(position.x - 3.4.dp.toPx(), position.y - 2.6.dp.toPx()),
                 size = Size(6.8.dp.toPx(), 5.2.dp.toPx()),
-                style = Stroke(1.4.dp.toPx()),
+                style = styles.stroke14,
             )
         }
         if (eased > 0.92f) {
@@ -532,7 +515,7 @@ internal fun DrawScope.drawGroundHolo(
                 color = markerColor.copy(alpha = 0.35f),
                 radius = 6.dp.toPx(),
                 center = position,
-                style = Stroke(1.dp.toPx()),
+                style = styles.stroke10,
             )
         }
     }

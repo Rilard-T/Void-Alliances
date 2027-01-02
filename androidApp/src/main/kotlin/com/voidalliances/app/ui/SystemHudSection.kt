@@ -238,7 +238,7 @@ internal fun SystemHudSection(
                             tune = hudState.hudTunerConfig.prologueChip,
                             onClick = callbacks.onOpenPrologue,
                             target = TunerTarget.PROLOGUE_CHIP,
-                            animatePulse = !hudState.modalOpen,
+                            animatePulse = !hudState.modalOpen && !hudState.overlayOpen,
                         )
                     }
                 }

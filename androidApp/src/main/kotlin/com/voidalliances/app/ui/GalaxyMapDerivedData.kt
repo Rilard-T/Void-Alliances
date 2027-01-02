@@ -269,7 +269,20 @@ internal fun rememberGalaxyMapDerivedData(
         }
     }
 
-    // [V64e/V65a/V66b-1] Предвычисленная радиальная мини-телеметрия и подписи по системам (0 аллокаций в кадре).
+    // [V64e/V65a/V66b-1/V70d] Предвычисленная радиальная мини-телеметрия и подписи по системам:
+    // монотонный ключ активных аномалий/налётов исключает посекундную пересборку всей карты.
+    val telemetryActivityKey = run {
+        var acc = 17
+        for (i in state.anomalies.indices) {
+            val a = state.anomalies[i]
+            if (a.isActiveAt(now)) acc = acc * 31 + a.id.hashCode()
+        }
+        for (i in state.activeRaids.indices) {
+            val r = state.activeRaids[i]
+            if (r.arrivesAt > now) acc = acc * 31 + r.id.hashCode()
+        }
+        acc
+    }
     val systemTelemetryById = remember(
         state.systems,
         planetsBySystem,
@@ -281,7 +294,7 @@ internal fun rememberGalaxyMapDerivedData(
         starVisuals,
         state.flagshipLoads,
         state.player.id,
-        now,
+        telemetryActivityKey,
     ) {
         state.systems.associate { s ->
             val sysPlanets = planetsBySystem[s.id].orEmpty()

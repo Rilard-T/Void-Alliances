@@ -237,8 +237,17 @@ internal fun GalaxyHudSection(
                         // [V55] Строго один ряд вкладок под `ECHO` (как на Galaxy Map):
                         // 3-й ряд `КОЛОНИИ · N / ИМПЕРИЯ` убран (Империя по `Σ`, Колонии в Поиске).
                     }
-                    val discoveredCitadels = remember(state.pirateCitadels, now) {
-                        state.pirateCitadels
+                    val citadelActivityKey = run {
+                        var acc = 17
+                        for (i in state.pirateCitadels.indices) {
+                            val c = state.pirateCitadels[i]
+                            if (c.discoveredByPlayer && c.isActiveAt(now)) acc = acc * 31 + c.id.hashCode()
+                        }
+                        acc
+                    }
+                    val discoveredCitadels = remember(state.pirateCitadels, citadelActivityKey) {
+                        if (state.pirateCitadels.isEmpty()) emptyList()
+                        else state.pirateCitadels
                             .filter { it.discoveredByPlayer && it.isActiveAt(now) }
                             .sortedBy { it.expiresAtMs }
                     }
@@ -300,9 +309,13 @@ internal fun GalaxyHudSection(
                             }
                         }
                     }
-                    val v41Raid = state.activeRaids
-                        .filter { it.arrivesAt > now }
-                        .minByOrNull { it.arrivesAt }
+                    val v41Raid = if (state.activeRaids.isEmpty()) {
+                        null
+                    } else {
+                        state.activeRaids
+                            .filter { it.arrivesAt > now }
+                            .minByOrNull { it.arrivesAt }
+                    }
                     if (v41Raid != null) {
                         val raidPlanet = state.planet(v41Raid.targetPlanetId)
                         val raidPlanetName = (raidPlanet?.name ?: v41Raid.targetPlanetId).uppercase(Locale.US)
@@ -347,7 +360,7 @@ internal fun GalaxyHudSection(
                             hasClaimable = v41Prologue.hasClaimable,
                             tune = prologueTune,
                             onClick = callbacks.onOpenPrologue,
-                            animatePulse = !hudState.modalOpen,
+                            animatePulse = !hudState.modalOpen && !hudState.overlayOpen,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val ox = with(hudDensity) { prologueTune.offsetX.dp.toPx() }
                                 val oy = with(hudDensity) { prologueTune.offsetY.dp.toPx() }
@@ -569,9 +582,13 @@ internal fun GalaxyHudSection(
                             )
                         }
                     }
-                    val soonestRaid = state.activeRaids
-                        .filter { it.arrivesAt > now }
-                        .minByOrNull { it.arrivesAt }
+                    val soonestRaid = if (state.activeRaids.isEmpty()) {
+                        null
+                    } else {
+                        state.activeRaids
+                            .filter { it.arrivesAt > now }
+                            .minByOrNull { it.arrivesAt }
+                    }
                     if (soonestRaid != null) {
                         val raidPlanet = state.planet(soonestRaid.targetPlanetId)
                         val raidPlanetName =
@@ -616,7 +633,7 @@ internal fun GalaxyHudSection(
                             hasClaimable = prologueStatus.hasClaimable,
                             tune = prologueTune,
                             onClick = callbacks.onOpenPrologue,
-                            animatePulse = !hudState.modalOpen,
+                            animatePulse = !hudState.modalOpen && !hudState.overlayOpen,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val ox = with(hudDensity) { prologueTune.offsetX.dp.toPx() }
                                 val oy = with(hudDensity) { prologueTune.offsetY.dp.toPx() }

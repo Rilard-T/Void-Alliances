@@ -24,12 +24,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.voidalliances.app.render.PlanetLightSettings
 import com.voidalliances.app.ui.hud.HudIcons
 import com.voidalliances.core.combat.BattleCosmetics
 import com.voidalliances.core.combat.BattleLosses
@@ -46,7 +48,6 @@ import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.TroopType
-import kotlinx.coroutines.delay
 
 // ---------------------------------------------------------------------------------------------
 // Экран и модальный отчёт
@@ -62,7 +63,9 @@ fun BattleReplayScreen(
     localPlayerId: String = "",
 ) {
     val duration = remember(replay) { maxOf(replay.durationMs, MIN_VISUAL_REPLAY_MS) }
-    var playbackMs by remember(replay) { mutableLongStateOf(0L) }
+    // [V70d] Храним прогресс в `MutableLongState` и НЕ читаем его в теле `BattleReplayScreen`,
+    // чтобы покадровый тик перерисовывал только фазу Draw голограммы/скраббера.
+    val playbackMsState = remember(replay) { mutableLongStateOf(0L) }
     var paused by remember(replay) { mutableStateOf(false) }
     var speed by remember(replay) { mutableIntStateOf(1) }
     // [V62e-6a] Тикер идёт только на вкладке `ЗАПИСЬ`: пока открыт `ОТЧЁТ`,
@@ -70,11 +73,37 @@ fun BattleReplayScreen(
     var recordTabActive by remember(replay) { mutableStateOf(false) }
     val currentOnExit by rememberUpdatedState(onExit)
 
+    // [V70d] Плавный vsync-цикл с честным потолком FPS (60 Плавный / 30 Эконом)
+    // и полной остановкой (0% CPU) в паузе и на финальном кадре `t >= duration`.
     LaunchedEffect(replay, paused, speed, recordTabActive) {
         if (!recordTabActive || paused) return@LaunchedEffect
-        while (playbackMs < duration) {
-            delay(33L)
-            playbackMs = (playbackMs + 33L * speed).coerceAtMost(duration)
+        if (playbackMsState.longValue >= duration) {
+            paused = true
+            return@LaunchedEffect
+        }
+        var lastFrameNs = 0L
+        var lastPublishNs = 0L
+        var pendingRealMs = 0L
+        while (playbackMsState.longValue < duration) {
+            withFrameNanos { frameNs ->
+                val targetFps = if (PlanetLightSettings.renderProfile == PlanetLightSettings.RENDER_PROFILE_ECONOMY) {
+                    30
+                } else {
+                    60
+                }
+                val minIntervalNs = (1_000_000_000L / targetFps) - 1_500_000L
+                if (lastFrameNs != 0L) {
+                    val dtMs = ((frameNs - lastFrameNs) / 1_000_000L).coerceIn(0L, 100L)
+                    pendingRealMs += dtMs
+                }
+                lastFrameNs = frameNs
+                if (pendingRealMs > 0L && (lastPublishNs == 0L || (frameNs - lastPublishNs) >= minIntervalNs)) {
+                    val next = (playbackMsState.longValue + pendingRealMs * speed).coerceAtMost(duration)
+                    playbackMsState.longValue = next
+                    pendingRealMs = 0L
+                    lastPublishNs = frameNs
+                }
+            }
         }
         paused = true
     }
@@ -91,7 +120,7 @@ fun BattleReplayScreen(
         ) {
             BattleReplayHud(
                 replay = replay,
-                playbackMs = playbackMs,
+                playbackMsProvider = { playbackMsState.longValue },
                 accent = accent,
                 attackerFaction = attackerFaction,
                 speed = speed,
@@ -99,8 +128,8 @@ fun BattleReplayScreen(
                 onSpeedChange = { speed = it },
                 onPauseToggle = {
                     // [V62e-7a] Доигранный реплей Play запускает с начала.
-                    if (playbackMs >= duration) {
-                        playbackMs = 0L
+                    if (playbackMsState.longValue >= duration) {
+                        playbackMsState.longValue = 0L
                         paused = false
                     } else {
                         paused = !paused
@@ -109,12 +138,13 @@ fun BattleReplayScreen(
                 onSkip = currentOnExit,
                 localPlayerId = localPlayerId,
                 onSeek = { target ->
-                    playbackMs = target.coerceIn(0L, duration)
-                    if (playbackMs < duration) paused = false
+                    val clamped = target.coerceIn(0L, duration)
+                    playbackMsState.longValue = clamped
+                    if (clamped < duration) paused = false
                 },
                 onStepSeek = { target ->
                     paused = true
-                    playbackMs = target.coerceIn(0L, duration)
+                    playbackMsState.longValue = target.coerceIn(0L, duration)
                 },
                 onRecordTabActiveChange = { active -> recordTabActive = active },
                 modifier = Modifier.fillMaxSize().widthIn(max = 760.dp),

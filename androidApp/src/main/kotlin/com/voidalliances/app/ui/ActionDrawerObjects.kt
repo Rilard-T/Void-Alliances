@@ -555,20 +555,7 @@ fun AnomalyActionContent(
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
-            if (assignedMission != null) {
-                VisorText(
-                    "СТАТУС МИССИИ: ${when (assignedMission.status) {
-                        com.voidalliances.core.model.MissionStatus.IN_TRANSIT -> "В ПУТИ"
-                        com.voidalliances.core.model.MissionStatus.ARRIVED -> "НА ОРБИТЕ"
-                        com.voidalliances.core.model.MissionStatus.RETURNING -> "ВОЗВРАТ"
-                        else -> "ОЖИДАНИЕ"
-                    }}",
-                    style = VisorType.micro,
-                    color = VisorColors.VesperaAccent,
-                )
-            } else {
-                VisorText("СТАТУС МИССИИ: НЕ НАЗНАЧЕНА", style = VisorType.micro, color = VisorColors.TextDim)
-            }
+            VisorText("СТАТУС МИССИИ: НЕ НАЗНАЧЕНА", style = VisorType.micro, color = VisorColors.TextDim)
             if (anomaly.requiredShipClasses.isNotEmpty()) {
                 VisorText("ТРЕБУЮТСЯ КОРАБЛИ: ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
             }

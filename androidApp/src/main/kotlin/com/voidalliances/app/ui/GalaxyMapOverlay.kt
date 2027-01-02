@@ -332,7 +332,7 @@ internal fun BoxScope.GalaxyMapNavPanelOverlay(
     }
 }
 
-// [V24-20] Телеметрия демо-галактики: FPS и число видимых систем.
+// [V24-20/V70d] Телеметрия демо-галактики: FPS и число видимых систем (цикл останавливается при модалке).
 @Composable
 internal fun BoxScope.GalaxyMapDemoOverlay(
     state: GameState,
@@ -346,55 +346,53 @@ internal fun BoxScope.GalaxyMapDemoOverlay(
     safeHudScale: Float,
     tuner: HudTunerConfig,
     bounds: DoubleArray,
+    active: Boolean = true,
 ) {
-    if (demoMode) {
-        // [V24-20] Телеметрия демо-галактики: FPS и число видимых систем.
-        if (demoMode) {
-            val total = demoTotal.coerceAtLeast(state.systems.size)
-            LaunchedEffect(Unit) {
-                var frames = 0
-                var windowStart = 0L
-                while (true) {
-                    withFrameNanos { frameTime ->
-                        if (windowStart == 0L) windowStart = frameTime
-                        frames += 1
-                        val elapsed = frameTime - windowStart
-                        if (elapsed >= 500_000_000L) {
-                            demoFpsState.value = ((frames * 1_000_000_000L) / elapsed).toInt()
-                            frames = 0
-                            windowStart = frameTime
-                        }
-                    }
+    if (!demoMode) return
+    val total = demoTotal.coerceAtLeast(state.systems.size)
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        var frames = 0
+        var windowStart = 0L
+        while (true) {
+            withFrameNanos { frameTime ->
+                if (windowStart == 0L) windowStart = frameTime
+                frames += 1
+                val elapsed = frameTime - windowStart
+                if (elapsed >= 500_000_000L) {
+                    demoFpsState.value = ((frames * 1_000_000_000L) / elapsed).toInt()
+                    frames = 0
+                    windowStart = frameTime
                 }
-            }
-            val visible = remember(
-                state.systems, zoomScale, panOffset, maxWPx, maxHPx, demoMode,
-            ) {
-                if (!demoMode || maxWPx <= 1f || maxHPx <= 1f) {
-                    0
-                } else {
-                    state.systems.count { system ->
-                        projectSystem(system, maxWPx, maxHPx, zoomScale, panOffset, bounds, safeHudScale, tuner)
-                            .isOnScreen(maxWPx, maxHPx, 12f)
-                    }
-                }
-            }
-            // [V27-11] Телеметрия ушла вниз вправо и получила подложку: на
-            // прежнем верхнем месте счётчик FPS наезжал на имена систем.
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(end = 12.dp, bottom = 92.dp)
-                    .background(VisorColors.BgDeep.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-            ) {
-                VisorText(
-                    "ДЕМО $total · FPS ${demoFpsState.value} · ВИДНО $visible/$total",
-                    style = VisorType.micro,
-                    color = VisorColors.AccentHighlight,
-                )
             }
         }
+    }
+    val visible = remember(
+        state.systems, zoomScale, panOffset, maxWPx, maxHPx, demoMode,
+    ) {
+        if (maxWPx <= 1f || maxHPx <= 1f) {
+            0
+        } else {
+            state.systems.count { system ->
+                projectSystem(system, maxWPx, maxHPx, zoomScale, panOffset, bounds, safeHudScale, tuner)
+                    .isOnScreen(maxWPx, maxHPx, 12f)
+            }
+        }
+    }
+    // [V27-11] Телеметрия ушла вниз вправо и получила подложку: на
+    // прежнем верхнем месте счётчик FPS наезжал на имена систем.
+    Box(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(end = 12.dp, bottom = 92.dp)
+            .background(VisorColors.BgDeep.copy(alpha = 0.82f), RoundedCornerShape(2.dp))
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+    ) {
+        VisorText(
+            "ДЕМО $total · FPS ${demoFpsState.value} · ВИДНО $visible/$total",
+            style = VisorType.micro,
+            color = VisorColors.AccentHighlight,
+        )
     }
 }

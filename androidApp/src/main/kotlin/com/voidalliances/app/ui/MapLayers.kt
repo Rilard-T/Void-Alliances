@@ -291,11 +291,37 @@ fun GalaxyMapLayer(
     val tapKey = state.systems.size to state.systems.firstOrNull()?.id
     val tapZoomState = rememberUpdatedState(zoomScale)
     val tapPanState = rememberUpdatedState(panOffset)
-    val citadelTimeBucket = if (state.pirateCitadels.isEmpty()) 0L else now / 5_000L
-    val activeDiscoveredCitadels = remember(state.pirateCitadels, citadelTimeBucket) {
-        state.pirateCitadels.filter { it.discoveredByPlayer && it.isActiveAt(now) }
+    val activeCitadelsKey = run {
+        var acc = 17
+        for (i in state.pirateCitadels.indices) {
+            val c = state.pirateCitadels[i]
+            if (c.discoveredByPlayer && c.isActiveAt(now)) acc = acc * 31 + c.id.hashCode()
+        }
+        acc
+    }
+    val activeDiscoveredCitadels = remember(state.pirateCitadels, activeCitadelsKey) {
+        if (state.pirateCitadels.isEmpty()) emptyList()
+        else state.pirateCitadels.filter { it.discoveredByPlayer && it.isActiveAt(now) }
     }
     val tapCitadelsState = rememberUpdatedState(activeDiscoveredCitadels)
+    val hasPulsarSystem = remember(state.systems) {
+        state.systems.any { it.starClass == com.voidalliances.core.model.StarClass.PULSAR }
+    }
+    // [V70d] На спокойной 2D-Галактике (нет миссий/стычек/авто-маршрутов/цитаделей/пульсаров в слое)
+    // и при открытой модалке (`!gesturesEnabled`) фиксируем `canvasNow`, чтобы 1-Гц тик `now`
+    // не триггерил полную перерисовку 16 слоёв Canvas и `TextMeasurer`.
+    val hasLiveCanvasMotion = gesturesEnabled && (
+        galaxyMissionRoutes.isNotEmpty() ||
+        (showActivity && !demoMode && aiSkirmishRoutes.isNotEmpty()) ||
+        ((showActivity || showCosmos) && galaxyAutoRoutes.isNotEmpty()) ||
+        activeDiscoveredCitadels.isNotEmpty() ||
+        (showActivity && hasPulsarSystem)
+    )
+    val lastCanvasNow = remember { longArrayOf(now) }
+    if (hasLiveCanvasMotion) {
+        lastCanvasNow[0] = now
+    }
+    val canvasNow = lastCanvasNow[0]
 
     var mapRootOffsetPx by remember { mutableStateOf(Offset.Zero) }
     val prologueStatus = remember(
@@ -487,26 +513,26 @@ fun GalaxyMapLayer(
             )
             drawGalaxySection7MissionRoutes(
                 galaxyMissionRoutes, state, w, h, zoom, pan, viewRect, bounds, showActivity,
-                lod, margin, atmosphereCache, reusableShapePath, now,
+                lod, margin, atmosphereCache, reusableShapePath, canvasNow,
                 safeLeft, safeTop, safeRight, safeBottom, screenPad, labelPad, labelPadY,
                 labelCollider, textMeasurer,
             )
             drawGalaxySection7aAiSkirmishes(
                 showActivity, demoMode, aiSkirmishRoutes, lod, sysScreenX, sysScreenY, w, h,
-                margin, reusableShapePath, aiSkirmishDashStroke, now, atmosphereCache,
+                margin, reusableShapePath, aiSkirmishDashStroke, canvasNow, atmosphereCache,
                 safeLeft, safeTop, safeRight, safeBottom, screenPad, labelPad, labelPadY,
                 labelCollider, textMeasurer,
             )
             drawGalaxySection7bAutoRoutes(
                 galaxyAutoRoutes, safeLeft, safeTop, safeRight, safeBottom,
-                sysScreenX, sysScreenY, w, h, margin, now, lod, showActivity, showCosmos,
+                sysScreenX, sysScreenY, w, h, margin, canvasNow, lod, showActivity, showCosmos,
                 showLabels, atmosphereCache, reusableArcPath, reusableShapePath,
                 screenPad, labelPad, labelPadY, labelCollider, textMeasurer,
             )
             drawGalaxySection8Stars(
                 state.systems, sysScreenX, sysScreenY, starVisuals, selectedSystemId,
                 systemTelemetryById, homeSystemId, systemColors, lodProfile, lod,
-                atmosphereCache, tuner, now, showActivity, zoom, w, h, reusableShapePath,
+                atmosphereCache, tuner, canvasNow, showActivity, zoom, w, h, reusableShapePath,
             )
             drawGalaxySection8cRadialTelemetry(
                 state.systems, sysScreenX, sysScreenY, systemTelemetryById, starVisuals,
@@ -517,7 +543,7 @@ fun GalaxyMapLayer(
                 sysScreenX, sysScreenY, w, h, reusableShapePath,
             )
             drawGalaxySection10PirateCitadels(
-                state.pirateCitadels, now, w, h, zoom, pan, viewRect, bounds, lod,
+                state.pirateCitadels, canvasNow, w, h, zoom, pan, viewRect, bounds, lod,
                 atmosphereCache, reusableShapePath, showLabels,
                 safeLeft, safeTop, safeRight, safeBottom, screenPad, labelPad, labelPadY,
                 labelCollider, textMeasurer,
@@ -674,6 +700,7 @@ fun GalaxyMapLayer(
             safeHudScale = safeHudScale,
             tuner = tuner,
             bounds = bounds,
+            active = gesturesEnabled,
         )
     }
 }

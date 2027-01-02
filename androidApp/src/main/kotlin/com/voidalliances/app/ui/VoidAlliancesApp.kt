@@ -1706,7 +1706,7 @@ fun VoidAlliancesApp(
             // --- 3. Выдвижная шторка действий (zIndex 14f..15f) ---
             // [V9-06] Когда правый ActionDrawer закрыт, контейнер полностью исключается
             // из композиции и hit-test, чтобы правая часть экрана скроллила 3D-сцену.
-            if (drawerOpen && ownPlanet != null) {
+            if (drawerOpen) {
                 AppActionDrawerHost(
                     drawerState = AppActionDrawerState(
                         game = game,

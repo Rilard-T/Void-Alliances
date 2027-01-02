@@ -285,17 +285,15 @@ fun PlanetBaseScreen(
                                 )
                                 if (isBuilt) {
                                     val builtType = slot.type
-                                    if (builtType != null) {
-                                        VisorIcon(
-                                            imageVector = VisorIcons.buildingIcon(builtType),
-                                            tint = if (CaptureDamage.needsRepair(slot)) {
-                                                VisorColors.ProgressAttack
-                                            } else {
-                                                HudTokens.BorderActive
-                                            },
-                                            size = 16.dp,
-                                        )
-                                    }
+                                    VisorIcon(
+                                        imageVector = VisorIcons.buildingIcon(builtType),
+                                        tint = if (CaptureDamage.needsRepair(slot)) {
+                                            VisorColors.ProgressAttack
+                                        } else {
+                                            HudTokens.BorderActive
+                                        },
+                                        size = 16.dp,
+                                    )
                                     Box(
                                         Modifier
                                             .align(Alignment.BottomCenter)
