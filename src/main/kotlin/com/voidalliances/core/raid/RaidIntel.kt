@@ -56,6 +56,8 @@ data class RaidIntelReport(
     val composition: List<RaidCompositionEntry> = emptyList(),
     val attackerLabel: String = "ПИРАТЫ",
     val attackerKind: RaidAttackerKind = RaidAttackerKind.PIRATE,
+    /** [V71b] Штурм захвата внешней колонии ИИ-альянсом. */
+    val isCaptureAssault: Boolean = false,
 ) {
     /** Строка таймера: либо точный отсчёт, либо честное «срок неизвестен». */
     val timingLabel: String
@@ -72,7 +74,12 @@ data class RaidIntelReport(
 
     /** Метка угрозы для компактных чипов карты (без таймера на базовом уровне). */
     val threatLabel: String
-        get() = if (tier.hasTimer) timingLabel else "УГРОЗА"
+        get() = when {
+            isCaptureAssault && tier.hasTimer -> "ШТУРМ · $timingLabel"
+            isCaptureAssault -> "ШТУРМ"
+            tier.hasTimer -> timingLabel
+            else -> "УГРОЗА"
+        }
 
     /** Подсказка, чего не хватает: до какого уровня Сканера улучшиться. */
     val upgradeHint: String?
@@ -84,19 +91,20 @@ data class RaidIntelReport(
 
     /** Текст для журнала: та же ступень, что и в HUD. */
     fun warnDetail(): String = buildString {
+        val kindPrefix = if (isCaptureAssault) "ШТУРМ ЗАХВАТА · " else ""
         when (tier) {
             RaidIntelTier.BASIC -> {
-                append("УГРОЗА ОБНАРУЖЕНА · СКАНЕР $scannerLevel · ВРЕМЯ И СИЛА НЕИЗВЕСТНЫ · ")
+                append("${kindPrefix}УГРОЗА ОБНАРУЖЕНА · СКАНЕР $scannerLevel · ВРЕМЯ И СИЛА НЕИЗВЕСТНЫ · ")
                 append("ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА")
             }
 
             RaidIntelTier.TIMED -> {
-                append("$attackerLabel · $timingLabel · СКАНЕР $scannerLevel · СИЛА НЕИЗВЕСТНА · ")
+                append("$kindPrefix$attackerLabel · $timingLabel · СКАНЕР $scannerLevel · СИЛА НЕИЗВЕСТНА · ")
                 append("ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА")
             }
 
             RaidIntelTier.DETAILED -> {
-                append("$attackerLabel ${raidPower ?: 0} · $timingLabel")
+                append("$kindPrefix$attackerLabel ${raidPower ?: 0} · $timingLabel")
                 compositionLabel?.let { append(" · $it") }
                 append(" · ПЕРЕБРОСЬ ФЛОТ / ПОДКРЕПЛЕНИЕ / ОБОРОНА")
             }
@@ -212,6 +220,7 @@ object RaidIntel {
             composition = if (tier.knowsStrength) compositionOf(raid.raidPower) else emptyList(),
             attackerLabel = raid.attackerLabel.ifBlank { "ПИРАТЫ" },
             attackerKind = raid.attackerKind,
+            isCaptureAssault = raid.isCaptureAssault,
         )
     }
 

@@ -343,7 +343,8 @@ internal class ServerTickResolver(
             summary.shipsBuilt > 0 ||
             summary.troopsBuilt > 0 ||
             summary.missionsCompleted > 0 ||
-            summary.raids > 0
+            summary.raids > 0 ||
+            summary.coloniesLost > 0
         // [V51] Запись «ОФЛАЙН: ПРОПУЩЕНО 0 МИН» в журнал не попадает:
         // нужен реальный офлайн-период (минимум 1 минута), иначе при
         // открытии приложения пишется мусорная нулевая строка.
@@ -366,6 +367,7 @@ internal class ServerTickResolver(
                             if (summary.troopsBuilt > 0) add("ДЕСАНТ ${summary.troopsBuilt}")
                             if (summary.missionsCompleted > 0) add("МИССИИ ${summary.missionsCompleted}")
                             if (summary.raids > 0) add("НАЛЁТЫ ${summary.raids} (ОТБИТО ${summary.raidsRepelled})")
+                            if (summary.coloniesLost > 0) add("ПОТЕРЯНО КОЛОНИЙ ${summary.coloniesLost}")
                         }.joinToString(" · "),
                     )).takeLast(80)
                 } else {
@@ -480,6 +482,9 @@ internal class ServerTickResolver(
             idPrefix = "anomaly_passive",
             entityId = entityId,
             referenceHourly = Economy.referenceHourlyIncome(state, balanceConfig),
+            system = starSystem,
+            playerBaselinePower = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(state),
+            seed = rng.nextLong(),
         )
         anomalies[anomaly.id] = anomaly
         return now
@@ -519,6 +524,7 @@ internal class ServerTickResolver(
                     id = id,
                     balanceConfig = state.balanceConfig,
                     referenceHourly = Economy.referenceHourlyIncome(state, state.balanceConfig),
+                    playerBaselinePower = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(state),
                 )
                 anomalies[spawned.id] = spawned
             }

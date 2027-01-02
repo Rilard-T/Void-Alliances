@@ -214,7 +214,13 @@ data class FlagshipCondition(
     val repairCompletesAt: Long = 0L,
     /** Ветеранский ранг и опыт переживают варп и ремонт. */
     val veteranRank: Int = 0,
-    val veteranXp: Int = 0
+    val veteranXp: Int = 0,
+    /**
+     * [V71b] Режим «Избегать боя»: при атаке на колонию флагман с приписанным
+     * ангаром автоматически уводится на ближайшую безопасную колонию (или в
+     * безопасный орбитальный резерв) до начала орбитального боя, сохраняя корпус целым.
+     */
+    val avoidCombat: Boolean = false
 ) {
     val damaged: Boolean get() = damagePercent > 0
 

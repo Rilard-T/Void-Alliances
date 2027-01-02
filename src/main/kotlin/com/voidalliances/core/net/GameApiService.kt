@@ -176,6 +176,13 @@ interface GameApiService {
     suspend fun renameFlagship(flagshipId: String, name: String): GameState = getPlayerState()
 
     /**
+     * [V71b] Включить/выключить режим «Избегать боя» для конкретного флагмана
+     * по его `flagshipId`. При атаке на колонию такой флагман с ангаром
+     * автоматически уводится на ближайшую безопасную колонию (или в орбитальный резерв).
+     */
+    suspend fun setFlagshipAvoidCombat(flagshipId: String, avoidCombat: Boolean): GameState = getPlayerState()
+
+    /**
      * Сохранить шаблон предзагрузки флагмана (десант + эскорт) из текущего
      * состава. Лимит шаблонов проверяет локальный сервер.
      */

@@ -76,8 +76,9 @@ fun OfflineSummaryDialog(
                 summary.troopsBuilt > 0 || summary.buildingHighlights.isNotEmpty()
             )
         val hasMissions = summary != null && summary.missionsCompleted > 0
-        val hasRaids = summary != null && summary.raids > 0
-        val hasExtraSections = hasProduction || hasMissions || hasRaids || hasLosses
+        val hasRaids = summary != null && (summary.raids > 0 || summary.aiRaids > 0)
+        val hasLostColonies = summary != null && summary.coloniesLost > 0
+        val hasExtraSections = hasProduction || hasMissions || hasRaids || hasLostColonies || hasLosses
 
         // [V65d-1] Компактная модалка ~52–56% ширины ландшафта (800×360 -> ~432 dp).
         val targetWidth = (maxWidth * 0.54f)
@@ -276,6 +277,42 @@ fun OfflineSummaryDialog(
                             }
                         }
 
+                        if (hasLostColonies) {
+                            VisorPanelShell(
+                                accent = VisorColors.Danger,
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 7.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    HudGlyph(HudIcons.Target, 12.dp, VisorColors.Danger)
+                                    VisorText(
+                                        "ПОТЕРЯНЫ КОЛОНИИ · ${summary.coloniesLost}",
+                                        style = VisorType.label.copy(fontFeatureSettings = "tnum"),
+                                        color = VisorColors.Danger,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (summary.lostColonyNames.isNotEmpty()) {
+                                    VisorText(
+                                        summary.lostColonyNames.joinToString(" · "),
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextPrimary,
+                                        maxLines = 3,
+                                    )
+                                }
+                                VisorText(
+                                    "Постройки повреждены, действует щит передышки — можно собрать флот и отбить форпост.",
+                                    style = VisorType.micro,
+                                    color = VisorColors.TextSecondary,
+                                    maxLines = 3,
+                                )
+                            }
+                        }
+
                         if (hasRaids) {
                             VisorPanelShell(
                                 accent = VisorColors.PirateRaid,
@@ -293,7 +330,11 @@ fun OfflineSummaryDialog(
                                         size = 12.dp,
                                     )
                                     VisorText(
-                                        "НАЛЁТЫ · ${summary.raids}",
+                                        if (summary.aiRaids > 0) {
+                                            "НАЛЁТЫ И ШТУРМЫ · ${summary.raids}"
+                                        } else {
+                                            "НАЛЁТЫ · ${summary.raids}"
+                                        },
                                         style = VisorType.label.copy(fontFeatureSettings = "tnum"),
                                         color = VisorColors.PirateRaid,
                                         maxLines = 1,
@@ -305,6 +346,14 @@ fun OfflineSummaryDialog(
                                     color = VisorColors.TextPrimary,
                                     maxLines = 2,
                                 )
+                                summary.raidHighlights.forEach { line ->
+                                    VisorText(
+                                        "· $line",
+                                        style = VisorType.micro,
+                                        color = VisorColors.TextSecondary,
+                                        maxLines = 2,
+                                    )
+                                }
                             }
                         }
 

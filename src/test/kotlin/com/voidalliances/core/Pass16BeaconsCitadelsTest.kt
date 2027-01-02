@@ -279,14 +279,16 @@ class Pass16BeaconsCitadelsTest {
                     "pl_home",
                     "sys_1",
                     hq = 6,
-                    // Большой склад: трофеи цитадели не должны упираться в лимит.
+                    // Большой склад: трофеи цитадели не должны упираться в лимит, и запас GAS на 40 MK3.
                     storage = 20,
-                    fleet = mapOf(strongCarrier to 1, strongFighter to 40)
+                    fleet = mapOf(strongCarrier to 1, strongFighter to 40),
+                    resources = Resources(metal = 60_000.0, gas = 100_000.0, crystals = 9_000.0)
                 )
             )
         )
         val generated = PirateCitadelOps.generate(base, now, rules)
-        val target = generated.first { it.powerTier == generated.minOf { g -> g.powerTier } }
+        val originSystem = base.system("sys_1")!!
+        val target = generated.minBy { PirateCitadelOps.distanceFrom(originSystem, it) }
         val seedState = base.copy(
             pirateCitadels = generated.map {
                 if (it.id == target.id) it.copy(discoveredByPlayer = true) else it

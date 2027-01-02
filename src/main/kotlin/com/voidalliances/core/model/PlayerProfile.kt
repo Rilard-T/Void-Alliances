@@ -110,5 +110,7 @@ data class PlayerProfile(
     /** [V66a-2] Накопленный опыт Уровня Командира; `0` — уровень 1 у старых сейвов. */
     val commanderXp: Long = 0L,
     /** [V66a-2] Уже выданные вехи Уровня Командира (номера уровней). */
-    val claimedCommanderMilestones: Set<Int> = emptySet()
+    val claimedCommanderMilestones: Set<Int> = emptySet(),
+    /** [V71b] Щит передышки игрока после попытки захвата ИИ (`8–12 ч`, дефолт `0L`). */
+    val postAssaultShieldUntilMs: Long = 0L
 )

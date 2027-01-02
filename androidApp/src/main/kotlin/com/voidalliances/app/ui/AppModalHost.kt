@@ -401,6 +401,9 @@ internal fun AppModalHost(
                 onRenameFlagship = { flagshipId, name ->
                     run { game.renameFlagship(flagshipId, name) }
                 },
+                onToggleFlagshipAvoidCombat = { flagshipId, enabled ->
+                    run { game.setFlagshipAvoidCombat(flagshipId, enabled) }
+                },
                 onUpgradeFlagship = { planetId, flagship ->
                     run { game.upgradeFlagship(planetId, flagship) }
                 },

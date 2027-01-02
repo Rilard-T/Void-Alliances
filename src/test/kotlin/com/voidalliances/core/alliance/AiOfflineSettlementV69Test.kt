@@ -32,7 +32,7 @@ class AiOfflineSettlementV69Test {
     private val pulseMs = BalanceConfig.AiEmpireRules().pulseIntervalMs
 
     @Test
-    fun `offline 24h runs at most 2 growth rounds, 1 capture, 0 AI raids and cancels pending AI raids`() {
+    fun `offline 24h runs at most 2 growth rounds, 1 AI-vs-AI capture, protects SOL and resolves due outer AI raids honestly`() {
         val base = GameStateSeed.newGame(baseNow)
         val attacker = base.alliances.first { it.id == "alliance_vespera" }
         val defender = base.alliances.first { it.id == "alliance_aegis" }
@@ -63,8 +63,10 @@ class AiOfflineSettlementV69Test {
                 resolvesAtMs = baseNow + pulseMs
             )
         }
-        val pendingAiRaid = ActiveRaid(
-            id = "pending_ai_raid",
+        // Налёт на SOL всегда игнорируется (SOL неприкосновенна), а налёт на внешнюю колонию
+        // честно долетает в офлайне и создаёт BattleReport (V71b).
+        val solRaid = ActiveRaid(
+            id = "pending_sol_raid",
             targetPlanetId = "planet_helios",
             targetSystemId = "system_sol",
             arrivesAt = baseNow + pulseMs,
@@ -73,23 +75,58 @@ class AiOfflineSettlementV69Test {
             attackerAllianceId = attacker.id,
             attackerLabel = "АЛЬЯНС VESP"
         )
+        val outerColony = base.planets.first { it.systemId != "system_sol" && it.isColonizable && it.ownerId == null }
+            .copy(
+                ownerId = base.player.id,
+                slots = listOf(BuildingSlot(0, BuildingType.HQ, 2)),
+                garrison = mapOf(TroopType.INFANTRY to 2),
+                resources = com.voidalliances.core.model.Resources(
+                    metal = 5_000.0,
+                    gas = 3_000.0,
+                    crystals = 1_000.0,
+                    serverTimestamp = baseNow
+                )
+            )
+        val outerRaid = ActiveRaid(
+            id = "pending_outer_ai_raid",
+            targetPlanetId = outerColony.id,
+            targetSystemId = outerColony.systemId,
+            arrivesAt = baseNow + pulseMs,
+            raidPower = 180,
+            attackerKind = RaidAttackerKind.AI_ALLIANCE,
+            attackerAllianceId = attacker.id,
+            attackerLabel = "АЛЬЯНС VESP"
+        )
         val beforeOffline = base.copy(
-            planets = base.planets.map { weakTargetsById[it.id] ?: it },
+            player = base.player.copy(createdAt = baseNow - 48 * hourMs),
+            planets = base.planets.map { p ->
+                when (p.id) {
+                    "planet_helios" -> p.copy(slots = p.slots.map { if (it.type == BuildingType.HQ) it.copy(level = 4) else it })
+                    outerColony.id -> outerColony
+                    else -> weakTargetsById[p.id] ?: p
+                }
+            },
             alliances = base.alliances.map {
                 if (it.id == attacker.id) it.copy(aiBorderTension = 95) else it
             },
             aiSkirmishes = twoSkirmishes,
-            activeRaids = listOf(pendingAiRaid)
+            activeRaids = listOf(solRaid, outerRaid)
         )
 
         val after24h = AiEmpireExpansion.settleOffline(beforeOffline, baseNow + 24 * hourMs)
 
-        // Pending AI raid cancelled without damage, 0 new AI raids created.
-        assertTrue(after24h.activeRaids.none { it.attackerKind == RaidAttackerKind.AI_ALLIANCE })
+        // SOL неприкосновенна: ресурсы на planet_helios не пострадали.
         assertEquals(
             beforeOffline.planet("planet_helios")!!.resources,
             after24h.planet("planet_helios")!!.resources,
-            "Отменённый офлайн AI-налёт не наносит урона складу"
+            "SOL неприкосновенна даже в офлайне"
+        )
+        // Внешний AI-налёт НЕ отменён, а честно долетел и оставил BattleReport.
+        assertTrue(after24h.activeRaids.none { it.id == outerRaid.id })
+        assertTrue(after24h.battleReports.isNotEmpty(), "Честный офлайн-налёт ИИ обязан создать BattleReport")
+        assertTrue(
+            after24h.planet(outerColony.id)!!.resources.metal < outerColony.resources.metal,
+            "Прорванный офлайн AI-налёт должен списать часть склада внешней колонии"
         )
 
         // Максимум 1 захват из 2 стычек за всю офлайн-сессию.

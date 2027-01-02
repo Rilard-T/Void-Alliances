@@ -99,17 +99,18 @@ class AiPlayerFairnessV69Test {
     }
 
     @Test
-    fun `rookie shield, manual disable, low commander level and home system block AI raids`() {
+    fun `rookie shield, low commander level and home system block AI raids while manual shield lift enables them`() {
         val (shielded, _) = maturePlayerStateWithOuterColony(rookieShieldActive = true)
         assertTrue(
             AiEmpireExpansion.tick(shielded, baseNow + pulseMs).activeRaids.none { it.attackerKind == RaidAttackerKind.AI_ALLIANCE },
             "При RookieShield AI-налёты не планируются"
         )
 
-        val (manualDisabled, _) = maturePlayerStateWithOuterColony(disabledManually = true)
+        // [V71b] Ручное снятие RookieShield снимает защиту новичка — налёты становятся возможны.
+        val (manualLifted, _) = maturePlayerStateWithOuterColony(disabledManually = true)
         assertTrue(
-            AiEmpireExpansion.tick(manualDisabled, baseNow + pulseMs).activeRaids.none { it.attackerKind == RaidAttackerKind.AI_ALLIANCE },
-            "При rookieShieldDisabledManually AI-налёты не планируются"
+            AiEmpireExpansion.tick(manualLifted, baseNow + pulseMs).activeRaids.any { it.attackerKind == RaidAttackerKind.AI_ALLIANCE },
+            "При снятом вручную RookieShield AI-налёт разрешён по общим правилам"
         )
 
         val (lowCommander, _) = maturePlayerStateWithOuterColony(commanderLevel = 2)

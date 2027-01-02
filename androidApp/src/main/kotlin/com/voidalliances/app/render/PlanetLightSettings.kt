@@ -27,6 +27,11 @@ object PlanetLightSettings {
     @Volatile var soundEnabled: Boolean = true
     @Volatile var vibrationEnabled: Boolean = true
 
+    // [V71b] Локальные Android-уведомления о входящем налёте/штурме.
+    private val _attackNotificationsFlow = MutableStateFlow(false)
+    val attackNotificationsFlow: StateFlow<Boolean> = _attackNotificationsFlow.asStateFlow()
+    @Volatile var attackNotificationsEnabled: Boolean = false
+
     // [T1] Профиль производительности 3D-рендера: «Плавный» (60/30) или «Эконом» (30/20).
     const val RENDER_PROFILE_SMOOTH = 0
     const val RENDER_PROFILE_ECONOMY = 1
@@ -64,6 +69,7 @@ object PlanetLightSettings {
     const val KEY_EFFECTS = "effects"
     const val KEY_SOUND = "sound"
     const val KEY_VIBRO = "vibration"
+    const val KEY_ATTACK_NOTIFICATIONS = "attack_notifications"
 
     fun load(context: Context) {
         val p = prefs(context)
@@ -76,6 +82,8 @@ object PlanetLightSettings {
         effectsEnabled = p.getBoolean(KEY_EFFECTS, true)
         soundEnabled = p.getBoolean(KEY_SOUND, true)
         vibrationEnabled = p.getBoolean(KEY_VIBRO, true)
+        attackNotificationsEnabled = p.getBoolean(KEY_ATTACK_NOTIFICATIONS, false)
+        _attackNotificationsFlow.value = attackNotificationsEnabled
         val savedTheme = p.getString(KEY_UI_THEME, DEFAULT_UI_THEME) ?: DEFAULT_UI_THEME
         uiTheme = savedTheme
         _uiThemeFlow.value = savedTheme
@@ -104,6 +112,10 @@ object PlanetLightSettings {
             KEY_EFFECTS -> effectsEnabled = value
             KEY_SOUND -> soundEnabled = value
             KEY_VIBRO -> vibrationEnabled = value
+            KEY_ATTACK_NOTIFICATIONS -> {
+                attackNotificationsEnabled = value
+                _attackNotificationsFlow.value = value
+            }
         }
         prefs(context).edit().putBoolean(key, value).apply()
     }

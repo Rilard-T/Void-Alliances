@@ -80,7 +80,7 @@ internal fun GameState.recordDailyProgress(
     return if (updated === dailyContractBoard) this else copy(dailyContractBoard = updated)
 }
 
-/** Фабрика события: охрана/награда/косметика по типу, место — из [spot]. */
+/** Фабрика события: охрана/награда/косметика по типу, кольцу сложности и прогрессу игрока. */
 internal fun buildAnomaly(
     type: AnomalyType,
     systemId: String,
@@ -94,29 +94,41 @@ internal fun buildAnomaly(
         gas = balanceConfig.rewardScaling.hq1FloorGas,
         crystals = balanceConfig.rewardScaling.hq1FloorCrystals,
     ),
+    system: StarSystem? = null,
+    playerBaselinePower: Double = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(1),
+    seed: Long = now xor (systemId.hashCode().toLong() * 0x9E37_79B9L),
 ): SpaceAnomaly {
     val scaling = balanceConfig.rewardScaling
-    val (guard, reward, cores) = when (type) {
-        AnomalyType.PIRATE_AMBUSH -> Triple(
-            SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD,
+    val profile = com.voidalliances.core.balance.WorldDifficulty.anomalyGuardProfile(
+        type = type,
+        system = system,
+        playerBaselinePower = playerBaselinePower,
+        seed = seed,
+        rules = balanceConfig.worldDifficulty
+    )
+    val ringRewardMult = when (profile.ring) {
+        com.voidalliances.core.balance.DifficultyRing.RING_1 -> 1.0
+        com.voidalliances.core.balance.DifficultyRing.RING_2 -> 1.25
+        com.voidalliances.core.balance.DifficultyRing.RING_3 -> 1.65
+    }
+    val (reward, cores) = when (type) {
+        AnomalyType.PIRATE_AMBUSH -> Pair(
             com.voidalliances.core.economy.Economy.scaledAnomalyReward(
-                hours = scaling.combatAnomalyHours * 1.15,
+                hours = scaling.combatAnomalyHours * 1.15 * ringRewardMult,
                 referenceHourly = referenceHourly,
                 config = balanceConfig
             ),
             15L
         )
-        AnomalyType.DERELICT_CRUISER -> Triple(
-            SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD,
+        AnomalyType.DERELICT_CRUISER -> Pair(
             com.voidalliances.core.economy.Economy.scaledAnomalyReward(
-                hours = scaling.combatAnomalyHours * 0.85,
+                hours = scaling.combatAnomalyHours * 0.85 * ringRewardMult,
                 referenceHourly = referenceHourly,
                 config = balanceConfig
             ),
             10L
         )
-        AnomalyType.ASTEROID_CACHE -> Triple(
-            emptyMap(),
+        AnomalyType.ASTEROID_CACHE -> Pair(
             com.voidalliances.core.economy.Economy.scaledAnomalyReward(
                 hours = scaling.peacefulAnomalyHours,
                 referenceHourly = referenceHourly,
@@ -124,23 +136,17 @@ internal fun buildAnomaly(
             ),
             8L
         )
-        AnomalyType.GAS_ANOMALY -> Triple(
-            emptyMap(),
+        AnomalyType.GAS_ANOMALY -> Pair(
             com.voidalliances.core.economy.EventSpawnRules.gasAnomalyReward(referenceHourly, balanceConfig),
             6L
         )
-    }
-    val defenseMult = when (type) {
-        AnomalyType.PIRATE_AMBUSH -> SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
-        AnomalyType.DERELICT_CRUISER -> SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
-        AnomalyType.ASTEROID_CACHE, AnomalyType.GAS_ANOMALY -> 1.0
     }
     return SpaceAnomaly(
         id = entityId(idPrefix),
         systemId = systemId,
         type = type,
         expiresAt = now + balanceConfig.events.ttlMs,
-        guardFleet = guard,
+        guardFleet = profile.guardFleet,
         guardFaction = Faction.XYLAR,
         rewardResources = reward,
         guaranteedVoidCores = cores,
@@ -150,11 +156,11 @@ internal fun buildAnomaly(
         } else {
             emptyList()
         },
-        riskLevel = if (type == AnomalyType.PIRATE_AMBUSH) 3 else 1,
+        riskLevel = profile.riskLevel,
         orbit = spot.orbit,
         angleRad = spot.angleRad,
         orbitRadius = spot.orbitRadius,
-        guardDefenseMultiplier = defenseMult
+        guardDefenseMultiplier = profile.defenseMultiplier
     )
 }
 
@@ -181,6 +187,7 @@ internal fun buildPulsarRaidAnomaly(
         gas = balanceConfig.rewardScaling.hq1FloorGas,
         crystals = balanceConfig.rewardScaling.hq1FloorCrystals,
     ),
+    playerBaselinePower: Double = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(1),
 ): SpaceAnomaly {
     val spot = com.voidalliances.core.economy.EventSpawnRules.pickSpot(
         systemId = system.id,
@@ -198,30 +205,29 @@ internal fun buildPulsarRaidAnomaly(
         config = balanceConfig,
         crystalWeight = 1.25
     )
+    val profile = com.voidalliances.core.balance.WorldDifficulty.anomalyGuardProfile(
+        type = type,
+        system = system,
+        playerBaselinePower = playerBaselinePower,
+        seed = seed,
+        rules = balanceConfig.worldDifficulty
+    )
     return SpaceAnomaly(
         id = id,
         systemId = system.id,
         type = type,
         expiresAt = now + PULSAR_ANOMALY_TTL_MS,
-        guardFleet = if (isCitadel) {
-            SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD
-        } else {
-            SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD
-        },
+        guardFleet = profile.guardFleet,
         guardFaction = Faction.XYLAR,
         rewardResources = reward,
         guaranteedVoidCores = if (isCitadel) 22L else 16L,
         cosmeticDropChance = 0.45,
         cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon"),
-        riskLevel = if (isCitadel) 3 else 2,
+        riskLevel = 3,
         orbit = spot?.orbit ?: 3,
         angleRad = spot?.angleRad ?: 0.9,
         orbitRadius = spot?.orbitRadius ?: 0.0,
-        guardDefenseMultiplier = if (isCitadel) {
-            SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
-        } else {
-            SpaceAnomaly.PvEPresets.DERELICT_CRUISER_DEFENSE_MULT
-        }
+        guardDefenseMultiplier = profile.defenseMultiplier
     )
 }
 

@@ -125,7 +125,9 @@ data class Planet(
     /** Число налётов подряд в окне [`BalanceConfig.HomeDefenseRules`]. */
     val raidsInWindow: Int = 0,
     /** [V66c] Выжженный обломок в системе пульсара: неколонизируем и незахватываем. */
-    val isPulsarDebris: Boolean = false
+    val isPulsarDebris: Boolean = false,
+    /** [V71b] Щит передышки колонии после попытки захвата ИИ (`8–12 ч`, дефолт `0L`). */
+    val postAssaultShieldUntilMs: Long = 0L
 ) {
     /** [V66a-1/V66c] Газовые гиганты и пульсарные обломки не колонизируются и не застраиваются. */
     val isColonizable: Boolean

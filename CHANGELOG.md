@@ -2,6 +2,8 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[V70d]` — энергооптимизация 2D-экранов, idle `30 FPS` и 0 warning'ов Kotlin (`aa79791`, `androidApp/`, без `UNLOCK=`):**
+  - Добавлен idle `30 FPS` на статичной `БАЗЕ`, изолирован 2D-реплей (0 аллокаций в `DrawScope`), снижена фоновая нагрузка 2D-Галактики, устранены все warning'и Kotlin.
 - **`[V70c]` — физическая доставка ресурсных трофеев аномалий на возврате и UI «ГРУЗ НА БОРТУ» (`0561675`, `core/` + `androidApp/`, без `UNLOCK=`):**
   - **Ядро (`MissionResolutionResolver.kt`, `saveSchemaVersion = 2`):** при завершении мирной и боевой аномалии `VC`, опыт командира и опыт флагмана начисляются сразу, а физические ресурсы `MTL / GAS / CRY` кладутся в `returningMission.cargo` и зачисляются на склад колонии строго при посадке (`FLEET_RETURNED` — `ТРОФЕИ ВЫГРУЖЕНЫ`).
   - **UI (`ActionDrawerFleet.kt`, `ActiveOperationsHud.kt`, `VoidAlliancesApp.kt`):** блок `ТРОФЕИ НА БОРТУ` / `ГРУЗ НА БОРТУ` и спокойные тосты `notice` о добыче в пути и выгрузке. **567 PASSED, 0 FAILED**; `compileDebugKotlin` BUILD SUCCESSFUL.

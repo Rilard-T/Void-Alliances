@@ -11,10 +11,12 @@ import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.DailyTaskKind
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
+import com.voidalliances.core.model.FlagshipCondition
 import com.voidalliances.core.model.FlagshipConditions
 import com.voidalliances.core.model.FlagshipHangar
 import com.voidalliances.core.model.FlagshipLoad
 import com.voidalliances.core.model.FlagshipNames
+import com.voidalliances.core.model.FlagshipUids
 import com.voidalliances.core.model.FlagshipUpgrade
 import com.voidalliances.core.model.FleetMission
 import com.voidalliances.core.model.FleetPreset
@@ -27,6 +29,7 @@ import com.voidalliances.core.model.MissionType
 import com.voidalliances.core.progression.CommanderProgression
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipClass
+import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.StarClass
 import com.voidalliances.core.model.TroopType
@@ -210,6 +213,34 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 flagshipNames = current.player.flagshipNames + (flagshipId to clean),
                 flagshipName = current.player.flagshipName.ifBlank { clean },
             ),
+        )
+    }
+
+    /**
+     * [V71b] Включение/отключение режима «Избегать боя» для конкретного флагмана.
+     */
+    suspend fun setFlagshipAvoidCombat(flagshipId: String, avoidCombat: Boolean): GameState = ctx.mutate { current, _ ->
+        val planetId = FlagshipNames.planetIdOf(flagshipId)
+            ?: throw GameException(GameErrorCode.INVALID_REQUEST, "Некорректный идентификатор флагмана")
+        val planet = current.planet(planetId)
+            ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета остановки флагмана не найдена")
+        if (planet.ownerId != current.player.id) {
+            throw GameException(GameErrorCode.NOT_FOUND, "Планета остановки флагмана не принадлежит игроку")
+        }
+        val carrier = planet.stationedFleet.keys.firstOrNull {
+            it.hull == ShipClass.CARRIER && FlagshipNames.key(planetId, it) == flagshipId
+        }
+        val existing = current.player.flagshipConditions[flagshipId]
+            ?: FlagshipCondition(
+                flagshipId = flagshipId,
+                flagshipUid = carrier?.let { FlagshipUids.uid(current.player.id, planetId, it) }.orEmpty(),
+                tier = carrier?.tier ?: ShipTier.MK1
+            )
+        current.copy(
+            player = FlagshipConditions.with(
+                current.player,
+                existing.copy(avoidCombat = avoidCombat)
+            )
         )
     }
 

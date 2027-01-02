@@ -61,5 +61,9 @@ data class FlagshipReserveEntry(
     val veteranXp: Int = 0,
     val veteranRank: Int = 0,
     val damagePercent: Int = 100,
-    val addedAt: Long = 0L
+    val addedAt: Long = 0L,
+    /** [V71b] Сохранение режима «Избегать боя» в орбитальном резерве. */
+    val avoidCombat: Boolean = false,
+    /** [V71b] Эскорт ангара, уведённый в безопасный резерв вместе с флагманом. */
+    val escorts: Map<ShipType, Int> = emptyMap()
 )

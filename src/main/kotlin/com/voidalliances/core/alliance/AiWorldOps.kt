@@ -1,20 +1,29 @@
 package com.voidalliances.core.alliance
 
 import com.voidalliances.core.balance.BalanceConfig
+import com.voidalliances.core.combat.BattleForce
+import com.voidalliances.core.combat.BattleOperationKind
+import com.voidalliances.core.combat.BattleReport
+import com.voidalliances.core.combat.BattleSetup
+import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.contracts.NpcBroker
 import com.voidalliances.core.economy.CaptureDamage
+import com.voidalliances.core.fleet.FlagshipOps
 import com.voidalliances.core.model.AiSkirmish
 import com.voidalliances.core.model.AiSkirmishKind
 import com.voidalliances.core.model.Alliance
 import com.voidalliances.core.model.Biome
 import com.voidalliances.core.model.BuildingSlot
 import com.voidalliances.core.model.BuildingType
+import com.voidalliances.core.model.CosmeticLoadout
 import com.voidalliances.core.model.EmpireEvent
 import com.voidalliances.core.model.EmpireEventKind
 import com.voidalliances.core.model.Faction
+import com.voidalliances.core.model.FlagshipLoad
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.HyperCheckpoint
 import com.voidalliances.core.model.Planet
+import com.voidalliances.core.model.PlayerProfile
 import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
@@ -28,6 +37,7 @@ import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.raid.RaidResolver
 import com.voidalliances.core.raid.RaidShield
 import com.voidalliances.core.raid.RookieShield
+import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.tech.TechTreeState
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -46,11 +56,51 @@ object AiWorldOps {
     private const val HOUR_MS: Long = 3_600_000L
     private const val DAY_MS: Long = 24L * HOUR_MS
     private const val MAX_EVENTS: Int = 80
+    private const val MAX_BATTLE_REPORTS: Int = 50
     private const val MAX_TENSION: Int = 100
 
+    private val combatEngine = CombatEngine()
     private val INTERCEPTOR_MK1 = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
     private val FIGHTER_MK1 = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
     private val BOMBER_MK1 = ShipType(ShipClass.BOMBER, ShipTier.MK1)
+    private val CARRIER_MK1 = ShipType(ShipClass.CARRIER, ShipTier.MK1)
+
+    /** [V71b] Детерминированное время марша штурмового флота ИИ на захват (45–90 мин при 1x). */
+    fun captureAssaultLeadMs(
+        seed: Long,
+        rules: BalanceConfig.AiEmpireRules = BalanceConfig.AiEmpireRules()
+    ): Long {
+        val minMs = rules.captureAssaultLeadMinMs.coerceAtLeast(60_000L)
+        val maxMs = rules.captureAssaultLeadMaxMs.coerceAtLeast(minMs)
+        val span = maxMs - minMs
+        return minMs + (unitDouble(seed) * span.toDouble()).toLong()
+    }
+
+    /** [V71b] Активен ли щит передышки (`8–12 ч`) после попытки захвата ИИ у игрока или на колонии. */
+    fun isPostAssaultShieldActive(player: PlayerProfile, colony: Planet, now: Long): Boolean =
+        player.postAssaultShieldUntilMs > now || colony.postAssaultShieldUntilMs > now
+
+    /** [V71b] Выполняются ли все 5 предохранителей для штурма захвата внешней колонии игрока ИИ. */
+    fun canCapturePlayerColony(
+        player: PlayerProfile,
+        colony: Planet,
+        planets: Collection<Planet>,
+        homeSystemId: String,
+        shieldActive: Boolean,
+        now: Long,
+        rules: BalanceConfig.AiEmpireRules
+    ): Boolean {
+        if (shieldActive) return false
+        if (colony.ownerId != player.id) return false
+        if (colony.systemId == "system_sol" || colony.systemId == homeSystemId) return false
+        if (!colony.isCapturable) return false
+        if (isPostAssaultShieldActive(player, colony, now)) return false
+        val playerColonies = planets.filter { it.ownerId == player.id }
+        if (playerColonies.size < rules.captureMinPlayerColonies) return false
+        val playerMaxHq = playerColonies.maxOfOrNull { it.hqLevel } ?: 0
+        if (playerMaxHq < rules.captureMinPlayerHq) return false
+        return true
+    }
 
     /** Целевой минимум-floor тира базы ИИ (рост никогда не уменьшает существующее). */
     enum class BaseTier(
@@ -287,23 +337,34 @@ object AiWorldOps {
         }
 
         // (2) Разрешить/отменить ActiveRaid с attackerKind == AI_ALLIANCE + затухание напряжённости.
-        val activeRaids = resolveAiPlayerRaids(
+        var playerState = state.player
+        val flagshipLoads = state.flagshipLoads.toMutableList()
+        val battleReportsToAdd = mutableListOf<BattleReport>()
+        val newlyCapturedPlanetIds = mutableSetOf<String>()
+        val raidOutcome = resolveAiPlayerRaids(
             state = state,
+            player = playerState,
             planets = planets,
+            flagshipLoads = flagshipLoads,
+            alliancesById = alliancesById,
             now = now,
             config = config,
             homeSystemId = homeSystemId,
             shieldActive = shieldActive,
+            battleReportsToAdd = battleReportsToAdd,
+            newlyCapturedPlanetIds = newlyCapturedPlanetIds,
             eventsToAdd = eventsToAdd,
             eventId = eventId
-        ).toMutableList()
+        )
+        playerState = raidOutcome.player
+        val activeRaids = raidOutcome.remainingRaids.toMutableList()
         applyTensionDecay(alliancesById, state.player.id, lastTick, now, rules)
 
-        // (3) Шаги роста баз всех 3 ИИ-альянсов.
+        // (3) Шаги роста баз всех 3 ИИ-альянсов (свежезахваченные колонии пропускаются ради окна реванша).
         val phase = worldPhase(state.aiWorldStartedAt, now, playerMaxHq, rules)
         aiAlliances.forEach { seedAlliance ->
             val currentAlliance = alliancesById[seedAlliance.id] ?: seedAlliance
-            growAllianceBases(currentAlliance, planets, phase, rules)
+            growAllianceBases(currentAlliance, planets, phase, rules, excludedPlanetIds = newlyCapturedPlanetIds)
         }
 
         // (4) 1 экспансия по детерминированной ротации (если !RookieShield и выполнены лимиты).
@@ -336,10 +397,10 @@ object AiWorldOps {
             )?.let { remainingSkirmishes += it }
         }
 
-        // (6) Попытаться запланировать <= 1 AI-налёт на игрока по правилам честности.
+        // (6) Попытаться запланировать <= 1 AI-налёт/штурм на игрока по правилам честности.
         var lastAiPlayerRaidAt = state.lastAiPlayerRaidAt
         val plannedRaid = tryPlanAiPlayerRaid(
-            state = state,
+            state = state.copy(player = playerState),
             aiAlliances = aiAlliances.map { alliancesById[it.id] ?: it },
             planets = planets,
             activeRaids = activeRaids,
@@ -360,7 +421,11 @@ object AiWorldOps {
                 id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.AI_RAID_WARNING,
-                title = "НАЛЁТ АЛЬЯНСА: ${plannedRaid.colonyName.uppercase()}",
+                title = if (plannedRaid.raid.isCaptureAssault) {
+                    "ШТУРМ АЛЬЯНСА: ${plannedRaid.colonyName.uppercase()}"
+                } else {
+                    "НАЛЁТ АЛЬЯНСА: ${plannedRaid.colonyName.uppercase()}"
+                },
                 detail = intel.warnDetail(),
                 planetId = plannedRaid.raid.targetPlanetId
             )
@@ -368,12 +433,19 @@ object AiWorldOps {
 
         // (7) Обновить lastAiEmpireTickAt = now.
         return state.copy(
+            player = playerState,
             planets = state.planets.map { planets[it.id] ?: it },
             alliances = state.alliances.map { alliancesById[it.id] ?: it },
+            flagshipLoads = flagshipLoads,
             aiSkirmishes = remainingSkirmishes,
             activeRaids = activeRaids,
             lastAiPlayerRaidAt = lastAiPlayerRaidAt,
             lastAiEmpireTickAt = now,
+            battleReports = if (battleReportsToAdd.isEmpty()) {
+                state.battleReports
+            } else {
+                (state.battleReports + battleReportsToAdd).takeLast(MAX_BATTLE_REPORTS)
+            },
             empireEvents = if (eventsToAdd.isEmpty()) {
                 state.empireEvents
             } else {
@@ -383,11 +455,13 @@ object AiWorldOps {
     }
 
     /**
-     * [V69a] Единый офлайн-расчёт ИИ-мира после `alignClockAfterOffline`:
-     *  - отменяет все ожидающие `AI_ALLIANCE` налёты без урона;
+     * [V69a / V71b] Честный офлайн-расчёт ИИ-мира после `alignClockAfterOffline`:
+     *  - уже запущенные и летящие атаки/налёты ИИ НЕ отменяются — честно долетают по
+     *    своему `arrivesAt`, создают полноценный `BattleReport` и попадают в офлайн-сводку;
+     *  - за длительный офлайн ИИ может запланировать и выполнить не более `1` новой атаки
+     *    по жёстким предохранителям анти-вайпа (без спама атаками за ночь);
      *  - выполняет не более `maxOfflinePulses` (2) раундов роста;
-     *  - допускает не более `1` захвата за всю офлайн-сессию;
-     *  - планирует строго `0` новых AI-налётов на игрока.
+     *  - допускает не более `1` AI-vs-AI захвата за всю офлайн-сессию.
      */
     fun settleOffline(
         state: GameState,
@@ -410,10 +484,12 @@ object AiWorldOps {
         val elapsedPulses = ((now - lastTick).coerceAtLeast(0L) / pulseIntervalMs)
             .toInt()
             .coerceIn(0, rules.maxOfflinePulses)
-        val hasPendingAiRaids = state.activeRaids.any { it.attackerKind == RaidAttackerKind.AI_ALLIANCE }
+        val hasDueAiRaids = state.activeRaids.any {
+            it.attackerKind == RaidAttackerKind.AI_ALLIANCE && it.arrivesAt <= now
+        }
         val hasDueSkirmishes = state.aiSkirmishes.any { it.resolvesAtMs <= now }
 
-        if (elapsedPulses == 0 && !hasPendingAiRaids && !hasDueSkirmishes) {
+        if (elapsedPulses == 0 && !hasDueAiRaids && !hasDueSkirmishes) {
             return state
         }
 
@@ -422,12 +498,111 @@ object AiWorldOps {
             .sortedBy { it.id }
         val planets = state.planets.associateBy { it.id }.toMutableMap()
         val alliancesById = state.alliances.associateBy { it.id }.toMutableMap()
+        val flagshipLoads = state.flagshipLoads.toMutableList()
+        val battleReportsToAdd = mutableListOf<BattleReport>()
         val eventsToAdd = mutableListOf<EmpireEvent>()
+        val newlyCapturedPlanetIds = mutableSetOf<String>()
+        val homeSystemId = state.homeSystemIdOf(state.player.id) ?: "system_sol"
+        var playerState = state.player
+        val playerMaxHq = planets.values
+            .filter { it.ownerId == state.player.id }
+            .maxOfOrNull { it.hqLevel } ?: 0
+        val shieldActive = RookieShield.isActive(
+            playerCreatedAt = playerState.createdAt,
+            now = now,
+            hqLevel = playerMaxHq,
+            disabledManually = playerState.rookieShieldDisabledManually,
+            rules = config.rookie
+        )
 
-        // Все pending AI-налёты отменяются без урона (0 офлайн-грифинга).
-        val activeRaids = state.activeRaids.filterNot { it.attackerKind == RaidAttackerKind.AI_ALLIANCE }
+        // (1) Честное разрешение уже запущенных атак/налётов ИИ (без отмены combat-logging!).
+        val dueOutcome = resolveAiPlayerRaids(
+            state = state,
+            player = playerState,
+            planets = planets,
+            flagshipLoads = flagshipLoads,
+            alliancesById = alliancesById,
+            now = now,
+            config = config,
+            homeSystemId = homeSystemId,
+            shieldActive = shieldActive,
+            battleReportsToAdd = battleReportsToAdd,
+            newlyCapturedPlanetIds = newlyCapturedPlanetIds,
+            eventsToAdd = eventsToAdd,
+            eventId = eventId
+        )
+        playerState = dueOutcome.player
+        val activeRaids = dueOutcome.remainingRaids.toMutableList()
+        var lastAiPlayerRaidAt = state.lastAiPlayerRaidAt
 
-        // Разрешаем созревшие стычки с лимитом не более 1 захвата за офлайн.
+        // (2) За длительный офлайн ИИ может запланировать не более 1 новой атаки (анти-спам).
+        if (elapsedPulses >= 1 &&
+            dueOutcome.resolvedCount == 0 &&
+            rules.maxOfflinePlannedAttacks > 0 &&
+            aiAlliances.isNotEmpty()
+        ) {
+            val firstPulseAt = (lastTick + pulseIntervalMs).coerceAtMost(now)
+            val seed = if (state.worldSeed != 0L) state.worldSeed else AllianceAi.DEFAULT_SEED
+            val firstWindow = firstPulseAt / pulseIntervalMs
+            val planned = tryPlanAiPlayerRaid(
+                state = state.copy(player = playerState),
+                aiAlliances = aiAlliances.map { alliancesById[it.id] ?: it },
+                planets = planets,
+                activeRaids = activeRaids,
+                now = firstPulseAt,
+                config = config,
+                homeSystemId = homeSystemId,
+                shieldActive = shieldActive,
+                seed = seed,
+                window = firstWindow
+            )
+            if (planned != null) {
+                alliancesById[planned.alliance.id] = planned.alliance.copy(aiLastRaidAtMs = firstPulseAt)
+                lastAiPlayerRaidAt = firstPulseAt
+                if (planned.raid.arrivesAt <= now) {
+                    val offlineRunState = state.copy(
+                        player = playerState,
+                        planets = state.planets.map { planets[it.id] ?: it },
+                        flagshipLoads = flagshipLoads.toList(),
+                        activeRaids = listOf(planned.raid)
+                    )
+                    val offlineArrival = resolveAiPlayerRaids(
+                        state = offlineRunState,
+                        player = playerState,
+                        planets = planets,
+                        flagshipLoads = flagshipLoads,
+                        alliancesById = alliancesById,
+                        now = now,
+                        config = config,
+                        homeSystemId = homeSystemId,
+                        shieldActive = shieldActive,
+                        battleReportsToAdd = battleReportsToAdd,
+                        newlyCapturedPlanetIds = newlyCapturedPlanetIds,
+                        eventsToAdd = eventsToAdd,
+                        eventId = eventId
+                    )
+                    playerState = offlineArrival.player
+                } else {
+                    activeRaids += planned.raid
+                    val scannerLevel = RaidIntel.empireScannerLevel(planets.values.toList(), state.player.id)
+                    val intel = RaidIntel.report(planned.raid, scannerLevel, now, planned.colonyName)
+                    eventsToAdd += EmpireEvent(
+                        id = eventId(),
+                        timestamp = firstPulseAt,
+                        kind = EmpireEventKind.AI_RAID_WARNING,
+                        title = if (planned.raid.isCaptureAssault) {
+                            "ШТУРМ АЛЬЯНСА: ${planned.colonyName.uppercase()}"
+                        } else {
+                            "НАЛЁТ АЛЬЯНСА: ${planned.colonyName.uppercase()}"
+                        },
+                        detail = intel.warnDetail(),
+                        planetId = planned.raid.targetPlanetId
+                    )
+                }
+            }
+        }
+
+        // (3) Разрешаем созревшие AI-vs-AI стычки с лимитом не более 1 захвата за офлайн.
         var offlineCaptures = 0
         val remainingSkirmishes = mutableListOf<AiSkirmish>()
         state.aiSkirmishes.filterTo(remainingSkirmishes) { it.resolvesAtMs > now }
@@ -451,23 +626,31 @@ object AiWorldOps {
 
         applyTensionDecay(alliancesById, state.player.id, lastTick, now, rules)
 
-        val playerMaxHq = planets.values
+        val currentPlayerMaxHq = planets.values
             .filter { it.ownerId == state.player.id }
             .maxOfOrNull { it.hqLevel } ?: 0
-        val phase = worldPhase(state.aiWorldStartedAt, now, playerMaxHq, rules)
+        val phase = worldPhase(state.aiWorldStartedAt, now, currentPlayerMaxHq, rules)
         repeat(elapsedPulses) {
             aiAlliances.forEach { seedAlliance ->
                 val currentAlliance = alliancesById[seedAlliance.id] ?: seedAlliance
-                growAllianceBases(currentAlliance, planets, phase, rules)
+                growAllianceBases(currentAlliance, planets, phase, rules, excludedPlanetIds = newlyCapturedPlanetIds)
             }
         }
 
         return state.copy(
+            player = playerState,
             planets = state.planets.map { planets[it.id] ?: it },
             alliances = state.alliances.map { alliancesById[it.id] ?: it },
+            flagshipLoads = flagshipLoads,
             aiSkirmishes = remainingSkirmishes,
             activeRaids = activeRaids,
+            lastAiPlayerRaidAt = lastAiPlayerRaidAt,
             lastAiEmpireTickAt = now,
+            battleReports = if (battleReportsToAdd.isEmpty()) {
+                state.battleReports
+            } else {
+                (state.battleReports + battleReportsToAdd).takeLast(MAX_BATTLE_REPORTS)
+            },
             empireEvents = if (eventsToAdd.isEmpty()) {
                 state.empireEvents
             } else {
@@ -484,10 +667,14 @@ object AiWorldOps {
         alliance: Alliance,
         planets: MutableMap<String, Planet>,
         phase: Int,
-        rules: BalanceConfig.AiEmpireRules
+        rules: BalanceConfig.AiEmpireRules,
+        excludedPlanetIds: Set<String> = emptySet()
     ) {
         val owned = planets.values
-            .filter { it.ownerId != null && alliance.contains(it.ownerId) && it.isColonizable }
+            .filter {
+                it.ownerId != null && alliance.contains(it.ownerId) &&
+                    it.isColonizable && it.id !in excludedPlanetIds
+            }
         if (owned.isEmpty()) return
         val mines = owned.sumOf { planet ->
             planet.slots.count { slot ->
@@ -501,7 +688,10 @@ object AiWorldOps {
         val steps = (1 + if (mines >= 4) 1 else 0).coerceAtMost(rules.growthStepsMax)
         repeat(steps) {
             val candidates = planets.values
-                .filter { it.ownerId != null && alliance.contains(it.ownerId) && it.isColonizable }
+                .filter {
+                    it.ownerId != null && alliance.contains(it.ownerId) &&
+                        it.isColonizable && it.id !in excludedPlanetIds
+                }
                 .map { planet ->
                     val tier = targetTierFor(planet, phase)
                     planet to baseDeficit(planet, tier)
@@ -920,6 +1110,12 @@ object AiWorldOps {
         val colonyName: String
     )
 
+    private data class AiRaidResolutionOutcome(
+        val player: PlayerProfile,
+        val remainingRaids: List<ActiveRaid>,
+        val resolvedCount: Int
+    )
+
     private fun tryPlanAiPlayerRaid(
         state: GameState,
         aiAlliances: List<Alliance>,
@@ -933,7 +1129,7 @@ object AiWorldOps {
         window: Long
     ): PlannedAiRaid? {
         val rules = config.aiEmpire
-        if (shieldActive || state.player.rookieShieldDisabledManually) return null
+        if (shieldActive) return null
         if (CommanderProgression.level(state) < rules.playerRaidMinCommanderLevel) return null
         val activeAiRaids = activeRaids.count { it.attackerKind == RaidAttackerKind.AI_ALLIANCE }
         if (activeAiRaids >= rules.maxActivePlayerRaids) return null
@@ -982,25 +1178,66 @@ object AiWorldOps {
         val leaderId = alliance.leaderId.ifBlank { alliance.aiMembers.first().playerId }
         val faction = alliance.member(leaderId)?.faction ?: Faction.AEGIS
         val (detachment, _) = splitDetachment(originBase.stationedFleet)
-        val rawDetachmentPower = if (detachment.isNotEmpty()) {
-            detachmentPower(detachment, faction)
-        } else {
-            detachmentPower(mapOf(INTERCEPTOR_MK1 to 2), faction)
-        }
+        val baseShips = if (detachment.isNotEmpty()) detachment else mapOf(INTERCEPTOR_MK1 to 2)
+        val rawDetachmentPower = detachmentPower(baseShips, faction)
         val defenderPower = RaidResolver.defenseOf(colony, allyBonus, state.techTree).total
         val maxFairPower = ceil(maxOf(1, defenderPower).toDouble() * rules.playerRaidPowerMultiplier).toInt()
         val raidPower = minOf(rawDetachmentPower, maxFairPower).coerceAtLeast(1)
         val tag = alliance.tag.ifBlank { alliance.name }.uppercase()
+
+        val captureEligible = canCapturePlayerColony(
+            player = state.player,
+            colony = colony,
+            planets = planets.values,
+            homeSystemId = homeSystemId,
+            shieldActive = shieldActive,
+            now = now,
+            rules = rules
+        )
+        val leadMs = if (captureEligible) {
+            captureAssaultLeadMs(mix(seed, window, 9L), rules)
+        } else {
+            config.raids.warningLeadMs
+        }
+        val assaultShips = if (captureEligible) {
+            buildMap {
+                put(CARRIER_MK1, 1)
+                baseShips.forEach { (s, c) -> put(s, (get(s) ?: 0) + c) }
+                if (values.sum() < 4) put(FIGHTER_MK1, (get(FIGHTER_MK1) ?: 0) + 2)
+            }
+        } else {
+            baseShips
+        }
+        val assaultTroops = if (captureEligible) {
+            val baseInf = (originBase.garrison[TroopType.INFANTRY] ?: 12).coerceIn(8, 22)
+            val baseMech = (originBase.garrison[TroopType.MECH] ?: 1).coerceIn(0, 3)
+            buildMap {
+                put(TroopType.INFANTRY, baseInf)
+                if (baseMech > 0) put(TroopType.MECH, baseMech)
+            }
+        } else {
+            emptyMap()
+        }
+
         val raid = ActiveRaid(
-            id = "ai_raid_${alliance.id}_${colony.id}_$now",
+            id = if (captureEligible) {
+                "ai_assault_${alliance.id}_${colony.id}_$now"
+            } else {
+                "ai_raid_${alliance.id}_${colony.id}_$now"
+            },
             targetPlanetId = colony.id,
             targetSystemId = colony.systemId,
-            arrivesAt = now + config.raids.warningLeadMs,
+            arrivesAt = now + leadMs,
             raidPower = raidPower,
             shieldBypass = false,
             attackerKind = RaidAttackerKind.AI_ALLIANCE,
             attackerAllianceId = alliance.id,
-            attackerLabel = "АЛЬЯНС $tag"
+            attackerLabel = "АЛЬЯНС $tag",
+            isCaptureAssault = captureEligible,
+            attackerShips = assaultShips,
+            attackerTroops = assaultTroops,
+            originPlanetId = originBase.id,
+            attackerLeaderId = leaderId
         )
         return PlannedAiRaid(alliance = alliance, raid = raid, colonyName = colony.name)
     }
@@ -1012,6 +1249,10 @@ object AiWorldOps {
         eventId: () -> String
     ): GameState {
         val planets = state.planets.associateBy { it.id }.toMutableMap()
+        val alliancesById = state.alliances.associateBy { it.id }.toMutableMap()
+        val flagshipLoads = state.flagshipLoads.toMutableList()
+        val battleReportsToAdd = mutableListOf<BattleReport>()
+        val newlyCapturedPlanetIds = mutableSetOf<String>()
         val eventsToAdd = mutableListOf<EmpireEvent>()
         val homeSystemId = state.homeSystemIdOf(state.player.id) ?: "system_sol"
         val playerMaxHq = planets.values
@@ -1024,19 +1265,31 @@ object AiWorldOps {
             disabledManually = state.player.rookieShieldDisabledManually,
             rules = config.rookie
         )
-        val activeRaids = resolveAiPlayerRaids(
+        val outcome = resolveAiPlayerRaids(
             state = state,
+            player = state.player,
             planets = planets,
+            flagshipLoads = flagshipLoads,
+            alliancesById = alliancesById,
             now = now,
             config = config,
             homeSystemId = homeSystemId,
             shieldActive = shieldActive,
+            battleReportsToAdd = battleReportsToAdd,
+            newlyCapturedPlanetIds = newlyCapturedPlanetIds,
             eventsToAdd = eventsToAdd,
             eventId = eventId
         )
         return state.copy(
+            player = outcome.player,
             planets = state.planets.map { planets[it.id] ?: it },
-            activeRaids = activeRaids,
+            flagshipLoads = flagshipLoads,
+            activeRaids = outcome.remainingRaids,
+            battleReports = if (battleReportsToAdd.isEmpty()) {
+                state.battleReports
+            } else {
+                (state.battleReports + battleReportsToAdd).takeLast(MAX_BATTLE_REPORTS)
+            },
             empireEvents = if (eventsToAdd.isEmpty()) {
                 state.empireEvents
             } else {
@@ -1047,18 +1300,27 @@ object AiWorldOps {
 
     private fun resolveAiPlayerRaids(
         state: GameState,
+        player: PlayerProfile,
         planets: MutableMap<String, Planet>,
+        flagshipLoads: MutableList<FlagshipLoad>,
+        alliancesById: MutableMap<String, Alliance>,
         now: Long,
         config: BalanceConfig,
         homeSystemId: String,
         shieldActive: Boolean,
+        battleReportsToAdd: MutableList<BattleReport>,
+        newlyCapturedPlanetIds: MutableSet<String>,
         eventsToAdd: MutableList<EmpireEvent>,
         eventId: () -> String
-    ): List<ActiveRaid> {
+    ): AiRaidResolutionOutcome {
+        val rules = config.aiEmpire
         val raidRules = RaidResolver.Rules.from(config)
         val allyBonus = raidRules.allyBonusPerMember *
             (((state.playerAlliance()?.members?.size ?: 1) - 1).coerceAtLeast(0))
         val kept = mutableListOf<ActiveRaid>()
+        var currentPlayer = player
+        var resolvedCount = 0
+
         state.activeRaids.forEach { raid ->
             if (raid.attackerKind != RaidAttackerKind.AI_ALLIANCE) {
                 kept += raid
@@ -1071,13 +1333,189 @@ object AiWorldOps {
                 kept += raid
                 return@forEach
             }
-            val colony = planets[raid.targetPlanetId]
+            var colony = planets[raid.targetPlanetId]
             if (colony == null ||
-                colony.ownerId != state.player.id ||
+                colony.ownerId != currentPlayer.id ||
                 colony.systemId == homeSystemId ||
-                colony.systemId == "system_sol" ||
-                RaidShield.isActive(colony, now)
+                colony.systemId == "system_sol"
             ) {
+                return@forEach
+            }
+
+            // [V71b] «Избегать боя»: до начала боя уводим флагманы защитника с включённой
+            // галкой вместе с ангаром на ближайшую безопасную колонию (или в орбитальный резерв).
+            val preEvac = FlagshipOps.evacuateAvoidCombatFlagships(
+                state = state.copy(
+                    player = currentPlayer,
+                    planets = state.planets.map { planets[it.id] ?: it },
+                    flagshipLoads = flagshipLoads.toList()
+                ),
+                planetId = colony.id,
+                now = raid.arrivesAt
+            )
+            if (preEvac.moved.isNotEmpty()) {
+                currentPlayer = preEvac.state.player
+                preEvac.state.planets.forEach { planets[it.id] = it }
+                flagshipLoads.clear()
+                flagshipLoads.addAll(preEvac.state.flagshipLoads)
+                colony = planets[colony.id] ?: colony
+                val destText = if (preEvac.toReserve) "В ОРБИТАЛЬНЫЙ РЕЗЕРВ" else "НА БЛИЖАЙШУЮ КОЛОНИЮ"
+                eventsToAdd += EmpireEvent(
+                    id = eventId(),
+                    timestamp = raid.arrivesAt,
+                    kind = EmpireEventKind.FLEET_RETURNED,
+                    title = "УВОД ФЛАГМАНА: ${preEvac.moved.joinToString(", ").uppercase()}",
+                    detail = "ИЗБЕГАТЬ БОЯ · УВЕДЁН $destText · КОРПУС ЦЕЛ",
+                    planetId = colony.id
+                )
+            }
+
+            val attackerAlliance = alliancesById[raid.attackerAllianceId]
+            val attackerLeaderId = raid.attackerLeaderId.ifBlank {
+                attackerAlliance?.leaderId?.ifBlank { attackerAlliance.aiMembers.firstOrNull()?.playerId.orEmpty() }
+                    ?: "ai_alliance_${raid.attackerAllianceId}"
+            }
+            val attackerFaction = attackerAlliance?.member(attackerLeaderId)?.faction
+                ?: state.playerById(attackerLeaderId)?.faction
+                ?: Faction.AEGIS
+            val label = raid.attackerLabel.ifBlank { "АЛЬЯНС" }
+            val name = colony.name.uppercase()
+            val battleSeed = raid.arrivesAt xor (raid.id.hashCode().toLong() * 0x9E37_79B9L)
+
+            val executeCapture = raid.isCaptureAssault && canCapturePlayerColony(
+                player = currentPlayer,
+                colony = colony,
+                planets = planets.values,
+                homeSystemId = homeSystemId,
+                shieldActive = shieldActive,
+                now = raid.arrivesAt,
+                rules = rules
+            )
+
+            if (executeCapture) {
+                val assaultShips = if (raid.attackerShips.isNotEmpty()) {
+                    raid.attackerShips
+                } else {
+                    mapOf(CARRIER_MK1 to 1, FIGHTER_MK1 to 3, INTERCEPTOR_MK1 to 2)
+                }
+                val assaultTroops = if (raid.attackerTroops.isNotEmpty()) {
+                    raid.attackerTroops
+                } else {
+                    mapOf(TroopType.INFANTRY to 14, TroopType.MECH to 1)
+                }
+                val resolution = combatEngine.resolve(
+                    BattleSetup(
+                        planet = colony,
+                        attacker = BattleForce(
+                            playerId = attackerLeaderId,
+                            faction = attackerFaction,
+                            ships = assaultShips,
+                            troops = assaultTroops,
+                            cosmetics = CosmeticLoadout(),
+                            defenseMultiplier = 1.0
+                        ),
+                        defenderPlayerId = currentPlayer.id,
+                        defenderFaction = currentPlayer.faction,
+                        defenderCosmetics = currentPlayer.cosmetics,
+                        seed = battleSeed,
+                        defenderDefenseMultiplier = TechTree.defenseMultiplier(state.techTree),
+                        damageRules = config.battleDamage,
+                        operationKind = BattleOperationKind.COLONY_ASSAULT,
+                        attackerTech = TechTreeState(),
+                        balanceConfig = config
+                    )
+                )
+                val report = resolution.report
+                battleReportsToAdd += report
+                resolvedCount++
+
+                // Предохранитель 4: щит передышки 8–12 ч после любой попытки захвата.
+                val shieldDuration = if (report.isPlanetCaptured) {
+                    rules.postAssaultShieldMaxMs
+                } else {
+                    rules.postAssaultShieldMinMs
+                }
+                val shieldUntil = raid.arrivesAt + shieldDuration
+                currentPlayer = currentPlayer.copy(
+                    postAssaultShieldUntilMs = maxOf(currentPlayer.postAssaultShieldUntilMs, shieldUntil)
+                )
+
+                if (report.isPlanetCaptured) {
+                    // Эвакуируем оставшиеся (не-avoid) флагманы игрока перед сменой владельца.
+                    val evacuated = FlagshipOps.evacuateFlagshipsOnOwnershipChange(
+                        state = state.copy(
+                            player = currentPlayer,
+                            planets = state.planets.map { planets[it.id] ?: it }
+                        ),
+                        planetId = colony.id,
+                        newOwnerId = attackerLeaderId,
+                        now = raid.arrivesAt,
+                        rules = config.flagshipRepair
+                    )
+                    currentPlayer = evacuated.state.player
+                    evacuated.state.planets.forEach { planets[it.id] = it }
+
+                    // Предохранитель 5 (окно реванша): здания остаются повреждёнными по CaptureDamage,
+                    // а стартовый гарнизон/флот ИИ не раздувается до капа.
+                    val damagedCaptured = CaptureDamage.markDamaged(resolution.planet)
+                    val modestGarrison = buildMap {
+                        val inf = (report.survivingAttackerTroops[TroopType.INFANTRY] ?: 0).coerceAtMost(10)
+                        val mech = (report.survivingAttackerTroops[TroopType.MECH] ?: 0).coerceAtMost(1)
+                        if (inf > 0) put(TroopType.INFANTRY, inf)
+                        if (mech > 0) put(TroopType.MECH, mech)
+                    }
+                    val modestFleet = report.survivingAttackerShips
+                        .filterKeys { it.hull != ShipClass.CARRIER && it.hull != ShipClass.CARGO }
+                        .entries
+                        .sortedBy { it.key.id }
+                        .take(2)
+                        .associate { (ship, cnt) -> ship to cnt.coerceAtMost(2) }
+                        .filterValues { it > 0 }
+                    planets[colony.id] = damagedCaptured.copy(
+                        ownerId = attackerLeaderId,
+                        garrison = modestGarrison,
+                        stationedFleet = modestFleet,
+                        postAssaultShieldUntilMs = shieldUntil
+                    )
+                    newlyCapturedPlanetIds += colony.id
+                    eventsToAdd += EmpireEvent(
+                        id = eventId(),
+                        timestamp = raid.arrivesAt,
+                        kind = EmpireEventKind.AI_RAID,
+                        title = "КОЛОНИЯ ЗАХВАЧЕНА АЛЬЯНСОМ: $name",
+                        detail = "$label ЗАХВАТИЛ КОЛОНИЮ · ОКНО РЕВАНША · РАУНДЫ ${report.spaceRounds + report.groundRounds}",
+                        planetId = colony.id,
+                        battleId = report.battleId
+                    )
+                } else {
+                    val defended = RaidShield.afterRaid(
+                        resolution.planet.copy(postAssaultShieldUntilMs = shieldUntil),
+                        raid.arrivesAt,
+                        config.homeDefense
+                    )
+                    planets[colony.id] = defended
+                    returnShipsToAlliance(
+                        report.survivingAttackerShips.filterKeys { it.hull != ShipClass.CARRIER },
+                        raid.originPlanetId,
+                        attackerAlliance,
+                        planets
+                    )
+                    eventsToAdd += EmpireEvent(
+                        id = eventId(),
+                        timestamp = raid.arrivesAt,
+                        kind = EmpireEventKind.AI_RAID,
+                        title = "ШТУРМ АЛЬЯНСА ОТРАЖЁН: $name",
+                        detail = "$label ОТБИТ · ЩИТ ПЕРЕДЫШКИ · РАУНДЫ ${report.spaceRounds + report.groundRounds}",
+                        planetId = colony.id,
+                        battleId = report.battleId
+                    )
+                }
+                return@forEach
+            }
+
+            // Обычный приграничный налёт ИИ-альянса (только склад, без захвата/сноса/урона маяку),
+            // но с честным BattleReport и учётом офлайн-прибытия.
+            if (RaidShield.isActive(colony, raid.arrivesAt)) {
                 return@forEach
             }
             val outcome = RaidResolver.resolveArrival(
@@ -1087,13 +1525,45 @@ object AiWorldOps {
                 allyBonus = allyBonus,
                 techTree = state.techTree
             )
+            val raidShips = if (raid.attackerShips.isNotEmpty()) {
+                raid.attackerShips
+            } else {
+                mapOf(INTERCEPTOR_MK1 to (raid.raidPower / 60).coerceIn(2, 6))
+            }
+            val battleResolution = combatEngine.resolve(
+                BattleSetup(
+                    planet = colony,
+                    attacker = BattleForce(
+                        playerId = attackerLeaderId,
+                        faction = attackerFaction,
+                        ships = raidShips,
+                        troops = emptyMap(),
+                        cosmetics = CosmeticLoadout(),
+                        defenseMultiplier = 1.0
+                    ),
+                    defenderPlayerId = currentPlayer.id,
+                    defenderFaction = currentPlayer.faction,
+                    defenderCosmetics = currentPlayer.cosmetics,
+                    seed = battleSeed,
+                    defenderDefenseMultiplier = TechTree.defenseMultiplier(state.techTree),
+                    damageRules = config.battleDamage,
+                    operationKind = BattleOperationKind.PIRATE_RAID,
+                    attackerTech = TechTreeState(),
+                    balanceConfig = config
+                )
+            )
+            val raidReport = battleResolution.report.copy(
+                winnerId = if (outcome.repelled) currentPlayer.id else attackerLeaderId,
+                isPlanetCaptured = false,
+                lootedResources = outcome.looted
+            )
+            battleReportsToAdd += raidReport
+            resolvedCount++
             planets[colony.id] = RaidShield.afterRaid(
                 outcome.colony,
                 raid.arrivesAt,
                 config.homeDefense
             )
-            val label = raid.attackerLabel.ifBlank { "АЛЬЯНС" }
-            val name = outcome.colony.name.uppercase()
             val detail = if (outcome.repelled) {
                 "ЗАЩИТА ${outcome.defense.total} · $label ${outcome.raidPower} · ПОБЕДА"
             } else {
@@ -1107,10 +1577,15 @@ object AiWorldOps {
                 kind = EmpireEventKind.AI_RAID,
                 title = if (outcome.repelled) "НАЛЁТ АЛЬЯНСА ОТРАЖЁН: $name" else "НАЛЁТ АЛЬЯНСА: $name",
                 detail = detail,
-                planetId = outcome.planetId
+                planetId = outcome.planetId,
+                battleId = raidReport.battleId
             )
         }
-        return kept
+        return AiRaidResolutionOutcome(
+            player = currentPlayer,
+            remainingRaids = kept,
+            resolvedCount = resolvedCount
+        )
     }
 
     private fun applyTensionDecay(

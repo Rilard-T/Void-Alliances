@@ -83,6 +83,8 @@ internal fun FlagshipEntryCard(
     otherColonyEscorts: List<Pair<String, Int>> = emptyList(),
     /** [V63k] Другие колонии со свободным десантом (планета → число войск). */
     otherColonyTroops: List<Pair<Planet, Int>> = emptyList(),
+    /** [V71b] Переключатель «Избегать боя» (увод флагмана с ангаром при атаке колонии). */
+    onToggleAvoidCombat: (Boolean) -> Unit = {},
 ) {
     var moving by remember(entry.planetId, entry.ship.id) { mutableStateOf(false) }
     var targetId by remember(entry.planetId, entry.ship.id) { mutableStateOf<String?>(null) }
@@ -170,6 +172,9 @@ internal fun FlagshipEntryCard(
                             )
                             if (condition.damaged) {
                                 VisorBadge(text = "РЕМОНТ", color = VisorColors.Warning)
+                            }
+                            if (condition.avoidCombat) {
+                                VisorBadge(text = "УВОД", color = VisorColors.AccentHighlight)
                             }
                             VisorText(
                                 "${entry.planetName} · орбита ${entry.orbit}" +
@@ -297,6 +302,32 @@ internal fun FlagshipEntryCard(
         }
 
         if (!expanded) return@VisorPanelShell
+
+        // [V71b] Компактный переключатель «Избегать боя / Увод флота» с подсказкой.
+        VisorStatWell(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                VisorText(
+                    "Избегать боя",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 1,
+                )
+                VisorText(
+                    "При атаке колонии уводит флагман с ангаром на ближайшую базу",
+                    style = VisorType.micro,
+                    color = VisorColors.TextSecondary,
+                    maxLines = 2,
+                )
+            }
+            VisorTacticalToggle(
+                checked = condition.avoidCombat,
+                onCheckedChange = onToggleAvoidCombat,
+                accent = VisorColors.AccentPrimary,
+            )
+        }
 
         // [V62e-6a] Переброска закреплена сразу под шапкой: погрузка десанта
         // добавляет строки ниже и больше не вытесняет кнопку за край карточки.

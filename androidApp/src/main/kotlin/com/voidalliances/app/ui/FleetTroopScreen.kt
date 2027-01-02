@@ -68,6 +68,8 @@ fun FleetTroopScreen(
     /** [V65h-2] Переход в Верфь для заказа транспорта из «ФЛОТ → ТРАНСПОРТ». */
     onOpenShipyard: ((planetId: String) -> Unit)? = null,
     onRenameFlagship: (flagshipId: String, name: String) -> Unit = { _, _ -> },
+    /** [V71b] Переключить режим «Избегать боя» для конкретного флагмана. */
+    onToggleFlagshipAvoidCombat: (flagshipId: String, avoidCombat: Boolean) -> Unit = { _, _ -> },
     onRelocateFlagship: (
         originPlanetId: String,
         targetPlanetId: String,
@@ -351,6 +353,12 @@ fun FleetTroopScreen(
                                     onToggleExpanded = {
                                         val key = FlagshipNames.key(entry.planetId, entry.ship)
                                         expandedFlagshipKey = if (expandedFlagshipKey == key) null else key
+                                    },
+                                    onToggleAvoidCombat = { enabled ->
+                                        onToggleFlagshipAvoidCombat(
+                                            FlagshipNames.key(entry.planetId, entry.ship),
+                                            enabled,
+                                        )
                                     },
                                     onRequestRename = {
                                         renameTarget = FlagshipRenameTarget(

@@ -5,8 +5,6 @@ import com.voidalliances.core.model.GameException
 import com.voidalliances.core.model.GameErrorCode
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.PirateCitadel
-import com.voidalliances.core.model.ShipClass
-import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.model.StarSystem
 import kotlin.math.hypot
@@ -60,7 +58,17 @@ object PirateCitadelOps {
                 // Цитадель висит между системами: слишком близкие точки к звезде
                 // считаются «в системе» и сдвигаются к центру галактики-графа.
                 val (px, py) = pushBetweenSystems(gx, gy, systems)
-                val tier = 1 + rng.nextInt(3)
+                rng.nextInt(3)
+                val geoRing = com.voidalliances.core.balance.WorldDifficulty.ringOfCoordinates(
+                    px,
+                    py,
+                    state.balanceConfig.worldDifficulty
+                )
+                val tier = when (geoRing) {
+                    com.voidalliances.core.balance.DifficultyRing.RING_1 -> 1
+                    com.voidalliances.core.balance.DifficultyRing.RING_2 -> 2
+                    com.voidalliances.core.balance.DifficultyRing.RING_3 -> 3
+                }
                 val ttlSpan = (rules.ttlMaxMs - rules.ttlMinMs).coerceAtLeast(0L)
                 val ttl = rules.ttlMinMs.coerceAtLeast(60_000L) +
                     (rng.nextDouble() * ttlSpan).roundToLong()
@@ -184,28 +192,29 @@ object PirateCitadelOps {
     private const val MAX_CLEARED_HISTORY = 64
 
     /**
-     * Детерминированный флот охраны цитадели по её силе.
-     *
-     * Тир определяет число эскортов и тир корпусов; результат постоянен для
-     * одной цитадели, поэтому реплей боя воспроизводим.
+     * [V71b] Масштабируемый флот охраны цитадели по 3 кольцам сложности и прогрессу игрока.
      */
-    fun guardFleet(citadel: PirateCitadel): Map<ShipType, Int> {
-        val tier = citadel.powerTier.coerceIn(1, 3)
-        val shipTier = when (tier) {
-            1 -> ShipTier.MK1
-            2 -> ShipTier.MK2
-            else -> ShipTier.MK3
-        }
-        val fighters = 2 + tier * 2
-        val interceptors = tier
-        val result = linkedMapOf<ShipType, Int>()
-        result[ShipType(ShipClass.FIGHTER, shipTier)] = fighters
-        result[ShipType(ShipClass.INTERCEPTOR, shipTier)] = interceptors
-        if (tier >= 3) {
-            result[ShipType(ShipClass.CARRIER, ShipTier.MK2)] = 1
-        }
-        return result
-    }
+    fun guardFleet(citadel: PirateCitadel, state: GameState): Map<ShipType, Int> =
+        com.voidalliances.core.balance.WorldDifficulty.citadelGuardFleet(
+            citadel = citadel,
+            playerBaselinePower = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(state),
+            rules = state.balanceConfig.worldDifficulty
+        )
+
+    /**
+     * Детерминированный флот охраны цитадели по её силе (совместимость без [GameState]).
+     */
+    fun guardFleet(citadel: PirateCitadel): Map<ShipType, Int> =
+        com.voidalliances.core.balance.WorldDifficulty.citadelGuardFleet(
+            citadel = citadel,
+            playerBaselinePower = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(
+                playerMaxHq = when (citadel.powerTier.coerceIn(1, 3)) {
+                    1 -> 2
+                    2 -> 4
+                    else -> 6
+                }
+            )
+        )
 
     /** Дистанция в единицах карты от системы до точки межзвёздья. */
     fun distanceFrom(system: StarSystem, citadel: PirateCitadel): Double =

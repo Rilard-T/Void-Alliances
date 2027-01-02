@@ -45,12 +45,20 @@ data class OfflineSummary(
     val metalLost: Double = 0.0,
     val gasLost: Double = 0.0,
     val crystalsLost: Double = 0.0,
+    /** [V71b] Налёты и штурмы ИИ-альянсов за время отсутствия. */
+    val aiRaids: Int = 0,
+    /** [V71b] Число внешних колоний, потерянных в офлайне. */
+    val coloniesLost: Int = 0,
+    /** [V71b] Названия потерянных колоний для сводки «Пока вас не было». */
+    val lostColonyNames: List<String> = emptyList(),
+    /** [V71b] Краткие строки офлайн-налётов и штурмов для сводки. */
+    val raidHighlights: List<String> = emptyList(),
 ) {
     val hasChanges: Boolean
         get() = elapsedMs > 0L && (
             metalGained > 0.0 || gasGained > 0.0 || crystalsGained > 0.0 ||
                 voidCoresGained > 0L || buildingsCompleted > 0 || shipsBuilt > 0 || troopsBuilt > 0 ||
-                missionsCompleted > 0 || events > 0 || raids > 0 ||
+                missionsCompleted > 0 || events > 0 || raids > 0 || aiRaids > 0 || coloniesLost > 0 ||
                 metalLost > 0.0 || gasLost > 0.0 || crystalsLost > 0.0
             )
 }
@@ -117,11 +125,24 @@ object OfflineProgress {
         val newEvents = after.empireEvents
             .drop(before.empireEvents.size.coerceAtMost(after.empireEvents.size))
         val events = newEvents.size
-        val raidEvents = newEvents.filter { it.kind == EmpireEventKind.PIRATE_RAID }
+        val raidEvents = newEvents.filter {
+            it.kind == EmpireEventKind.PIRATE_RAID || it.kind == EmpireEventKind.AI_RAID
+        }
+        val aiRaids = raidEvents.count { it.kind == EmpireEventKind.AI_RAID }
         val raids = raidEvents.size
+        val lostColonyNames = planetsBefore.values
+            .filter { it.id !in planetsAfter }
+            .sortedBy { it.name }
+            .map { it.name.uppercase() }
+        val coloniesLost = lostColonyNames.size
+        val raidHighlights = raidEvents
+            .map { it.title }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(4)
         // Реальный расход склада за офлайн — только налёты. Срез склада о кап
         // или миграция старого сейва не должны показываться как «−X CRY».
-        val hasRealLoss = raids > 0
+        val hasRealLoss = raids > 0 || coloniesLost > 0
         var metal = 0.0
         var gas = 0.0
         var crystals = 0.0
@@ -205,6 +226,10 @@ object OfflineProgress {
             metalLost = metalLost,
             gasLost = gasLost,
             crystalsLost = crystalsLost,
+            aiRaids = aiRaids,
+            coloniesLost = coloniesLost,
+            lostColonyNames = lostColonyNames,
+            raidHighlights = raidHighlights,
         )
     }
 

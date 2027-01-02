@@ -77,7 +77,8 @@ data class BalanceConfig(
     val salvageHold: SalvageHoldRules = SalvageHoldRules(),
     val fuel: InterSystemFuelRules = InterSystemFuelRules(),
     val rewardScaling: RewardScalingRules = RewardScalingRules(),
-    val costCurve: CostCurveRules = CostCurveRules()
+    val costCurve: CostCurveRules = CostCurveRules(),
+    val worldDifficulty: WorldDifficultyRules = WorldDifficultyRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -859,7 +860,36 @@ data class BalanceConfig(
         val tensionSpyDelta: Int = 8,
         val tensionDeclineDelta: Int = 2,
         val tensionContractDelta: Int = 5,
-        val tensionDecayPerDay: Int = 2
+        val tensionDecayPerDay: Int = 2,
+        /** [V71b] Порог числа колоний игрока для штурма на захват (игрок не падает ниже 2). */
+        val captureMinPlayerColonies: Int = 3,
+        /** [V71b] Минимальный максимальный HQ игрока для штурма на захват ИИ. */
+        val captureMinPlayerHq: Int = 4,
+        /** [V71b] Честное время марша штурмового флота ИИ на захват (мин. 45 мин при 1x). */
+        val captureAssaultLeadMinMs: Long = 45L * 60_000L,
+        /** [V71b] Честное время марша штурмового флота ИИ на захват (макс. 90 мин при 1x). */
+        val captureAssaultLeadMaxMs: Long = 90L * 60_000L,
+        /** [V71b] Щит передышки после любой попытки захвата ИИ (мин. 8 ч). */
+        val postAssaultShieldMinMs: Long = 8L * 3_600_000L,
+        /** [V71b] Щит передышки после успешного захвата ИИ (макс. 12 ч). */
+        val postAssaultShieldMaxMs: Long = 12L * 3_600_000L,
+        /** [V71b] Максимум новых ИИ-атак, планируемых за один длительный офлайн. */
+        val maxOfflinePlannedAttacks: Int = 1
+    )
+
+    /**
+     * [V71b] 3-слойная сложность мира по кольцам галактики и прогрессу игрока.
+     */
+    @Serializable
+    data class WorldDifficultyRules(
+        val ring1MaxDistance: Double = 26.0,
+        val ring2MaxDistance: Double = 46.0,
+        val ring1MaxMultiplier: Double = 0.88,
+        val ring1AbsolutePowerCap: Double = 1_450.0,
+        val ring2MinMultiplier: Double = 1.15,
+        val ring2MaxMultiplier: Double = 1.35,
+        val ring3MinMultiplier: Double = 1.60,
+        val ring3MaxMultiplier: Double = 2.20
     )
 
     /** Нормализованная копия: отрицательные/нулевые значения заменяются дефолтом. */
@@ -1089,8 +1119,71 @@ data class BalanceConfig(
                 tensionSpyDelta = aiEmpire.tensionSpyDelta.coerceIn(0, 50),
                 tensionDeclineDelta = aiEmpire.tensionDeclineDelta.coerceIn(0, 25),
                 tensionContractDelta = aiEmpire.tensionContractDelta.coerceIn(0, 50),
-                tensionDecayPerDay = aiEmpire.tensionDecayPerDay.coerceIn(0, 25)
+                tensionDecayPerDay = aiEmpire.tensionDecayPerDay.coerceIn(0, 25),
+                captureMinPlayerColonies = aiEmpire.captureMinPlayerColonies.coerceIn(2, 20),
+                captureMinPlayerHq = aiEmpire.captureMinPlayerHq.coerceIn(1, BuildingType.MAX_BUILDING_LEVEL),
+                captureAssaultLeadMinMs = positive(aiEmpire.captureAssaultLeadMinMs, d.aiEmpire.captureAssaultLeadMinMs),
+                captureAssaultLeadMaxMs = maxOf(
+                    positive(aiEmpire.captureAssaultLeadMinMs, d.aiEmpire.captureAssaultLeadMinMs),
+                    positive(aiEmpire.captureAssaultLeadMaxMs, d.aiEmpire.captureAssaultLeadMaxMs)
+                ),
+                postAssaultShieldMinMs = positive(aiEmpire.postAssaultShieldMinMs, d.aiEmpire.postAssaultShieldMinMs),
+                postAssaultShieldMaxMs = maxOf(
+                    positive(aiEmpire.postAssaultShieldMinMs, d.aiEmpire.postAssaultShieldMinMs),
+                    positive(aiEmpire.postAssaultShieldMaxMs, d.aiEmpire.postAssaultShieldMaxMs)
+                ),
+                maxOfflinePlannedAttacks = aiEmpire.maxOfflinePlannedAttacks.coerceIn(0, 3)
             ),
+            worldDifficulty = run {
+                val r1Dist = if (worldDifficulty.ring1MaxDistance.isFinite() && worldDifficulty.ring1MaxDistance > 0.0) {
+                    worldDifficulty.ring1MaxDistance.coerceIn(5.0, 100.0)
+                } else {
+                    d.worldDifficulty.ring1MaxDistance
+                }
+                val r2Dist = if (worldDifficulty.ring2MaxDistance.isFinite() && worldDifficulty.ring2MaxDistance > r1Dist) {
+                    worldDifficulty.ring2MaxDistance.coerceIn(r1Dist + 1.0, 150.0)
+                } else {
+                    maxOf(r1Dist + 10.0, d.worldDifficulty.ring2MaxDistance)
+                }
+                val r2Min = if (worldDifficulty.ring2MinMultiplier.isFinite()) {
+                    worldDifficulty.ring2MinMultiplier.coerceIn(1.0, 2.5)
+                } else {
+                    d.worldDifficulty.ring2MinMultiplier
+                }
+                val r2Max = if (worldDifficulty.ring2MaxMultiplier.isFinite()) {
+                    worldDifficulty.ring2MaxMultiplier.coerceIn(r2Min, 3.0)
+                } else {
+                    maxOf(r2Min, d.worldDifficulty.ring2MaxMultiplier)
+                }
+                val r3Min = if (worldDifficulty.ring3MinMultiplier.isFinite()) {
+                    worldDifficulty.ring3MinMultiplier.coerceIn(1.2, 4.0)
+                } else {
+                    d.worldDifficulty.ring3MinMultiplier
+                }
+                val r3Max = if (worldDifficulty.ring3MaxMultiplier.isFinite()) {
+                    worldDifficulty.ring3MaxMultiplier.coerceIn(r3Min, 5.0)
+                } else {
+                    maxOf(r3Min, d.worldDifficulty.ring3MaxMultiplier)
+                }
+                worldDifficulty.copy(
+                    ring1MaxDistance = r1Dist,
+                    ring2MaxDistance = r2Dist,
+                    ring1MaxMultiplier = if (worldDifficulty.ring1MaxMultiplier.isFinite()) {
+                        worldDifficulty.ring1MaxMultiplier.coerceIn(0.4, 1.0)
+                    } else {
+                        d.worldDifficulty.ring1MaxMultiplier
+                    },
+                    ring1AbsolutePowerCap = if (worldDifficulty.ring1AbsolutePowerCap.isFinite()) {
+                        worldDifficulty.ring1AbsolutePowerCap.coerceIn(400.0, 5_000.0)
+                    } else {
+                        d.worldDifficulty.ring1AbsolutePowerCap
+                    },
+                    ring2MinMultiplier = r2Min,
+                    ring2MaxMultiplier = r2Max,
+                    ring3MinMultiplier = r3Min,
+                    ring3MaxMultiplier = r3Max
+                )
+            },
             salvageHold = salvageHold.copy(
                 cargoMk1 = salvageHold.cargoMk1.coerceAtLeast(100.0),
                 cargoMk2 = salvageHold.cargoMk2.coerceAtLeast(100.0),

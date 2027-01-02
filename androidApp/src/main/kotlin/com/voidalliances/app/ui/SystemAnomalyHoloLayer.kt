@@ -80,11 +80,36 @@ internal fun SystemAnomalyHoloLayer(
                 0.dp
             }
             val selected = selectedAnomalyId == anomaly.id
-            val anomalyColor = if (anomaly.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
-            val alertColor = if (anomaly.isPeaceful) VisorColors.XylarAccent else VisorColors.ProgressAttack
+            val riskTier = anomaly.riskLevel.coerceIn(1, 3)
+            // [V71b] Визуальная градация аномалий: мирные/разведывательные — циан/изумруд,
+            // боевые — янтарь (риск 1–2) и алый (риск 3, фронтир/пульсар).
+            val anomalyColor = when {
+                anomaly.isPeaceful && anomaly.type == com.voidalliances.core.model.AnomalyType.GAS_ANOMALY ->
+                    VisorColors.Gas
+                anomaly.isPeaceful -> VisorColors.XylarAccent
+                riskTier >= 3 -> VisorColors.Danger
+                else -> VisorColors.Warning
+            }
+            val alertColor = when {
+                anomaly.isPeaceful -> anomalyColor
+                riskTier >= 3 -> VisorColors.Danger
+                else -> VisorColors.Warning
+            }
+            val diamondFillColor = anomalyColor.copy(alpha = 0.14f)
+            val crossLineColor = anomalyColor.copy(alpha = 0.55f)
             val currentAnomaly by rememberUpdatedState(anomaly)
             val currentOnAnomaly by rememberUpdatedState(onAnomaly)
             val coreTapDp = SystemTapResolver.ANOMALY_HOLO_CORE_TAP_DP.dp
+            // [V71b] 0 новых аллокаций в DrawScope: Path, Stroke и размеры в px кэшированы.
+            val diamondPath = remember(anomaly.id) { Path() }
+            val strokePx = with(density) { 1.4.dp.toPx() }
+            val diamondStroke = remember(strokePx) { Stroke(strokePx) }
+            val crossStrokePx = with(density) { 1.dp.toPx() }
+            val coreRadiusPx = with(density) { 2.4.dp.toPx() }
+            val pipRadiusPx = with(density) { 1.5.dp.toPx() }
+            val pipSpacingPx = with(density) { 4.2.dp.toPx() }
+            val chevronHalfPx = with(density) { 2.0.dp.toPx() }
+            val chevronStrokePx = with(density) { 1.15.dp.toPx() }
             Box(
                 modifier = Modifier
                     .offset(x = posX - 110.dp, y = posY - coreTapDp / 2)
@@ -99,36 +124,62 @@ internal fun SystemAnomalyHoloLayer(
                             detectTapGestures { currentOnAnomaly(currentAnomaly) }
                         },
                 ) {
-                    // [V50/V63g] Визуальный ромб остаётся компактным (16 dp),
-                    // но центрирован в комфортном мобильном тач-хитбоксе 36×36 dp
-                    // поверх слоя бейджей (`zIndex 2.2f`); внешний радиус 34 dp
-                    // добирается умным 3D-хит-тестом `StarSystemRenderer.findTapTarget`.
+                    // [V50/V63g/V71b] Компактный голографический ромб + 1–3 точки/шеврона риска
+                    // без раздувания подписей, внутри комфортного тач-хитбокса 36×36 dp.
                     Box(
                         modifier = Modifier.size(coreTapDp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Canvas(Modifier.size(16.dp)) {
-                            val c = Offset(size.width / 2f, size.height / 2f)
-                            val half = size.width / 2f
-                            val diamond = Path().apply {
-                                moveTo(c.x, 0f)
-                                lineTo(size.width, c.y)
-                                lineTo(c.x, size.height)
-                                lineTo(0f, c.y)
-                                close()
-                            }
-                            drawPath(diamond, color = anomalyColor.copy(alpha = 0.14f))
-                            drawPath(diamond, color = anomalyColor, style = Stroke(1.4.dp.toPx()))
-                            val inner = half * 0.46f
-                            drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x - inner, c.y), Offset(c.x + inner, c.y), 1.dp.toPx())
-                            drawLine(anomalyColor.copy(alpha = 0.55f), Offset(c.x, c.y - inner), Offset(c.x, c.y + inner), 1.dp.toPx())
-                            drawCircle(alertColor, radius = 2.4.dp.toPx(), center = c)
-                            if (!anomaly.isPeaceful) {
+                        Canvas(Modifier.size(width = 22.dp, height = 24.dp)) {
+                            val cx = size.width * 0.5f
+                            val dHalf = size.width * 0.36f
+                            val cy = dHalf + 1f
+                            diamondPath.reset()
+                            diamondPath.moveTo(cx, cy - dHalf)
+                            diamondPath.lineTo(cx + dHalf, cy)
+                            diamondPath.lineTo(cx, cy + dHalf)
+                            diamondPath.lineTo(cx - dHalf, cy)
+                            diamondPath.close()
+                            drawPath(diamondPath, color = diamondFillColor)
+                            drawPath(diamondPath, color = anomalyColor, style = diamondStroke)
+                            val inner = dHalf * 0.46f
+                            drawLine(crossLineColor, Offset(cx - inner, cy), Offset(cx + inner, cy), crossStrokePx)
+                            drawLine(crossLineColor, Offset(cx, cy - inner), Offset(cx, cy + inner), crossStrokePx)
+                            drawCircle(alertColor, radius = coreRadiusPx, center = Offset(cx, cy))
+                            // Компактные маркеры риска (1–3) прямо под ромбом без текстовых плашек.
+                            val pipsY = cy + dHalf + pipRadiusPx * 2.1f
+                            if (anomaly.isPeaceful) {
                                 drawCircle(
-                                    color = alertColor,
-                                    radius = 1.8.dp.toPx(),
-                                    center = Offset(size.width * 0.76f, size.height * 0.24f),
+                                    color = anomalyColor,
+                                    radius = pipRadiusPx,
+                                    center = Offset(cx, pipsY),
                                 )
+                            } else {
+                                val startX = cx - (riskTier - 1) * pipSpacingPx * 0.5f
+                                for (i in 0 until riskTier) {
+                                    val px = startX + i * pipSpacingPx
+                                    if (riskTier >= 3) {
+                                        // Мини-шевроны для Кольца 3 (элитный/пульсарный контакт)
+                                        drawLine(
+                                            color = alertColor,
+                                            start = Offset(px - chevronHalfPx, pipsY + chevronHalfPx * 0.5f),
+                                            end = Offset(px, pipsY - chevronHalfPx * 0.55f),
+                                            strokeWidth = chevronStrokePx,
+                                        )
+                                        drawLine(
+                                            color = alertColor,
+                                            start = Offset(px, pipsY - chevronHalfPx * 0.55f),
+                                            end = Offset(px + chevronHalfPx, pipsY + chevronHalfPx * 0.5f),
+                                            strokeWidth = chevronStrokePx,
+                                        )
+                                    } else {
+                                        drawCircle(
+                                            color = alertColor,
+                                            radius = pipRadiusPx,
+                                            center = Offset(px, pipsY),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

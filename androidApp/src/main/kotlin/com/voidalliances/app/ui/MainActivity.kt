@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.notifications.AttackNotificationScheduler
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUpdater
 import com.voidalliances.app.render.AssetDataCache
@@ -172,6 +173,7 @@ class MainActivity : ComponentActivity() {
             Log.w(TAG, "Tick before save failed: ${err.message}")
         }
         persistSnapshotAtomic(authoritative.state.value)
+        AttackNotificationScheduler.syncIncomingRaids(applicationContext, authoritative.state.value)
     }
 
     private fun persistSnapshotAtomic(snapshot: GameState) {

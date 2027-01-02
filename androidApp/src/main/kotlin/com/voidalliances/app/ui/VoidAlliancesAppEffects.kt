@@ -4,9 +4,12 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.notifications.AttackNotificationScheduler
 import com.voidalliances.app.ota.OtaAssets
 import com.voidalliances.app.ota.OtaUpdater
 import com.voidalliances.app.render.PlanetLightSettings
@@ -241,12 +244,14 @@ internal fun VoidAlliancesAppEffects(
         }
     }
 
-    LaunchedEffect(state.activeRaids) {
+    val attackNotificationsEnabled by PlanetLightSettings.attackNotificationsFlow.collectAsState()
+    LaunchedEffect(state.activeRaids, state.timeScale, attackNotificationsEnabled) {
         val hasNewRaid = state.activeRaids.any { it.id !in appState.seenRaidIds && it.arrivesAt > frame.now }
         state.activeRaids.forEach { if (it.id !in appState.seenRaidIds) appState.seenRaidIds += it.id }
         if (hasNewRaid) {
             TacticalAudioEngine.play(TacticalSound.ALERT_PING)
         }
+        AttackNotificationScheduler.syncIncomingRaids(context, state)
     }
 
     // [A4/V48] Вход в `СИСТЕМУ` из `ГАЛАКТИКИ` возвращает камеру жёстко в

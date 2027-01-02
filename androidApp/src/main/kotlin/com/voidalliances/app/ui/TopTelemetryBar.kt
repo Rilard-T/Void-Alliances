@@ -1,13 +1,16 @@
 package com.voidalliances.app.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import com.voidalliances.app.BuildConfig
 import com.voidalliances.app.R
 import com.voidalliances.app.audio.TacticalAudioEngine
 import com.voidalliances.app.audio.TacticalSound
 import com.voidalliances.app.debug.DevLog
+import com.voidalliances.app.notifications.AttackNotificationScheduler
 import com.voidalliances.app.ota.ApkOtaPhase
 import com.voidalliances.app.ota.ApkOtaState
 import com.voidalliances.app.ota.OtaAssets
@@ -522,6 +525,7 @@ fun SettingsDialog(
     var effects by remember { mutableStateOf(PlanetLightSettings.effectsEnabled) }
     var sound by remember { mutableStateOf(PlanetLightSettings.soundEnabled) }
     var vibro by remember { mutableStateOf(PlanetLightSettings.vibrationEnabled) }
+    var attackNotifications by remember { mutableStateOf(PlanetLightSettings.attackNotificationsEnabled) }
     var gfx by remember { mutableStateOf(PlanetLightSettings.graphicsQuality) }
     var renderProfile by remember { mutableStateOf(PlanetLightSettings.renderProfile) }
     var showDiagnostics by remember { mutableStateOf(false) }
@@ -577,6 +581,16 @@ fun SettingsDialog(
             }
         }
     }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        attackNotifications = granted
+        PlanetLightSettings.saveToggle(context, PlanetLightSettings.KEY_ATTACK_NOTIFICATIONS, granted)
+        if (!granted) {
+            AttackNotificationScheduler.cancelAll(context)
+            reportDiagnostics("Разрешение на уведомления не выдано в системе", true)
+        }
+    }
     LaunchedEffect(Unit) {
         PlanetLightSettings.load(context)
         OtaAssets.initialize(context)
@@ -586,6 +600,8 @@ fun SettingsDialog(
         effects = PlanetLightSettings.effectsEnabled
         sound = PlanetLightSettings.soundEnabled
         vibro = PlanetLightSettings.vibrationEnabled
+        attackNotifications = PlanetLightSettings.attackNotificationsEnabled &&
+            AttackNotificationScheduler.hasNotificationPermission(context)
         gfx = PlanetLightSettings.graphicsQuality
         renderProfile = PlanetLightSettings.renderProfile
     }
@@ -762,6 +778,20 @@ fun SettingsDialog(
             compactToggleRow("Виброотклик", vibro) { next ->
                 vibro = next
                 PlanetLightSettings.saveToggle(context, PlanetLightSettings.KEY_VIBRO, next)
+            }
+            compactToggleRow("Уведомления об атаках", attackNotifications) { next ->
+                if (!next) {
+                    attackNotifications = false
+                    PlanetLightSettings.saveToggle(context, PlanetLightSettings.KEY_ATTACK_NOTIFICATIONS, false)
+                    AttackNotificationScheduler.cancelAll(context)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !AttackNotificationScheduler.hasNotificationPermission(context)
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    attackNotifications = true
+                    PlanetLightSettings.saveToggle(context, PlanetLightSettings.KEY_ATTACK_NOTIFICATIONS, true)
+                }
             }
             compactToggleRow("Контур визора", visorVisible) {
                 onToggleVisor()
@@ -1178,7 +1208,7 @@ fun SettingsDialog(
  * циановой обводкой и угловатым ползунком вместо Material-свитча.
  */
 @Composable
-private fun VisorTacticalToggle(
+internal fun VisorTacticalToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     accent: Color = VisorColors.AccentPrimary,

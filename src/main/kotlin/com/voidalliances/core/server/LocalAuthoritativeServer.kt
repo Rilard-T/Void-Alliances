@@ -367,6 +367,10 @@ class LocalAuthoritativeServer(
     override suspend fun renameFlagship(flagshipId: String, name: String): GameState =
         fleetAndMissionHandler.renameFlagship(flagshipId, name)
 
+    /** [V71b] Переключатель «Избегать боя» для конкретного флагмана. */
+    override suspend fun setFlagshipAvoidCombat(flagshipId: String, avoidCombat: Boolean): GameState =
+        fleetAndMissionHandler.setFlagshipAvoidCombat(flagshipId, avoidCombat)
+
     override suspend fun saveFlagshipTemplate(
         name: String,
         troops: Map<TroopType, Int>,

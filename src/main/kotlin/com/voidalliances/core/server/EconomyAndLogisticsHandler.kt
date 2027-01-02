@@ -173,6 +173,9 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
             idPrefix = "anomaly_scan",
             entityId = ctx.entityId,
             referenceHourly = Economy.referenceHourlyIncome(current, balanceConfig),
+            system = system,
+            playerBaselinePower = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(current),
+            seed = seed,
         )
         current.copy(
             anomalies = current.anomalies + anomaly,

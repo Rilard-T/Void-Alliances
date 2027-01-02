@@ -115,6 +115,9 @@ class LocalServerTransport(
     override suspend fun renameFlagship(flagshipId: String, name: String): GameState =
         server.renameFlagship(flagshipId, name)
 
+    override suspend fun setFlagshipAvoidCombat(flagshipId: String, avoidCombat: Boolean): GameState =
+        server.setFlagshipAvoidCombat(flagshipId, avoidCombat)
+
     override suspend fun saveFlagshipTemplate(
         name: String,
         troops: Map<com.voidalliances.core.model.TroopType, Int>,

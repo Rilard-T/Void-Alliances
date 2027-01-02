@@ -113,6 +113,9 @@ internal class AdminQaHandler(private val ctx: ServerContext) {
             idPrefix = "anomaly_dev",
             entityId = ctx.entityId,
             referenceHourly = com.voidalliances.core.economy.Economy.referenceHourlyIncome(current, balanceConfig),
+            system = current.system(targetSystemId),
+            playerBaselinePower = com.voidalliances.core.balance.WorldDifficulty.typicalPlayerFleetPower(current),
+            seed = now xor targetSystemId.hashCode().toLong(),
         )
         current.copy(anomalies = current.anomalies + anomaly)
     }

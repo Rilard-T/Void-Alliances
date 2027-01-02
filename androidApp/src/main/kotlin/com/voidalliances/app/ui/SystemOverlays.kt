@@ -361,7 +361,13 @@ fun SystemAnomalyLayer(
             cy = cy.coerceIn(58.dp, (maxH - 46.dp).coerceAtLeast(58.dp))
 
             val selected = selectedAnomalyId == a.id
-            val anomalyColor = if (a.isPeaceful) VisorColors.XylarAccent else VisorColors.VesperaAccent
+            val riskTier = a.riskLevel.coerceIn(1, 3)
+            val anomalyColor = when {
+                a.isPeaceful && a.type == AnomalyType.GAS_ANOMALY -> VisorColors.Gas
+                a.isPeaceful -> VisorColors.XylarAccent
+                riskTier >= 3 -> VisorColors.Danger
+                else -> VisorColors.Warning
+            }
             val anomalyIcon = when (a.type) {
                 AnomalyType.PIRATE_AMBUSH -> VisorIcons.FactionPirates
                 AnomalyType.DERELICT_CRUISER -> VisorIcons.Radar
