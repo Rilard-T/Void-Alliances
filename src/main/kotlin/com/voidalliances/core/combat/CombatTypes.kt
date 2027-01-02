@@ -141,7 +141,7 @@ object CombatRules {
      * но боевые трофеи с захваченной планеты и находки аномалий обязаны
      * возвращаться на базу — иначе победа приносила бы пустой отчёт.
      */
-    const val CARRIER_SALVAGE_HOLD = 300.0
+    const val CARRIER_SALVAGE_HOLD = 1_200.0
 
     /** Длительность одного раунда на таймлайне реплея. */
     const val ROUND_DURATION_MS = 1_200L
@@ -158,16 +158,24 @@ object CombatRules {
     const val GROUND_MIN_DURATION_MS = 4_000L
 
     /**
-     * Матрица «камень-ножницы-бумага».
-     * Ключ — пара (атакующий, защищающийся), значение — множитель урона.
-     * Отсутствующая пара = 1.0.
+     * [V71a] Матрица «камень-ножницы-бумага» с умеренным пиком `×1.45`
+     * и штрафом `×0.75` на невыгодных матчапах (отсутствующая пара = `1.0`).
      */
+    const val COUNTER_BONUS_MULTIPLIER = 1.45
+    const val COUNTER_PENALTY_MULTIPLIER = 0.75
+
     private val counterMatrix: Map<Pair<CombatantType, CombatantType>, Double> = mapOf(
-        (CombatantType.INTERCEPTOR to CombatantType.FIGHTER) to 1.6,
-        (CombatantType.FIGHTER to CombatantType.BOMBER) to 1.6,
-        (CombatantType.BOMBER to CombatantType.CARRIER) to 1.8,
-        (CombatantType.BOMBER to CombatantType.ORBITAL_DEFENSE) to 1.8,
-        (CombatantType.CARRIER to CombatantType.INTERCEPTOR) to 1.5
+        // Выгодные контр-матчапы (×1.45)
+        (CombatantType.INTERCEPTOR to CombatantType.FIGHTER) to COUNTER_BONUS_MULTIPLIER,
+        (CombatantType.FIGHTER to CombatantType.BOMBER) to COUNTER_BONUS_MULTIPLIER,
+        (CombatantType.BOMBER to CombatantType.CARRIER) to COUNTER_BONUS_MULTIPLIER,
+        (CombatantType.BOMBER to CombatantType.ORBITAL_DEFENSE) to COUNTER_BONUS_MULTIPLIER,
+        (CombatantType.CARRIER to CombatantType.INTERCEPTOR) to COUNTER_BONUS_MULTIPLIER,
+        // Невыгодные обратные матчапы (×0.75)
+        (CombatantType.FIGHTER to CombatantType.INTERCEPTOR) to COUNTER_PENALTY_MULTIPLIER,
+        (CombatantType.BOMBER to CombatantType.FIGHTER) to COUNTER_PENALTY_MULTIPLIER,
+        (CombatantType.INTERCEPTOR to CombatantType.CARRIER) to COUNTER_PENALTY_MULTIPLIER,
+        (CombatantType.CARRIER to CombatantType.BOMBER) to COUNTER_PENALTY_MULTIPLIER
     )
 
     fun counterMultiplier(attacker: CombatantType, defender: CombatantType): Double =

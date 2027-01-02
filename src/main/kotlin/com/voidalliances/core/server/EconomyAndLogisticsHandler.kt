@@ -4,6 +4,7 @@ import com.voidalliances.core.alliance.AiWorldOps
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.contracts.Contracts
 import com.voidalliances.core.economy.DailyContracts
+import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.economy.EventSpawnRules
 import com.voidalliances.core.fleet.CargoRouteOps
 import com.voidalliances.core.fleet.WarpBeaconOps
@@ -162,14 +163,16 @@ internal class EconomyAndLogisticsHandler(private val ctx: ServerContext) {
             gasGiantsInSystem = gasGiants,
             roll = Random(seed).nextInt(10_000)
         )
+        val balanceConfig = ctx.balance()
         val anomaly = buildAnomaly(
             type = type,
             systemId = systemId,
             now = now,
             spot = spot,
-            balanceConfig = ctx.balance(),
+            balanceConfig = balanceConfig,
             idPrefix = "anomaly_scan",
             entityId = ctx.entityId,
+            referenceHourly = Economy.referenceHourlyIncome(current, balanceConfig),
         )
         current.copy(
             anomalies = current.anomalies + anomaly,

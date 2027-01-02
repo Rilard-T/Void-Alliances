@@ -3252,6 +3252,7 @@ fun PrologueHudChip(
     target: TunerTarget? = TunerTarget.PROLOGUE_CHIP,
     compact: Boolean = false,
     animatePulse: Boolean = true,
+    doneCount: Int = claimedCount,
 ) {
     // [V67d] Не читаем animated Float в теле композиции: передаём state-провайдер
     // в `drawBehind` / `graphicsLayer`, чтобы исключить 120 Гц рекомпозицию чипа.
@@ -3286,11 +3287,14 @@ fun PrologueHudChip(
     } else {
         baseTune
     }
+    // [V71a] Если шаги уже выполнены, но награды не забраны, показываем число
+    // выполненных шагов и призыв «ЗАБРАТЬ ★» вместо сбивающего с толку «0/7 · НАГРАДА».
+    val shownDone = maxOf(doneCount, claimedCount).coerceAtMost(total)
     HudCalmChip(
         text = when {
-            compact && hasClaimable -> "ПРОЛОГ $claimedCount/$total · ★"
+            compact && hasClaimable -> "ПРОЛОГ $shownDone/$total · ЗАБРАТЬ ★"
             compact -> "ПРОЛОГ $claimedCount/$total"
-            hasClaimable -> "ПРОЛОГ · $claimedCount/$total · НАГРАДА"
+            hasClaimable -> "ПРОЛОГ · $shownDone/$total · ЗАБРАТЬ ★"
             else -> "ПРОЛОГ · $claimedCount/$total"
         },
         tune = effectiveTune,

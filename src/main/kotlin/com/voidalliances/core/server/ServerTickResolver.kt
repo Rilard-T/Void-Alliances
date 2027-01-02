@@ -479,6 +479,7 @@ internal class ServerTickResolver(
             balanceConfig = balanceConfig,
             idPrefix = "anomaly_passive",
             entityId = entityId,
+            referenceHourly = Economy.referenceHourlyIncome(state, balanceConfig),
         )
         anomalies[anomaly.id] = anomaly
         return now
@@ -516,6 +517,8 @@ internal class ServerTickResolver(
                     now = now,
                     seed = seed,
                     id = id,
+                    balanceConfig = state.balanceConfig,
+                    referenceHourly = Economy.referenceHourlyIncome(state, state.balanceConfig),
                 )
                 anomalies[spawned.id] = spawned
             }

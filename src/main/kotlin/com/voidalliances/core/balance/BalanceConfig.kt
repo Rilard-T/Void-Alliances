@@ -73,7 +73,11 @@ data class BalanceConfig(
     val pirateCitadels: PirateCitadelRules = PirateCitadelRules(),
     val prologue: PrologueRules = PrologueRules(),
     val dailyContracts: DailyContractRules = DailyContractRules(),
-    val aiEmpire: AiEmpireRules = AiEmpireRules()
+    val aiEmpire: AiEmpireRules = AiEmpireRules(),
+    val salvageHold: SalvageHoldRules = SalvageHoldRules(),
+    val fuel: InterSystemFuelRules = InterSystemFuelRules(),
+    val rewardScaling: RewardScalingRules = RewardScalingRules(),
+    val costCurve: CostCurveRules = CostCurveRules()
 ) {
     @Serializable
     data class ResourceCaps(
@@ -509,7 +513,13 @@ data class BalanceConfig(
         val techBonus: Int = 1,
         val absoluteMax: Int = 6,
         val minIntervalMs: Long = 60_000L,
-        val logisticsTechIds: List<String> = listOf("PLASMA_DRIVES", "XYLAR_PROPULSION")
+        val logisticsTechIds: List<String> = listOf(
+            "LOGISTICS_1",
+            "LOGISTICS_2",
+            "LOGISTICS_3",
+            "PLASMA_DRIVES",
+            "XYLAR_PROPULSION"
+        )
     ) {
         /** Лимит маршрутов по максимальному ШТАБУ и наличию логистической технологии. */
         fun limitFor(maxHqLevel: Int, hasLogisticsTech: Boolean): Int {
@@ -570,12 +580,119 @@ data class BalanceConfig(
         val ttlMaxMs: Long = 12L * 3_600_000L,
         val scanCooldownMs: Long = 180_000L,
         val requiredScannerLevel: Int = 1,
-        val rewardMetalBase: Double = 4_500.0,
-        val rewardGasBase: Double = 3_800.0,
-        val rewardCrystalBase: Double = 1_800.0,
+        val rewardMetalBase: Double = 2_400.0,
+        val rewardGasBase: Double = 1_800.0,
+        val rewardCrystalBase: Double = 900.0,
         val rewardVcBase: Long = 4L,
         val rewardVcCap: Long = 12L,
         val flagshipXpBonus: Int = 60
+    )
+
+    /**
+     * [V71a] Явная таблица грузового трюма `CARGO` и трофейного отсека всех корпусов
+     * по тирам `MK1 / MK2 / MK3` (суммарные единицы `MTL + GAS + CRY`).
+     *
+     * Инвариант `QA-12`: для обычной логистики трюм есть ТОЛЬКО у `CARGO`
+     * (`3000 / 7500 / 15000`); у `CARRIER` и боевого эскорта `cargoCapacity == 0`.
+     * Трофейный отсек (`salvageHold`) у флагмана всегда строго меньше трюма `CARGO`
+     * своего тира (`1200 < 3000`, `3000 < 7500`, `6000 < 15000`).
+     */
+    @Serializable
+    data class SalvageHoldRules(
+        val cargoMk1: Double = 3_000.0,
+        val cargoMk2: Double = 7_500.0,
+        val cargoMk3: Double = 15_000.0,
+        val carrierMk1: Double = 1_200.0,
+        val carrierMk2: Double = 3_000.0,
+        val carrierMk3: Double = 6_000.0,
+        val fighterMk1: Double = 350.0,
+        val fighterMk2: Double = 800.0,
+        val fighterMk3: Double = 1_600.0,
+        val interceptorMk1: Double = 250.0,
+        val interceptorMk2: Double = 550.0,
+        val interceptorMk3: Double = 1_100.0,
+        val bomberMk1: Double = 150.0,
+        val bomberMk2: Double = 350.0,
+        val bomberMk3: Double = 750.0,
+        /** Прибавка к трюму и трофейному отсеку за каждый уровень технологии «Логистика». */
+        val logisticsBonusPerLevel: Double = 0.15
+    ) {
+        fun cargoHoldFor(tier: ShipTier): Double = when (tier) {
+            ShipTier.MK1 -> cargoMk1
+            ShipTier.MK2 -> cargoMk2
+            ShipTier.MK3 -> cargoMk3
+        }.coerceAtLeast(0.0)
+
+        fun salvageHoldFor(hull: ShipClass, tier: ShipTier): Double = when (hull) {
+            ShipClass.CARGO -> cargoHoldFor(tier)
+            ShipClass.CARRIER -> when (tier) {
+                ShipTier.MK1 -> carrierMk1
+                ShipTier.MK2 -> carrierMk2
+                ShipTier.MK3 -> carrierMk3
+            }
+            ShipClass.FIGHTER -> when (tier) {
+                ShipTier.MK1 -> fighterMk1
+                ShipTier.MK2 -> fighterMk2
+                ShipTier.MK3 -> fighterMk3
+            }
+            ShipClass.INTERCEPTOR -> when (tier) {
+                ShipTier.MK1 -> interceptorMk1
+                ShipTier.MK2 -> interceptorMk2
+                ShipTier.MK3 -> interceptorMk3
+            }
+            ShipClass.BOMBER -> when (tier) {
+                ShipTier.MK1 -> bomberMk1
+                ShipTier.MK2 -> bomberMk2
+                ShipTier.MK3 -> bomberMk3
+            }
+        }.coerceAtLeast(0.0)
+
+        fun logisticsMultiplier(logisticsLevel: Int): Double =
+            1.0 + logisticsBonusPerLevel.coerceAtLeast(0.0) * logisticsLevel.coerceAtLeast(0)
+    }
+
+    /**
+     * [V71a] Топливо `GAS` на межзвёздные вылеты.
+     *
+     * Внутрисистемные полёты, возврат (`RETURNING`) и аварийный варп всегда бесплатны (`0 GAS`).
+     * Активный коридор двух варп-маяков даёт скидку `25%`, а отмена до варп-прыжка возвращает `50%`.
+     */
+    @Serializable
+    data class InterSystemFuelRules(
+        val gasPerWeightPer10Units: Double = 4.0,
+        val minInterSystemGas: Double = 15.0,
+        val dualBeaconDiscount: Double = 0.25,
+        val preJumpCancelRefundShare: Double = 0.50
+    )
+
+    /**
+     * [V71a] Анти-инфляционная привязка наград аномалий, цитаделей и ежедневных контрактов
+     * к базовой часовой добыче империи с безопасным полом на `HQ 1`.
+     */
+    @Serializable
+    data class RewardScalingRules(
+        val peacefulAnomalyHours: Double = 0.4,
+        val combatAnomalyHours: Double = 1.0,
+        val pulsarCitadelHours: Double = 2.0,
+        val dailyTaskHours: Double = 0.9,
+        val dailySeriesHours: Double = 1.6,
+        val hq1FloorMetal: Double = 1_200.0,
+        val hq1FloorGas: Double = 900.0,
+        val hq1FloorCrystals: Double = 450.0,
+        val maxAnomalyMetal: Double = 45_000.0,
+        val maxAnomalyGas: Double = 32_000.0,
+        val maxAnomalyCrystals: Double = 16_000.0
+    )
+
+    /**
+     * [V71a] Двухступенчатая кривая цен построек:
+     * быстрый старт `HQ 1–3` (`1.55×`), затем крутой рост `1.72×` за ступень для уровней `4+`.
+     */
+    @Serializable
+    data class CostCurveRules(
+        val earlyUpgradeGrowth: Double = 1.55,
+        val midLateUpgradeGrowth: Double = 1.72,
+        val steepStartCurrentLevel: Int = 3
     )
 
     /** Пассивная генерация событий и активный поиск сканером. */
@@ -973,6 +1090,96 @@ data class BalanceConfig(
                 tensionDeclineDelta = aiEmpire.tensionDeclineDelta.coerceIn(0, 25),
                 tensionContractDelta = aiEmpire.tensionContractDelta.coerceIn(0, 50),
                 tensionDecayPerDay = aiEmpire.tensionDecayPerDay.coerceIn(0, 25)
+            ),
+            salvageHold = salvageHold.copy(
+                cargoMk1 = salvageHold.cargoMk1.coerceAtLeast(100.0),
+                cargoMk2 = salvageHold.cargoMk2.coerceAtLeast(100.0),
+                cargoMk3 = salvageHold.cargoMk3.coerceAtLeast(100.0),
+                carrierMk1 = salvageHold.carrierMk1.coerceAtLeast(0.0),
+                carrierMk2 = salvageHold.carrierMk2.coerceAtLeast(0.0),
+                carrierMk3 = salvageHold.carrierMk3.coerceAtLeast(0.0),
+                fighterMk1 = salvageHold.fighterMk1.coerceAtLeast(0.0),
+                fighterMk2 = salvageHold.fighterMk2.coerceAtLeast(0.0),
+                fighterMk3 = salvageHold.fighterMk3.coerceAtLeast(0.0),
+                interceptorMk1 = salvageHold.interceptorMk1.coerceAtLeast(0.0),
+                interceptorMk2 = salvageHold.interceptorMk2.coerceAtLeast(0.0),
+                interceptorMk3 = salvageHold.interceptorMk3.coerceAtLeast(0.0),
+                bomberMk1 = salvageHold.bomberMk1.coerceAtLeast(0.0),
+                bomberMk2 = salvageHold.bomberMk2.coerceAtLeast(0.0),
+                bomberMk3 = salvageHold.bomberMk3.coerceAtLeast(0.0),
+                logisticsBonusPerLevel = if (salvageHold.logisticsBonusPerLevel.isFinite()) {
+                    salvageHold.logisticsBonusPerLevel.coerceIn(0.0, 1.0)
+                } else {
+                    d.salvageHold.logisticsBonusPerLevel
+                }
+            ),
+            fuel = fuel.copy(
+                gasPerWeightPer10Units = if (fuel.gasPerWeightPer10Units.isFinite()) {
+                    fuel.gasPerWeightPer10Units.coerceIn(0.0, 100.0)
+                } else {
+                    d.fuel.gasPerWeightPer10Units
+                },
+                minInterSystemGas = if (fuel.minInterSystemGas.isFinite()) {
+                    fuel.minInterSystemGas.coerceIn(0.0, 1_000.0)
+                } else {
+                    d.fuel.minInterSystemGas
+                },
+                dualBeaconDiscount = if (fuel.dualBeaconDiscount.isFinite()) {
+                    fuel.dualBeaconDiscount.coerceIn(0.0, 0.9)
+                } else {
+                    d.fuel.dualBeaconDiscount
+                },
+                preJumpCancelRefundShare = if (fuel.preJumpCancelRefundShare.isFinite()) {
+                    fuel.preJumpCancelRefundShare.coerceIn(0.0, 1.0)
+                } else {
+                    d.fuel.preJumpCancelRefundShare
+                }
+            ),
+            rewardScaling = rewardScaling.copy(
+                peacefulAnomalyHours = if (rewardScaling.peacefulAnomalyHours.isFinite()) {
+                    rewardScaling.peacefulAnomalyHours.coerceIn(0.05, 5.0)
+                } else {
+                    d.rewardScaling.peacefulAnomalyHours
+                },
+                combatAnomalyHours = if (rewardScaling.combatAnomalyHours.isFinite()) {
+                    rewardScaling.combatAnomalyHours.coerceIn(0.1, 10.0)
+                } else {
+                    d.rewardScaling.combatAnomalyHours
+                },
+                pulsarCitadelHours = if (rewardScaling.pulsarCitadelHours.isFinite()) {
+                    rewardScaling.pulsarCitadelHours.coerceIn(0.2, 12.0)
+                } else {
+                    d.rewardScaling.pulsarCitadelHours
+                },
+                dailyTaskHours = if (rewardScaling.dailyTaskHours.isFinite()) {
+                    rewardScaling.dailyTaskHours.coerceIn(0.1, 5.0)
+                } else {
+                    d.rewardScaling.dailyTaskHours
+                },
+                dailySeriesHours = if (rewardScaling.dailySeriesHours.isFinite()) {
+                    rewardScaling.dailySeriesHours.coerceIn(0.2, 8.0)
+                } else {
+                    d.rewardScaling.dailySeriesHours
+                },
+                hq1FloorMetal = rewardScaling.hq1FloorMetal.coerceAtLeast(100.0),
+                hq1FloorGas = rewardScaling.hq1FloorGas.coerceAtLeast(100.0),
+                hq1FloorCrystals = rewardScaling.hq1FloorCrystals.coerceAtLeast(50.0),
+                maxAnomalyMetal = rewardScaling.maxAnomalyMetal.coerceAtLeast(1_000.0),
+                maxAnomalyGas = rewardScaling.maxAnomalyGas.coerceAtLeast(1_000.0),
+                maxAnomalyCrystals = rewardScaling.maxAnomalyCrystals.coerceAtLeast(500.0)
+            ),
+            costCurve = costCurve.copy(
+                earlyUpgradeGrowth = if (costCurve.earlyUpgradeGrowth.isFinite()) {
+                    costCurve.earlyUpgradeGrowth.coerceIn(1.1, 3.0)
+                } else {
+                    d.costCurve.earlyUpgradeGrowth
+                },
+                midLateUpgradeGrowth = if (costCurve.midLateUpgradeGrowth.isFinite()) {
+                    costCurve.midLateUpgradeGrowth.coerceIn(1.1, 3.0)
+                } else {
+                    d.costCurve.midLateUpgradeGrowth
+                },
+                steepStartCurrentLevel = costCurve.steepStartCurrentLevel.coerceIn(1, 10)
             )
         )
     }
@@ -1041,57 +1248,57 @@ data class PrologueRules(
                 id = "mine_upgrade",
                 title = "ДОБЫЧА",
                 description = "Улучшите шахту MTL, GAS или CRY до уровня 2.",
-                rewardMetal = 150.0,
-                rewardGas = 60.0,
-                rewardCrystals = 40.0
+                rewardMetal = 110.0,
+                rewardGas = 45.0,
+                rewardCrystals = 30.0
             ),
             Step(
                 id = "shipyard_built",
                 title = "ВЕРФЬ",
                 description = "Постройте или улучшите Верфь.",
-                rewardMetal = 200.0,
-                rewardGas = 80.0,
-                rewardCrystals = 60.0
+                rewardMetal = 145.0,
+                rewardGas = 60.0,
+                rewardCrystals = 45.0
             ),
             Step(
                 id = "barracks_marines",
                 title = "КАЗАРМА",
                 description = "Постройте Казарму и держите не менее 5 единиц десанта.",
-                rewardMetal = 120.0,
-                rewardGas = 90.0,
-                rewardCrystals = 50.0
+                rewardMetal = 85.0,
+                rewardGas = 65.0,
+                rewardCrystals = 35.0
             ),
             Step(
                 id = "first_ship",
                 title = "ПЕРВЫЙ КОРАБЛЬ",
                 description = "Постройте хотя бы один корабль в Верфи.",
-                rewardMetal = 180.0,
-                rewardGas = 120.0,
-                rewardCrystals = 80.0
+                rewardMetal = 130.0,
+                rewardGas = 85.0,
+                rewardCrystals = 60.0
             ),
             Step(
                 id = "research_started",
                 title = "ИССЛЕДОВАНИЕ",
                 description = "Запустите или завершите технологию в дереве технологий.",
-                rewardMetal = 100.0,
-                rewardGas = 140.0,
-                rewardCrystals = 100.0
+                rewardMetal = 75.0,
+                rewardGas = 100.0,
+                rewardCrystals = 70.0
             ),
             Step(
                 id = "expedition_sent",
                 title = "РАЗВЕДКА",
                 description = "Отправьте флот в разведку, к аномалии или в перелёт.",
-                rewardMetal = 160.0,
-                rewardGas = 100.0,
-                rewardCrystals = 140.0
+                rewardMetal = 115.0,
+                rewardGas = 75.0,
+                rewardCrystals = 100.0
             ),
             Step(
                 id = "hq_upgrade",
                 title = "ШТАБ",
                 description = "Улучшите ШТАБ до уровня 2 или выполните контракт связного.",
-                rewardMetal = 250.0,
-                rewardGas = 200.0,
-                rewardCrystals = 200.0,
+                rewardMetal = 180.0,
+                rewardGas = 145.0,
+                rewardCrystals = 145.0,
                 rewardVoidCores = 3L
             )
         )

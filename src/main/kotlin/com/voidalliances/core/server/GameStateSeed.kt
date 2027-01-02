@@ -308,7 +308,8 @@ object GameStateSeed {
                 expiresAt = now + 8 * HOUR_MS,
                 guardFleet = SpaceAnomaly.PvEPresets.DERELICT_SOL_GUARD,
                 guardFaction = Faction.XYLAR,
-                rewardResources = Resources(metal = 650.0, gas = 300.0, crystals = 75.0),
+                // [V71a] Анти-инфляционная награда ~0.7 ч стартовой выработки (HQ 1).
+                rewardResources = Resources(metal = 840.0, gas = 630.0, crystals = 315.0),
                 guaranteedVoidCores = 5L,
                 guardDefenseMultiplier = SpaceAnomaly.PvEPresets.DERELICT_SOL_DEFENSE_MULT
             ),
@@ -319,7 +320,8 @@ object GameStateSeed {
                 expiresAt = now + 6 * HOUR_MS,
                 guardFleet = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD,
                 guardFaction = Faction.XYLAR,
-                rewardResources = Resources(metal = 1_800.0, gas = 800.0, crystals = 180.0),
+                // [V71a] Боевая аномалия (~1.15 ч от HQ 1 пола).
+                rewardResources = Resources(metal = 1_380.0, gas = 1_035.0, crystals = 517.0),
                 guaranteedVoidCores = 15L,
                 guardDefenseMultiplier = SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_DEFENSE_MULT
             ),
@@ -330,7 +332,8 @@ object GameStateSeed {
                 expiresAt = now + 4 * HOUR_MS,
                 guardFleet = SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD,
                 guardFaction = Faction.AEGIS,
-                rewardResources = Resources(metal = 900.0, gas = 450.0, crystals = 120.0),
+                // [V71a] Боевая аномалия (~0.85 ч от HQ 1 пола).
+                rewardResources = Resources(metal = 1_020.0, gas = 765.0, crystals = 382.0),
                 guaranteedVoidCores = 10L,
                 cosmeticDropChance = 0.4,
                 cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon"),
@@ -341,7 +344,8 @@ object GameStateSeed {
                 systemId = "system_kepler",
                 type = AnomalyType.ASTEROID_CACHE,
                 expiresAt = now + 2 * HOUR_MS,
-                rewardResources = Resources(metal = 1_200.0, gas = 600.0, crystals = 200.0),
+                // [V71a] Мирная аномалия (~0.4 ч от HQ 1 пола).
+                rewardResources = Resources(metal = 480.0, gas = 360.0, crystals = 180.0),
                 guaranteedVoidCores = 8L
             )
         )

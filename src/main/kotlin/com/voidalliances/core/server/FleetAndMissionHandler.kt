@@ -131,18 +131,36 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
      * планету-источник. Для уже возвращающегося флота возврат завершается
      * немедленно, чтобы не оставлять «зависших» задач после перезапуска.
      */
-    suspend fun cancelMission(missionId: String): GameState = ctx.mutate { current, _ ->
+    suspend fun cancelMission(missionId: String): GameState = ctx.mutate { current, now ->
         val mission = current.mission(missionId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Миссия $missionId не найдена")
         // Планета-источник могла быть потеряна, пока флот летел: корабли, десант и
         // груз возвращаются на ближайшую свою планету, а не пропадают.
         val origin = current.ownedBerth(mission.originPlanetId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Планета-источник не найдена")
+        // [V71a] При отмене межзвёздного вылета до входа в варп-прыжок возвращаем 50% GAS.
+        val fuelRefund = if (mission.status == MissionStatus.IN_TRANSIT && mission.fuelGasSpent > 0.0) {
+            Economy.cancelFuelRefund(
+                fuelGasSpent = mission.fuelGasSpent,
+                departureTime = mission.departureTime,
+                arrivalTime = mission.arrivalTime,
+                now = now,
+                balanceConfig = ctx.balance()
+            )
+        } else {
+            0.0
+        }
         val restored = origin.copy(
             stationedFleet = mergeShips(origin.stationedFleet, mission.ships),
             garrison = mergeTroops(origin.garrison, mission.troops),
-            resources = origin.resources + mission.cargo
+            resources = origin.resources + mission.cargo + Resources(gas = fuelRefund)
         )
+        val shipSummary = mission.ships.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" }
+        val detail = if (fuelRefund > 0.5) {
+            "$shipSummary · +${fuelRefund.toLong()} GAS возврат топлива"
+        } else {
+            shipSummary
+        }
         current.replacePlanet(restored).copy(
             fleets = current.fleets.filterNot { it.missionId == missionId },
             empireEvents = (current.empireEvents + EmpireEvent(
@@ -150,7 +168,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 timestamp = current.serverTimestamp,
                 kind = EmpireEventKind.MISSION_CANCELLED,
                 title = "ФЛОТ ОТОЗВАН: ${mission.targetName ?: mission.targetId}",
-                detail = mission.ships.entries.joinToString(" · ") { "${it.key.hull.displayName} ${it.value}" },
+                detail = detail,
                 planetId = origin.id
             )).takeLast(80)
         )
@@ -851,7 +869,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
                 )
             }
         }
-        // Мирный сигнал без флагмана: быстрый отряд — строго перехватчики.
+        // [V71a] Мирный сигнал без флагмана: разрешены перехватчики и транспорты (`CARGO`).
         // С носителем в составе можно лететь любым боевым флотом.
         if (isPeacefulAnomaly && !MissionRules.hasFlagship(missionShips)) {
             val forbidden = missionShips.keys
@@ -861,7 +879,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             if (forbidden.isNotEmpty()) {
                 throw GameException(
                     GameErrorCode.INVALID_REQUEST,
-                    "Без носителя на мирный сигнал летят только перехватчики: уберите " +
+                    "Без носителя на мирный сигнал летят только перехватчики и транспорты: уберите " +
                         forbidden.joinToString { it.displayName }
                 )
             }
@@ -881,9 +899,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             }
         }
 
-        val cargoCapacity = missionShips.entries.sumOf { (ship, count) ->
-            ship.stats.cargoCapacity * count
-        }
+        val cargoCapacity = FleetLoadout.cargoCapacity(missionShips, current.techTree, balanceConfig)
         if (cargo.totalUnits > cargoCapacity + Resources.EPSILON) {
             throw GameException(
                 GameErrorCode.CARGO_CAPACITY_EXCEEDED,
@@ -933,8 +949,30 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             baseSeconds = baseTravelSeconds,
             rules = balanceConfig.flagshipVeteran
         )
-        // Варп-маяки в ОБЕИХ системах дают короткий коридор (−38%).
-        // Один маяк или повреждённый маяк ускорения не дают.
+        // Варп-маяки в ОБЕИХ системах дают короткий коридор (−38% времени и −25% GAS).
+        // Один маяк или повреждённый маяк ускорения и скидки не дают.
+        val dualBeaconActive = WarpBeaconOps.isDualCorridorActive(
+            state = current,
+            fromSystemId = origin.systemId,
+            toSystemId = targetSystemId,
+            rules = balanceConfig.warpBeacons
+        )
+        val fuelGas = if (isInterSystem) {
+            Economy.interSystemFuelCost(
+                ships = missionShips,
+                distanceUnits = dist,
+                dualBeaconActive = dualBeaconActive,
+                balanceConfig = balanceConfig
+            )
+        } else {
+            0.0
+        }
+        if (fuelGas > Resources.EPSILON && origin.resources.gas - cargo.gas < fuelGas - Resources.EPSILON) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Недостаточно газа для межзвёздного прыжка: нужно ${fuelGas.toLong()} GAS"
+            )
+        }
         val beaconFactor = WarpBeaconOps.travelTimeFactor(
             state = current,
             fromSystemId = origin.systemId,
@@ -979,7 +1017,8 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
             status = MissionStatus.IN_TRANSIT,
             targetAnomalyId = targetAnomaly?.id,
             targetName = targetDisplayName,
-            targetSystemId = targetSystemId
+            targetSystemId = targetSystemId,
+            fuelGasSpent = fuelGas
         )
 
         // [V63g] Мирные аномалии пишутся в стартовый журнал как `РАЗВЕДКА: <название>`,
@@ -992,7 +1031,7 @@ internal class FleetAndMissionHandler(private val ctx: ServerContext) {
         return current
             .replacePlanet(
                 origin.copy(
-                    resources = origin.resources - cargo,
+                    resources = (origin.resources - cargo - Resources(gas = fuelGas)).nonNegative(),
                     stationedFleet = remainingFleet,
                     garrison = remainingGarrison
                 )

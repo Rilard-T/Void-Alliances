@@ -103,14 +103,16 @@ internal class AdminQaHandler(private val ctx: ServerContext) {
             GameErrorCode.INVALID_REQUEST,
             "В системе нет свободной точки для нового события"
         )
+        val balanceConfig = ctx.balance()
         val anomaly = buildAnomaly(
             type = type,
             systemId = targetSystemId,
             now = now,
             spot = spot,
-            balanceConfig = ctx.balance(),
+            balanceConfig = balanceConfig,
             idPrefix = "anomaly_dev",
             entityId = ctx.entityId,
+            referenceHourly = com.voidalliances.core.economy.Economy.referenceHourlyIncome(current, balanceConfig),
         )
         current.copy(anomalies = current.anomalies + anomaly)
     }

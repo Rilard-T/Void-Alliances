@@ -763,7 +763,7 @@ class StarlightMechanicsTest {
         val rich = base.copy(
             planets = base.planets.map {
                 if (it.id == "planet_helios") {
-                    it.copy(resources = Resources(metal = 20_000.0, gas = 10_000.0, crystals = 3_000.0))
+                    it.copy(resources = Resources(metal = 30_000.0, gas = 15_000.0, crystals = 5_000.0))
                 } else {
                     it
                 }
@@ -773,10 +773,10 @@ class StarlightMechanicsTest {
         val loadedPlanet = game.loadFlagship("planet_helios", carrier, mapOf(fighter to 2))
             .planet("planet_helios")!!
         val expected = FlagshipUpgrade.cost(carrier, ShipTier.MK2)
-        // Разница по каталогу: цена MK2 минус цена MK1 (носитель 2400/1100/240).
-        assertEquals(3_360.0, expected.metal, 1e-6)
-        assertEquals(1_540.0, expected.gas, 1e-6)
-        assertEquals(336.0, expected.crystals, 1e-6)
+        // [V71a] Разница по каталогу: цена MK2 (×3.0) минус цена MK1 (×1.0) = ×2.0 от 2400/1100/240.
+        assertEquals(4_800.0, expected.metal, 1e-6)
+        assertEquals(2_200.0, expected.gas, 1e-6)
+        assertEquals(480.0, expected.crystals, 1e-6)
 
         val after = game.upgradeFlagship("planet_helios", carrier)
         val planet = after.planet("planet_helios")!!
@@ -899,7 +899,7 @@ class StarlightMechanicsTest {
         val orbitalSlot = home.slots.firstOrNull { it.type == BuildingType.ORBITAL_DEFENSE }
             ?: home.slots.first { it.type == null }
         val richHome = home.copy(
-            resources = Resources(metal = 100_000.0, gas = 100_000.0, crystals = 50_000.0),
+            resources = Resources(metal = 500_000.0, gas = 250_000.0, crystals = 150_000.0),
             slots = home.slots.map {
                 if (it.slotId == orbitalSlot.slotId) {
                     it.copy(type = BuildingType.ORBITAL_DEFENSE, level = 17)

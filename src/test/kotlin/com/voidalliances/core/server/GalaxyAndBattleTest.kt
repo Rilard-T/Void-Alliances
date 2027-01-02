@@ -59,8 +59,7 @@ class GalaxyAndBattleTest {
                 targetPlanetId = "planet_kepler",
                 missionType = MissionType.ATTACK,
                 ships = mapOf(fighter to 2, carrier to 1),
-                troops = mapOf(TroopType.INFANTRY to 10),
-                cargo = Resources(metal = 100.0)
+                troops = mapOf(TroopType.INFANTRY to 10)
             )
         )
         val mission = launched.fleets.single()
@@ -87,10 +86,9 @@ class GalaxyAndBattleTest {
         assertNotNull(after.replayFor(report.battleId))
         assertTrue(after.replayFor(report.battleId)!!.durationMs > 0L)
 
-        // Трофеи (30%) ушли с захваченной планеты на планету-источник,
-        // а привезённый десантом груз (100 металла) выгружен на захваченной планете.
+        // Трофеи (30%) ушли с захваченной планеты на планету-источник.
         val captured = after.planet("planet_kepler")!!
-        assertTrue(abs(captured.resources.metal - (400.0 * 0.7 + 100.0)) < 1e-6)
+        assertTrue(abs(captured.resources.metal - (400.0 * 0.7)) < 1e-6)
         assertTrue(report.lootedResources.metal > 0.0)
 
         // Миссия завершена: флот остался на захваченной планете, а не «завис» в полёте.

@@ -15,7 +15,8 @@ enum class TechEffect(val displayName: String) {
     BUILD_SPEED("+10% скорость стройки"),
     FLIGHT_SPEED("+10% скорость флотов"),
     DEFENSE("+10% оборона"),
-    SCANNER_RANGE("+радиус сканера")
+    SCANNER_RANGE("+радиус сканера"),
+    LOGISTICS("+15% трюм и трофейный отсек")
 }
 
 @Serializable
@@ -109,11 +110,40 @@ object TechTree {
             id = "RAPID_CONSTRUCTION",
             name = "Быстрое строительство",
             description = "Ускоряет стройку и апгрейды.",
-            cost = Resources(metal = 150.0, gas = 80.0),
+            cost = Resources(metal = 950.0, gas = 580.0, crystals = 180.0),
             requiredTechLabLevel = 3,
             prerequisites = listOf("MTL_REFINING"),
             researchTimeMs = 90_000L,
             effect = TechEffect.BUILD_SPEED
+        ),
+        Technology(
+            id = "LOGISTICS_1",
+            name = "Логистика I",
+            description = "Увеличивает вместимость грузовых трюмов и трофейных отсеков на 15%.",
+            cost = Resources(metal = 140.0, gas = 90.0, crystals = 30.0),
+            requiredTechLabLevel = 1,
+            researchTimeMs = 35_000L,
+            effect = TechEffect.LOGISTICS
+        ),
+        Technology(
+            id = "LOGISTICS_2",
+            name = "Логистика II",
+            description = "Дополнительно увеличивает вместимость трюмов и трофейных отсеков на 15%.",
+            cost = Resources(metal = 260.0, gas = 170.0, crystals = 60.0),
+            requiredTechLabLevel = 2,
+            prerequisites = listOf("LOGISTICS_1"),
+            researchTimeMs = 65_000L,
+            effect = TechEffect.LOGISTICS
+        ),
+        Technology(
+            id = "LOGISTICS_3",
+            name = "Логистика III",
+            description = "Продвинутая компоновка отсеков: ещё +15% к трюму и трофейному отсеку.",
+            cost = Resources(metal = 1_100.0, gas = 720.0, crystals = 260.0),
+            requiredTechLabLevel = 3,
+            prerequisites = listOf("LOGISTICS_2"),
+            researchTimeMs = 110_000L,
+            effect = TechEffect.LOGISTICS
         ),
         Technology(
             id = "AEGIS_SHIELDS",
@@ -392,6 +422,20 @@ object TechTree {
 
     fun scannerRangeMultiplier(state: TechTreeState): Double =
         1.0 + scannerRangeBonus(state)
+
+    /** [V71a] Уровень исследованной технологии «Логистика» (по +15% за уровень). */
+    fun logisticsLevel(state: TechTreeState): Int =
+        effectCount(state, TechEffect.LOGISTICS)
+
+    fun logisticsHoldBonus(
+        state: TechTreeState,
+        config: com.voidalliances.core.balance.BalanceConfig = com.voidalliances.core.balance.BalanceConfig.default(),
+    ): Double = config.salvageHold.logisticsBonusPerLevel.coerceAtLeast(0.0) * logisticsLevel(state)
+
+    fun logisticsHoldMultiplier(
+        state: TechTreeState,
+        config: com.voidalliances.core.balance.BalanceConfig = com.voidalliances.core.balance.BalanceConfig.default(),
+    ): Double = config.salvageHold.logisticsMultiplier(logisticsLevel(state))
 
     fun tick(state: TechTreeState, now: Long, worldSeed: Long): TechTreeState =
         advance(state, now, worldSeed)

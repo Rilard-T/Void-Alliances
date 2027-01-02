@@ -215,11 +215,17 @@ class CombatEngine {
         }
         val defenderTroopSurvivors = if (landed) troopSurvivors(defenderGround) else defenderTroops
 
-        val lootedResources = if (isPlanetCaptured) {
-            calculateLoot(setup.planet.resources, attackerShipSurvivors)
+        val lootTrim = if (isPlanetCaptured) {
+            calculateLootTrim(
+                setup.planet.resources,
+                attackerShipSurvivors,
+                setup.attackerTech,
+                setup.balanceConfig
+            )
         } else {
-            Resources()
+            FleetLoadout.SalvageTrimResult(Resources(), truncated = false, capacity = 0.0)
         }
+        val lootedResources = lootTrim.loaded
 
         // Наземная фаза: 4 тактических сектора, привязанных к реальным
         // постройкам планеты, и мягкий ступенчатый урон зданиям (5–40%).
@@ -286,7 +292,8 @@ class CombatEngine {
             orbitalCapture = false,
             flagshipShipType = attackerFlagshipSquadId?.let { id ->
                 attackerSpace.firstOrNull { it.squadId == id }?.shipType
-            }
+            },
+            salvageTruncated = lootTrim.truncated
         )
 
         return BattleResolution(report = report, planet = updatedPlanet)
@@ -610,22 +617,23 @@ class CombatEngine {
     }
 
     /**
-     * Добыча: 30% каждого ресурса, но не больше свободного трюма выживших
-     * кораблей. Если груз не помещается, все ресурсы урезаются пропорционально.
+     * Добыча: 30% каждого ресурса, но не больше трофейного отсека (`salvageCapacity`)
+     * выживших кораблей. При переполнении ресурсы обрезаются пропорционально
+     * с детерминированным округлением.
      */
-    private fun calculateLoot(planetResources: Resources, survivingShips: Map<ShipType, Int>): Resources {
+    private fun calculateLootTrim(
+        planetResources: Resources,
+        survivingShips: Map<ShipType, Int>,
+        attackerTech: com.voidalliances.core.tech.TechTreeState,
+        balanceConfig: com.voidalliances.core.balance.BalanceConfig
+    ): FleetLoadout.SalvageTrimResult {
         val clean = planetResources.nonNegative()
         if (clean.totalUnits <= 0.0) {
-            return Resources()
+            return FleetLoadout.SalvageTrimResult(Resources(), truncated = false, capacity = 0.0)
         }
         val desired = clean * CombatRules.LOOT_FRACTION
-        // Трофейный отсек носителя считается отдельно от ресурсного трюма:
-        // у флагмана его нет, но добыча с захваченной планеты возвращается.
-        val capacity = FleetLoadout.lootCapacity(survivingShips)
-        if (capacity <= 0.0 || desired.totalUnits <= 0.0) return Resources()
-
-        val ratio = if (desired.totalUnits > capacity) capacity / desired.totalUnits else 1.0
-        return (desired * ratio).nonNegative()
+        val capacity = FleetLoadout.salvageCapacity(survivingShips, attackerTech, balanceConfig)
+        return FleetLoadout.trimToSalvageHold(desired, capacity)
     }
 
     private fun turretLevel(planet: Planet): Int =

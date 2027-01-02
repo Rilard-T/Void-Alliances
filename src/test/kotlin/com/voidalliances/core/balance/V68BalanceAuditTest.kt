@@ -118,15 +118,15 @@ class V68BalanceAuditTest {
         assertEquals(600_000L, cfg.events.scannerCooldownMs)
         assertEquals(2, cfg.events.maxActivePerSystem)
         assertEquals(2, EventSpawnRules.MAX_ACTIVE_PER_SYSTEM)
-        assertEquals(Resources(metal = 0.0, gas = 900.0, crystals = 0.0), EventSpawnRules.gasAnomalyReward())
+        assertEquals(Resources(metal = 0.0, gas = 540.0, crystals = 0.0), EventSpawnRules.gasAnomalyReward())
 
         val seeded = GameStateSeed.newGame(now)
         val cache = seeded.anomalies.first { it.type == AnomalyType.ASTEROID_CACHE }
-        assertEquals(Resources(metal = 1_200.0, gas = 600.0, crystals = 200.0), cache.rewardResources)
+        assertEquals(Resources(metal = 480.0, gas = 360.0, crystals = 180.0), cache.rewardResources)
 
-        assertEquals(4_500.0, cfg.pirateCitadels.rewardMetalBase, 1e-9)
-        assertEquals(3_800.0, cfg.pirateCitadels.rewardGasBase, 1e-9)
-        assertEquals(1_800.0, cfg.pirateCitadels.rewardCrystalBase, 1e-9)
+        assertEquals(2_400.0, cfg.pirateCitadels.rewardMetalBase, 1e-9)
+        assertEquals(1_800.0, cfg.pirateCitadels.rewardGasBase, 1e-9)
+        assertEquals(900.0, cfg.pirateCitadels.rewardCrystalBase, 1e-9)
     }
 
     @Test
@@ -134,8 +134,11 @@ class V68BalanceAuditTest {
         val base = GameStateSeed.newGame(now)
         val initialVela = assertNotNull(base.anomalies.firstOrNull { it.systemId == "system_vela_x1" })
         val initialCygni = assertNotNull(base.anomalies.firstOrNull { it.systemId == "system_cygni_psr" })
-        assertEquals(Resources(metal = 5_200.0, gas = 2_600.0, crystals = 1_300.0), initialVela.rewardResources)
-        assertEquals(Resources(metal = 3_800.0, gas = 1_800.0, crystals = 1_000.0), initialCygni.rewardResources)
+        // [V71a] Анти-инфляционная шкала пульсаров (~2.0 ч от HQ 1 пола с бонусом кристаллов ×1.25).
+        assertTrue(initialVela.rewardResources.metal > initialCygni.rewardResources.metal)
+        assertTrue(initialVela.rewardResources.crystals > initialCygni.rewardResources.crystals)
+        assertEquals(Resources(metal = 2_760.0, gas = 2_070.0, crystals = 1_293.0), initialVela.rewardResources)
+        assertEquals(Resources(metal = 2_160.0, gas = 1_620.0, crystals = 1_012.0), initialCygni.rewardResources)
 
         // Очищаем оба пульсара: через 1 час (6 шагов по 10 мин) респавна ещё нет.
         val cleared = base.copy(
@@ -172,8 +175,8 @@ class V68BalanceAuditTest {
 
         assertEquals(velaA, velaB, "Респавн Vela X-1 должен быть детерминированным")
         assertEquals(cygniA, cygniB, "Респавн Cygni-PSR должен быть детерминированным")
-        assertEquals(Resources(metal = 5_200.0, gas = 2_600.0, crystals = 1_300.0), velaA.rewardResources)
-        assertEquals(Resources(metal = 3_800.0, gas = 1_800.0, crystals = 1_000.0), cygniA.rewardResources)
+        assertTrue(velaA.rewardResources.metal >= 2_760.0 && velaA.rewardResources.metal > cygniA.rewardResources.metal)
+        assertTrue(cygniA.rewardResources.metal >= 2_160.0 && cygniA.rewardResources.crystals >= 1_012.0)
         assertTrue(velaA.cosmeticDropChance >= 0.45)
         assertTrue(cygniA.cosmeticDropChance >= 0.45)
     }
@@ -247,7 +250,8 @@ class V68BalanceAuditTest {
     @Test
     fun `cargo route interval, CARGO MK1 hold and commander milestone rewards match V68`() {
         assertEquals(60_000L, BalanceConfig.default().cargoRoutes.minIntervalMs)
-        assertEquals(1_000.0, ShipType(ShipClass.CARGO, ShipTier.MK1).stats.cargoCapacity, 1e-9)
+        // [V71a] Явная таблица трюма CARGO: MK1 = 3000, MK2 = 7500, MK3 = 15000.
+        assertEquals(3_000.0, ShipType(ShipClass.CARGO, ShipTier.MK1).stats.cargoCapacity, 1e-9)
 
         val expectedRewarded = listOf(4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
         expectedRewarded.forEach { level ->

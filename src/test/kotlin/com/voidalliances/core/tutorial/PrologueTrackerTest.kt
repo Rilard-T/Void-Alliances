@@ -166,13 +166,14 @@ class PrologueTrackerTest {
         val afterMine = server.claimPrologueReward("mine_upgrade")
         assertTrue("mine_upgrade" in afterMine.player.claimedPrologueSteps)
         val stock = afterMine.planet("planet_helios")!!.resources
-        assertTrue(stock.metal >= 250.0)
-        assertTrue(stock.gas >= 110.0)
-        assertTrue(stock.crystals >= 50.0)
+        // [V71a] Анти-инфляция пролога (~27%): стартовые 100/50/10 + награда 110/45/30.
+        assertTrue(stock.metal >= 210.0)
+        assertTrue(stock.gas >= 95.0)
+        assertTrue(stock.crystals >= 40.0)
 
         val afterHq = server.claimPrologueReward("hq_upgrade")
         assertEquals(253L, afterHq.player.voidCores)
-        assertTrue(afterHq.planet("planet_helios")!!.resources.metal >= 350.0)
+        assertTrue(afterHq.planet("planet_helios")!!.resources.metal >= 390.0)
     }
 
     @Test

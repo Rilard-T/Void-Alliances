@@ -46,6 +46,9 @@ internal fun RemoteTransportSection(
     cargoSelected: Double,
     cargoCapacity: Double,
     cargoFree: Double,
+    interSystemFuelGas: Double = 0.0,
+    fuelInsufficient: Boolean = false,
+    dualBeaconActive: Boolean = false,
     deadEndActions: @Composable () -> Unit,
 ) {
     VisorText("СНАБЖЕНИЕ / ТРАНСПОРТ", style = VisorType.label, color = VisorColors.VesperaSecondary)
@@ -144,6 +147,15 @@ internal fun RemoteTransportSection(
             maxLines = 2,
         )
     }
+    if (interSystemFuelGas > 0.5) {
+        val beaconTag = if (dualBeaconActive) " (−25% маяки)" else ""
+        VisorText(
+            "Топливо: ${formatAmount(interSystemFuelGas)} GAS$beaconTag",
+            style = VisorType.micro,
+            color = if (fuelInsufficient) VisorColors.Danger else VisorColors.Gas,
+            maxLines = 2,
+        )
+    }
 }
 
 @Composable
@@ -154,6 +166,9 @@ internal fun RemoteDeploySection(
     selectedShips: Map<ShipType, Int>,
     onSelectedShipsChange: (Map<ShipType, Int>) -> Unit,
     eta: Long,
+    interSystemFuelGas: Double = 0.0,
+    fuelInsufficient: Boolean = false,
+    dualBeaconActive: Boolean = false,
     flagshipSection: @Composable () -> Unit,
     deadEndActions: @Composable () -> Unit,
     troopsSection: @Composable () -> Unit,
@@ -198,6 +213,15 @@ internal fun RemoteDeploySection(
         }
     }
     VisorText("ВРЕМЯ ПЕРЕЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
+    if (interSystemFuelGas > 0.5) {
+        val beaconTag = if (dualBeaconActive) " (−25% маяки)" else ""
+        VisorText(
+            "Топливо: ${formatAmount(interSystemFuelGas)} GAS$beaconTag",
+            style = VisorType.micro,
+            color = if (fuelInsufficient) VisorColors.Danger else VisorColors.Gas,
+            maxLines = 2,
+        )
+    }
     troopsSection()
 }
 
@@ -220,6 +244,7 @@ internal fun RemoteFooterBar(
     blockReason: String?,
     samePlanetBlocked: Boolean,
     canLaunch: Boolean,
+    fuelInsufficient: Boolean = false,
     onLaunchMission: (Planet, MissionType, Map<ShipType, Int>, Map<TroopType, Int>, Resources) -> Unit,
 ) {
     Column(
@@ -253,29 +278,47 @@ internal fun RemoteFooterBar(
                 }
             } else {
                 val verdictColor = combatVerdictColor(planetCombatOdds.verdict)
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .background(verdictColor.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
                         .border(0.8.dp, verdictColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    VisorBadge(text = planetCombatOdds.verdict.label, color = verdictColor)
-                    VisorText(
-                        planetCombatOdds.advice,
-                        style = VisorType.micro,
-                        color = VisorColors.TextPrimary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorBadge(text = planetCombatOdds.verdict.label, color = verdictColor)
+                        VisorText(
+                            planetCombatOdds.advice,
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    planetCombatOdds.tacticalHint?.let { hint ->
+                        VisorText(
+                            hint,
+                            style = VisorType.micro,
+                            color = VisorColors.AccentHighlight,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
         if (blockReason != null) {
-            VisorText(blockReason, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+            VisorText(
+                blockReason,
+                style = VisorType.micro,
+                color = if (fuelInsufficient) VisorColors.Danger else VisorColors.VesperaSecondary,
+                maxLines = 2,
+            )
         }
         val launchLabel = when {
             isOwnTarget -> if (tabIndex == 0) "ПЕРЕБРОСКА" else "ТРАНСПОРТ"

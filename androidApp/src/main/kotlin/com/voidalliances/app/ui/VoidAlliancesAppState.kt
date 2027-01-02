@@ -496,6 +496,8 @@ internal class VoidAlliancesAppState(
         if (showBaseSlots) { showBaseSlots = false; return true }
         if (showEmpireOverview) { showEmpireOverview = false; return true }
         if (orbitFlagshipRenameTarget != null) { orbitFlagshipRenameTarget = null; return true }
+        // [V71a] Развёрнутая панель «ОПЕРАЦИИ» закрывается по «Назад» до диалога выхода.
+        if (hudOpsExpanded) { hudOpsExpanded = false; return true }
         // 2) Шторка действий или фокус объекта.
         // [A4] Закрытие панели в `СИСТЕМЕ` возвращает камеру в центр звезды.
         if (currentDrawerOpen) {

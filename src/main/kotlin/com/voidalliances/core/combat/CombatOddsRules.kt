@@ -37,7 +37,9 @@ data class CombatOddsEstimate(
     val verdict: CombatOddsVerdict,
     val advice: String,
     /** [V66a-2] Свежесть разведданных, на которых построен прогноз. */
-    val intelFreshness: ScoutFreshness = ScoutFreshness.FRESH
+    val intelFreshness: ScoutFreshness = ScoutFreshness.FRESH,
+    /** [V71a] Краткая тактическая подсказка по контр-составу (строго `null` без разведки). */
+    val tacticalHint: String? = null
 ) {
     /** [V66a-2] Прогноз без разведки: нужна тактическая разведка. */
     val requiresRecon: Boolean
@@ -67,7 +69,8 @@ object CombatOddsRules {
         attackerShips: Map<ShipType, Int>,
         attackerFaction: Faction,
         attackerTech: TechTreeState = TechTreeState(),
-        defenderTech: TechTreeState = TechTreeState()
+        defenderTech: TechTreeState = TechTreeState(),
+        revealComposition: Boolean = true
     ): CombatOddsEstimate {
         if (anomaly.guardFleet.isEmpty()) {
             val hasAttackers = shipPower(attackerShips, attackerFaction, attackerTech, 1.0) > 0.0
@@ -86,7 +89,8 @@ object CombatOddsRules {
             defenderFaction = anomaly.guardFaction,
             defenderDefenseMultiplier = anomaly.guardDefenseMultiplier,
             attackerTech = attackerTech,
-            defenderTech = defenderTech
+            defenderTech = defenderTech,
+            revealComposition = revealComposition
         )
     }
 
@@ -100,7 +104,8 @@ object CombatOddsRules {
         defenderDefenseMultiplier: Double = 1.0,
         attackerTech: TechTreeState = TechTreeState(),
         defenderTech: TechTreeState = TechTreeState(),
-        orbitalCapture: Boolean = false
+        orbitalCapture: Boolean = false,
+        revealComposition: Boolean = true
     ): CombatOddsEstimate {
         val attackerPower = shipPower(attackerShips, attackerFaction, attackerTech, 1.0)
         val defenderPower = shipPower(defenderShips, defenderFaction, defenderTech, defenderDefenseMultiplier) +
@@ -108,12 +113,18 @@ object CombatOddsRules {
         val ratio = ratioOf(attackerPower, defenderPower)
         val verdict = verdictFor(ratio)
         val advice = adviceFor(verdict)
+        val hint = tacticalCounterHint(
+            defenderShips = defenderShips,
+            intelFreshness = if (revealComposition) ScoutFreshness.FRESH else ScoutFreshness.NONE,
+            revealAllowed = revealComposition
+        )
         return CombatOddsEstimate(
             attackerPower = attackerPower,
             defenderPower = defenderPower,
             ratio = ratio,
             verdict = verdict,
-            advice = advice
+            advice = advice,
+            tacticalHint = hint
         )
     }
 
@@ -170,21 +181,67 @@ object CombatOddsRules {
                 "Не хватает десанта против гарнизона защитника."
             else -> adviceFor(verdict)
         }
+        val hint = tacticalCounterHint(
+            defenderShips = planet.stationedFleet,
+            intelFreshness = scoutFreshness,
+            revealAllowed = scoutFreshness != ScoutFreshness.NONE
+        )
         val estimate = CombatOddsEstimate(
             attackerPower = attackerPower,
             defenderPower = defenderPower,
             ratio = ratio,
             verdict = verdict,
-            advice = advice
+            advice = advice,
+            tacticalHint = hint
         )
         return applyScoutIntel(estimate, scoutFreshness)
     }
 
     /**
+     * [V71a] Короткая тактическая подсказка по контр-матрице (`×1.45`) для
+     * разведанной цели с явным перекосом состава. Строго без спойлеров:
+     * при `NONE` или скрытой охране всегда возвращает `null`.
+     */
+    fun tacticalCounterHint(
+        defenderShips: Map<ShipType, Int>,
+        intelFreshness: ScoutFreshness,
+        revealAllowed: Boolean = true
+    ): String? {
+        if (!revealAllowed || intelFreshness == ScoutFreshness.NONE) return null
+        val countsByHull = linkedMapOf<ShipClass, Int>()
+        defenderShips.forEach { (ship, count) ->
+            if (count > 0 && ship.hull != ShipClass.CARGO) {
+                countsByHull[ship.hull] = (countsByHull[ship.hull] ?: 0) + count
+            }
+        }
+        val total = countsByHull.values.sum()
+        if (total <= 0) return null
+        val bombers = countsByHull[ShipClass.BOMBER] ?: 0
+        val fighters = countsByHull[ShipClass.FIGHTER] ?: 0
+        val interceptors = countsByHull[ShipClass.INTERCEPTOR] ?: 0
+        val carriers = countsByHull[ShipClass.CARRIER] ?: 0
+        val bomberShare = bombers.toDouble() / total
+        val fighterShare = fighters.toDouble() / total
+        val interceptorShare = interceptors.toDouble() / total
+        val carrierShare = carriers.toDouble() / total
+        return when {
+            bombers >= 1 && bomberShare >= 0.35 ->
+                "У цели бомбардировщики — прикройте флагман истребителями (×1.45)"
+            fighters >= 2 && fighterShare >= 0.45 ->
+                "У цели много истребителей — перехватчики получат контр-бонус ×1.45"
+            interceptors >= 2 && interceptorShare >= 0.45 ->
+                "У цели перехватчики — держите строй вокруг носителя-флагмана (×1.45)"
+            carriers >= 1 && carrierShare >= 0.35 ->
+                "У цели тяжёлый носитель — добавьте бомбардировщики для прорыва (×1.45)"
+            else -> null
+        }
+    }
+
+    /**
      * [V66a-2] Учитывает свежесть разведки в готовом прогнозе боя.
      *
-     * При [ScoutFreshness.NONE] прогноз явно требует разведку, при устаревших
-     * данных добавляет предупреждение. Существующие вызовы не меняются.
+     * При [ScoutFreshness.NONE] прогноз явно требует разведку и очищает
+     * тактическую подсказку, исключая спойлеры о скрытом составе.
      */
     fun applyScoutIntel(
         estimate: CombatOddsEstimate,
@@ -192,7 +249,8 @@ object CombatOddsRules {
     ): CombatOddsEstimate = when (freshness) {
         ScoutFreshness.NONE -> estimate.copy(
             intelFreshness = ScoutFreshness.NONE,
-            advice = "Нужна разведка: точный состав обороны неизвестен. Отправьте разведку на планету."
+            advice = "Нужна разведка: точный состав обороны неизвестен. Отправьте разведку на планету.",
+            tacticalHint = null
         )
         ScoutFreshness.STALE -> estimate.copy(
             intelFreshness = ScoutFreshness.STALE,

@@ -235,6 +235,7 @@ internal fun SystemHudSection(
                             claimedCount = v41Prologue.claimedCount,
                             total = v41Prologue.total,
                             hasClaimable = v41Prologue.hasClaimable,
+                            doneCount = v41Prologue.doneCount,
                             tune = hudState.hudTunerConfig.prologueChip,
                             onClick = callbacks.onOpenPrologue,
                             target = TunerTarget.PROLOGUE_CHIP,

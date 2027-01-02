@@ -29,17 +29,11 @@ data class DailyClaimResult(
  */
 object DailyContracts {
 
-    /** Сколько часов профильной добычи империи закладывается в награду задачи. */
-    private const val REWARD_INCOME_HOURS = 2.0
-
-    /** Сколько часов профильной добычи империи закладывается в дневной бонус серии. */
-    private const val SERIES_REWARD_INCOME_HOURS = 3.0
-
     /** Потолок масштабирования относительно базовой награды по HQ (без инфляции). */
-    private const val MAX_REWARD_SCALE = 40.0
+    private const val MAX_REWARD_SCALE = 25.0
 
     /** Абсолютный потолок награды по одному ресурсу за одну задачу. */
-    private const val MAX_REWARD_PER_RESOURCE = 250_000.0
+    private const val MAX_REWARD_PER_RESOURCE = 120_000.0
 
     /** Номер текущих UTC-суток для метки времени [nowMs]. */
     fun dayIndexFor(nowMs: Long, config: BalanceConfig = BalanceConfig()): Long {
@@ -76,7 +70,9 @@ object DailyContracts {
         val selectedKinds = shuffled.take(taskCount)
 
         val hqMult = Contracts.hqVolumeMultiplier(hqLevel)
-        val hourlyIncome = empireHourlyIncome(state, config)
+        val hourlyIncome = Economy.referenceHourlyIncome(state, config)
+        val taskHours = config.rewardScaling.dailyTaskHours
+        val seriesHours = config.rewardScaling.dailySeriesHours
         val draftTargets = selectedKinds.associateWith { kind -> targetFor(kind, hqLevel, rng) }
 
         // Награду в VC получают наиболее объёмные задачи дня (по умолчанию 2 из 4).
@@ -90,9 +86,9 @@ object DailyContracts {
             val target = draftTargets[kind] ?: 1
             val variance = 0.90 + rng.nextInt(0, 26) / 100.0
             val reward = Resources(
-                metal = scaledReward(rules.taskBaseMetal, hqMult, variance, hourlyIncome.metal, REWARD_INCOME_HOURS),
-                gas = scaledReward(rules.taskBaseGas, hqMult, variance, hourlyIncome.gas, REWARD_INCOME_HOURS),
-                crystals = scaledReward(rules.taskBaseCrystals, hqMult, variance, hourlyIncome.crystals, REWARD_INCOME_HOURS)
+                metal = scaledReward(rules.taskBaseMetal, hqMult, variance, hourlyIncome.metal, taskHours),
+                gas = scaledReward(rules.taskBaseGas, hqMult, variance, hourlyIncome.gas, taskHours),
+                crystals = scaledReward(rules.taskBaseCrystals, hqMult, variance, hourlyIncome.crystals, taskHours)
             )
             val rewardVc = if (kind in vcKinds) rules.taskVoidCores.coerceAtLeast(0) else 0
             DailyTask(
@@ -109,9 +105,9 @@ object DailyContracts {
         }
 
         val seriesResources = Resources(
-            metal = scaledReward(rules.seriesBonusMetal, hqMult, 1.0, hourlyIncome.metal, SERIES_REWARD_INCOME_HOURS),
-            gas = scaledReward(rules.seriesBonusGas, hqMult, 1.0, hourlyIncome.gas, SERIES_REWARD_INCOME_HOURS),
-            crystals = scaledReward(rules.seriesBonusCrystals, hqMult, 1.0, hourlyIncome.crystals, SERIES_REWARD_INCOME_HOURS)
+            metal = scaledReward(rules.seriesBonusMetal, hqMult, 1.0, hourlyIncome.metal, seriesHours),
+            gas = scaledReward(rules.seriesBonusGas, hqMult, 1.0, hourlyIncome.gas, seriesHours),
+            crystals = scaledReward(rules.seriesBonusCrystals, hqMult, 1.0, hourlyIncome.crystals, seriesHours)
         )
         val threshold = rules.seriesThreshold.coerceIn(1, tasks.size)
 

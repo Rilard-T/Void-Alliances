@@ -8,6 +8,7 @@ import com.voidalliances.core.combat.BattleSetup
 import com.voidalliances.core.combat.CombatEngine
 import com.voidalliances.core.economy.Economy
 import com.voidalliances.core.fleet.CargoRouteOps
+import com.voidalliances.core.fleet.FleetLoadout
 import com.voidalliances.core.fleet.FlagshipOps
 import com.voidalliances.core.fleet.FlagshipVeterancy
 import com.voidalliances.core.model.AnomalyType
@@ -434,22 +435,32 @@ internal class MissionResolutionResolver(
                 defenderFaction = Faction.PIRATES,
                 seed = seed,
                 damageRules = balanceConfig.battleDamage,
-                operationKind = BattleOperationKind.PIRATE_RAID
+                operationKind = BattleOperationKind.PIRATE_RAID,
+                attackerTech = state.techTree,
+                balanceConfig = balanceConfig
             )
         )
         var report = resolution.report
         val wonCitadel = report.winnerId == state.player.id
+        var citadelReturnCargo = orbitMission.cargo
         if (wonCitadel) {
             val rawLoot = citadel.rewardResources
-            report = report.copy(
-                lootedResources = rawLoot,
-                rewardVoidCores = citadel.rewardVc.coerceAtLeast(0L)
+            val salvageCap = FleetLoadout.salvageCapacity(
+                report.survivingAttackerShips,
+                state.techTree,
+                balanceConfig
             )
-            // Трофеи идут на планету-источник сразу: их нельзя
-            // потерять на обратном пути.
-            planets[orbitMission.originPlanetId]?.let { origin ->
-                planets[origin.id] = origin.copy(resources = origin.resources + rawLoot)
-            }
+            val availableHold = (salvageCap - orbitMission.cargo.totalUnits).coerceAtLeast(0.0)
+            val trim = FleetLoadout.trimToSalvageHold(rawLoot, availableHold)
+            val loadedLoot = trim.loaded
+            citadelReturnCargo = orbitMission.cargo + loadedLoot
+            report = report.copy(
+                lootedResources = loadedLoot,
+                rewardVoidCores = citadel.rewardVc.coerceAtLeast(0L),
+                salvageTruncated = trim.truncated
+            )
+            // VC и опыт начисляются на 100% сразу; физические MTL/GAS/CRY
+            // едут домой в трофейном отсеке (`cargoReturn`).
             scratch.player = scratch.player.copy(
                 voidCores = scratch.player.voidCores + citadel.rewardVc.coerceAtLeast(0L)
             )
@@ -464,12 +475,26 @@ internal class MissionResolutionResolver(
             scratch.completedOperations++
             awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
             awardCommanderXp(scratch, CommanderXpSource.BATTLE_VICTORY, now)
+            val citadelLootParts = buildList {
+                if (loadedLoot.metal > 0.5) add("+${loadedLoot.metal.toLong()} MTL")
+                if (loadedLoot.gas > 0.5) add("+${loadedLoot.gas.toLong()} GAS")
+                if (loadedLoot.crystals > 0.5) add("+${loadedLoot.crystals.toLong()} CRY")
+            }
+            val citadelDetail = buildList {
+                add("ПОБЕДА")
+                if (citadelLootParts.isNotEmpty()) {
+                    add("НА БОРТУ: ${citadelLootParts.joinToString(" · ")}")
+                }
+                if (trim.truncated) add("ОТСЕК ЗАПОЛНЕН")
+                if (citadel.rewardVc > 0L) add("+${citadel.rewardVc} VC")
+                if (citadel.bonusFlagshipXp > 0) add("+${citadel.bonusFlagshipXp} XP")
+            }.joinToString(" · ")
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
                 timestamp = now,
                 kind = EmpireEventKind.ANOMALY_RAIDED,
                 title = "ЦИТАДЕЛЬ ВЗЯТА: ${citadel.name.uppercase()}",
-                detail = "ПОБЕДА · +${rawLoot.metal.toInt()} MTL · +${rawLoot.crystals.toInt()} CRY · +${citadel.rewardVc} VC · +${citadel.bonusFlagshipXp} XP",
+                detail = citadelDetail,
                 planetId = orbitMission.originPlanetId,
                 battleId = report.battleId
             )
@@ -517,7 +542,8 @@ internal class MissionResolutionResolver(
             report.survivingAttackerShips,
             report.survivingAttackerTroops,
             null,
-            targetOrbit = 0
+            targetOrbit = 0,
+            cargoReturn = citadelReturnCargo
         )
     }
 
@@ -546,10 +572,11 @@ internal class MissionResolutionResolver(
             return
         }
 
-        // Мирный сигнал (без охраны): без боя, VC и опыт начисляются сразу,
-        // а физические ресурсы MTL / GAS / CRY едут домой в трофейном трюме.
+        // Мирный сигнал (без охраны): без боя, VC и опыт начисляются сразу на 100%,
+        // а физические ресурсы MTL / GAS / CRY ограничиваются сверху `salvageCapacity`
+        // и едут домой в трофейном отсеке.
         if (targetAnomaly.isPeaceful) {
-            val peacefulLoot = FlagshipVeterancy.lootResources(
+            val rawPeacefulLoot = FlagshipVeterancy.lootResources(
                 targetAnomaly.rewardResources,
                 FlagshipVeterancy.lootMultiplier(
                     state,
@@ -558,6 +585,14 @@ internal class MissionResolutionResolver(
                     balanceConfig.flagshipVeteran
                 )
             )
+            val salvageCap = FleetLoadout.salvageCapacity(
+                orbitMission.ships,
+                state.techTree,
+                balanceConfig
+            )
+            val availableHold = (salvageCap - orbitMission.cargo.totalUnits).coerceAtLeast(0.0)
+            val trim = FleetLoadout.trimToSalvageHold(rawPeacefulLoot, availableHold)
+            val peacefulLoot = trim.loaded
             scratch.player = scratch.player.copy(
                 voidCores = scratch.player.voidCores + targetAnomaly.guaranteedVoidCores
             )
@@ -577,6 +612,7 @@ internal class MissionResolutionResolver(
                 if (peacefulLootParts.isNotEmpty()) {
                     add("НА БОРТУ: ${peacefulLootParts.joinToString(" · ")}")
                 }
+                if (trim.truncated) add("ОТСЕК ЗАПОЛНЕН")
                 if (targetAnomaly.guaranteedVoidCores > 0L) {
                     add("+${targetAnomaly.guaranteedVoidCores} VC ПОЛУЧЕНО")
                 }
@@ -619,15 +655,17 @@ internal class MissionResolutionResolver(
                 seed = seed,
                 defenderDefenseMultiplier = targetAnomaly.guardDefenseMultiplier.coerceAtLeast(0.1),
                 damageRules = balanceConfig.battleDamage,
-                operationKind = BattleOperationKind.ANOMALY_BATTLE
+                operationKind = BattleOperationKind.ANOMALY_BATTLE,
+                attackerTech = state.techTree,
+                balanceConfig = balanceConfig
             )
         )
         val rawReport = resolution.report
         val wonAnomaly = rawReport.winnerId == state.player.id
-        // [V63e] Единый расчёт реально начисленных трофеев (с ветеранским
-        // модификатором флагмана) используется в BattleReport, начислении
-        // на склад и в записи ЖУРНАЛА СОБЫТИЙ — цифры строго совпадают.
-        val combatLoot = if (wonAnomaly) {
+        // [V63e/V71a] Единый расчёт реально погружённых трофеев (с ветеранским
+        // модификатором флагмана и лимитом `salvageCapacity` выживших кораблей):
+        // BattleReport, cargoReturn и ЖУРНАЛ СОБЫТИЙ строго совпадают.
+        val rawCombatLoot = if (wonAnomaly) {
             FlagshipVeterancy.lootResources(
                 targetAnomaly.rewardResources,
                 FlagshipVeterancy.lootMultiplier(
@@ -640,10 +678,23 @@ internal class MissionResolutionResolver(
         } else {
             Resources()
         }
+        val combatTrim = if (wonAnomaly) {
+            val salvageCap = FleetLoadout.salvageCapacity(
+                rawReport.survivingAttackerShips,
+                state.techTree,
+                balanceConfig
+            )
+            val availableHold = (salvageCap - orbitMission.cargo.totalUnits).coerceAtLeast(0.0)
+            FleetLoadout.trimToSalvageHold(rawCombatLoot, availableHold)
+        } else {
+            FleetLoadout.SalvageTrimResult(Resources.ZERO, truncated = false, capacity = 0.0)
+        }
+        val combatLoot = combatTrim.loaded
         var report = if (wonAnomaly) {
             rawReport.copy(
                 lootedResources = combatLoot,
-                rewardVoidCores = targetAnomaly.guaranteedVoidCores
+                rewardVoidCores = targetAnomaly.guaranteedVoidCores,
+                salvageTruncated = combatTrim.truncated
             )
         } else {
             rawReport
@@ -713,6 +764,7 @@ internal class MissionResolutionResolver(
                 if (lootResourceParts.isNotEmpty()) {
                     add("НА БОРТУ: ${lootResourceParts.joinToString(" · ")}")
                 }
+                if (combatTrim.truncated) add("ОТСЕК ЗАПОЛНЕН")
                 if (targetAnomaly.guaranteedVoidCores > 0L) add("+${targetAnomaly.guaranteedVoidCores} VC")
             }
             scratch.empireEventsToAdd += EmpireEvent(
@@ -1008,9 +1060,11 @@ internal class MissionResolutionResolver(
             // погрузка обратного груза с B с тем же резервом склада.
             var returnLoad = Resources.ZERO
             if (autoRoute != null && autoRoute.returnRequestedCargo.totalUnits > Resources.EPSILON) {
-                val capacity = orbitMission.ships.entries.sumOf { (ship, count) ->
-                    ship.stats.cargoCapacity * count
-                }
+                val capacity = FleetLoadout.cargoCapacity(
+                    orbitMission.ships,
+                    state.techTree,
+                    scratch.balanceConfig
+                )
                 returnLoad = CargoRouteOps.loadReturnFor(
                     route = autoRoute,
                     stock = delivered.resources,
@@ -1112,7 +1166,9 @@ internal class MissionResolutionResolver(
                     1.0
                 },
                 damageRules = balanceConfig.battleDamage,
-                operationKind = BattleOperationKind.COLONY_ASSAULT
+                operationKind = BattleOperationKind.COLONY_ASSAULT,
+                attackerTech = state.techTree,
+                balanceConfig = balanceConfig
             )
         )
         val rawReport = resolution.report

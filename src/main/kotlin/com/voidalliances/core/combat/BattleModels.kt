@@ -50,6 +50,10 @@ data class BattleSetup(
         com.voidalliances.core.balance.BalanceConfig.BattleDamageRules(),
     /** Тип операции для чистой шапки отчёта. */
     val operationKind: BattleOperationKind = BattleOperationKind.COLONY_ASSAULT,
+    /** [V71a] Технологии атакующего для расчёта трофейного отсека (`Логистика +15%/ур.`). */
+    val attackerTech: com.voidalliances.core.tech.TechTreeState = com.voidalliances.core.tech.TechTreeState(),
+    /** [V71a] Конфиг баланса для явной таблицы трофейного отсека. */
+    val balanceConfig: com.voidalliances.core.balance.BalanceConfig = com.voidalliances.core.balance.BalanceConfig.default(),
 ) {
     /**
      * Силы защитника, собранные из планеты. Единственный источник истины для боя,
@@ -203,7 +207,9 @@ data class BattleReport(
     /** Мягкий урон зданиям планеты по итогам штурма. */
     val buildingDamage: List<BuildingDamageReport> = emptyList(),
     /** Строка о судьбе флагмана: аварийный варп, ремонт или целостность. */
-    val flagshipFate: String = ""
+    val flagshipFate: String = "",
+    /** [V71a] `true`, если часть физических трофеев не влезла в трофейный отсек. */
+    val salvageTruncated: Boolean = false
 ) {
     /** Упаковка в объект, который клиент кладёт в проигрыватель 3D-сцены. */
     fun toReplay(): BattleReplay {

@@ -336,7 +336,7 @@ object CargoRouteOps {
                 current = replaceRoute(current, fresh.copy(pausedReason = PAUSE_NO_SHIP))
                 continue
             }
-            val capacity = FleetLoadout.cargoCapacity(cargoShips)
+            val capacity = FleetLoadout.cargoCapacity(cargoShips, current.techTree, current.balanceConfig)
             val load = loadFor(fresh, from.resources, capacity, Economy.storageCapacity(from))
             if (load.totalUnits <= Resources.EPSILON) {
                 current = replaceRoute(current, fresh.copy(pausedReason = PAUSE_LOW_STOCK))

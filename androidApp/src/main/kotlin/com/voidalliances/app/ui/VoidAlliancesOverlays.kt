@@ -75,10 +75,9 @@ internal fun BoxScope.VoidAlliancesOverlays(
         exit = fadeOut(tween(200)),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(bottom = 54.dp)
-            // [V27-13] Тост отказов выше модального слоя (40f): раньше
-            // отказ из «ФЛОТА», верфи или контрактов уходил под
-            // модалку и выглядел как молчаливое нажатие.
+            .padding(bottom = 62.dp)
+            // [V27-13/V71a] Тост ошибок и выгрузки трофеев строго выше модального слоя (40f)
+            // и баннера «БОЙ ЗАВЕРШЁН» (22f), и вынесен в нижнюю зону над доком.
             .zIndex(42f),
     ) {
         if (activeError != null) {
@@ -88,9 +87,10 @@ internal fun BoxScope.VoidAlliancesOverlays(
                 prefix = "ОШИБКА",
             )
         } else if (activeNotice != null) {
-            // [V70b] Информационные уведомления (включая награды мирной разведки)
-            // идут спокойным акцентом без красного префикса «ОШИБКА · ».
-            val noticeTone = if (activeNotice.contains("+")) {
+            // [V70b/V71a] Тост выгрузки трофеев получает явный акцент «ТРОФЕИ»,
+            // остальные информационные уведомления идут спокойным акцентом без «ОШИБКА · ».
+            val isTrophyDelivery = activeNotice.startsWith("Трофеи выгружены")
+            val noticeTone = if (isTrophyDelivery || activeNotice.contains("+")) {
                 VisorColors.Gas
             } else {
                 VisorColors.AccentPrimary
@@ -98,7 +98,7 @@ internal fun BoxScope.VoidAlliancesOverlays(
             VisorToast(
                 message = activeNotice,
                 tone = noticeTone,
-                prefix = "",
+                prefix = if (isTrophyDelivery) "ТРОФЕИ" else "",
             )
         }
     }

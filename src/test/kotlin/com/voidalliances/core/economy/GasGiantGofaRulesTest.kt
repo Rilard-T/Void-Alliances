@@ -166,10 +166,10 @@ class GasGiantGofaRulesTest {
             assertTrue(anomaly.rewardResources.gas > 0.0, "Газовая аномалия даёт разовый пакет GAS")
             assertTrue(anomaly.isPeaceful, "Газовая экспедиция — мирный сигнал без боя")
         }
-        // Никаких складов/перевозок: награда — прямой пакет GAS.
+        // [V71a] Никаких складов/перевозок: награда — прямой пакет GAS (~0.4 ч от HQ 1 пола).
         assertEquals(
             EventSpawnRules.gasAnomalyReward(),
-            Resources(metal = 0.0, gas = 900.0, crystals = 0.0),
+            Resources(metal = 0.0, gas = 540.0, crystals = 0.0),
             "Пакет GAS должен быть фиксированным и детерминированным"
         )
     }

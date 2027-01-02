@@ -524,7 +524,22 @@ object EventSpawnRules {
     fun gasAnomalyChance(starClass: com.voidalliances.core.model.StarClass, gasGiantsInSystem: Int): Double =
         com.voidalliances.core.model.GalaxyRules.gasAnomalyChance(starClass, gasGiantsInSystem)
 
-    /** Награда газовой аномалии: разовый пакет GAS без складов и перевозок. */
-    fun gasAnomalyReward(): com.voidalliances.core.model.Resources =
-        com.voidalliances.core.model.Resources(metal = 0.0, gas = 900.0, crystals = 0.0)
+    /**
+     * [V71a] Награда газовой аномалии (~0.4 ч базовой часовой выработки GAS с полом HQ 1,
+     * концентрированная в чистом GAS без MTL/CRY).
+     */
+    fun gasAnomalyReward(
+        referenceHourly: com.voidalliances.core.model.Resources = com.voidalliances.core.model.Resources(
+            metal = 1_200.0,
+            gas = 900.0,
+            crystals = 450.0
+        ),
+        config: com.voidalliances.core.balance.BalanceConfig = com.voidalliances.core.balance.BalanceConfig.default(),
+    ): com.voidalliances.core.model.Resources {
+        val gas = kotlin.math.floor(
+            referenceHourly.gas.coerceAtLeast(config.rewardScaling.hq1FloorGas) *
+                config.rewardScaling.peacefulAnomalyHours * 1.5
+        ).coerceIn(180.0, config.rewardScaling.maxAnomalyGas)
+        return com.voidalliances.core.model.Resources(metal = 0.0, gas = gas, crystals = 0.0)
+    }
 }

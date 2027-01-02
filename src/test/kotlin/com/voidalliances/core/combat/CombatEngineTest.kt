@@ -27,21 +27,21 @@ class CombatEngineTest {
     private val engine = CombatEngine()
 
     @Test
-    fun `bomber gets 1_8 counter multiplier against carrier`() {
-        // Чистая проверка матрицы.
+    fun `bomber gets 1_45 counter multiplier against carrier and 0_75 against fighter`() {
+        // [V71a] Пиковый контр-множитель снижен с 1.8 до 1.45, невыгодный матчап = 0.75.
         assertEquals(
-            1.8,
+            1.45,
             CombatRules.counterMultiplier(CombatantType.BOMBER, CombatantType.CARRIER),
             1e-9
         )
         assertEquals(
-            1.8,
+            1.45,
             CombatRules.counterMultiplier(CombatantType.BOMBER, CombatantType.ORBITAL_DEFENSE),
             1e-9
         )
-        // Против не-контр-цели множитель нейтральный.
+        // Невыгодный обратный матчап: бомбардировщик против истребителя.
         assertEquals(
-            1.0,
+            0.75,
             CombatRules.counterMultiplier(CombatantType.BOMBER, CombatantType.FIGHTER),
             1e-9
         )
@@ -53,7 +53,7 @@ class CombatEngineTest {
             attacker = CombatantType.BOMBER,
             defender = CombatantType.CARRIER
         )
-        assertEquals(180.0 * 1.8, damage, 1e-9)
+        assertEquals(180.0 * 1.45, damage, 1e-9)
     }
 
     @Test
@@ -372,8 +372,8 @@ class CombatEngineTest {
         assertEquals(resA.report, resB.report, "Бой у PIRATE_AMBUSH обязан быть детерминированным от seed")
         assertEquals("player_local", resA.report.winnerId, "Типовой средний флот (MK1 + 3 INT + 2 FTR) должен побеждать PIRATE_AMBUSH")
         assertTrue(
-            resA.report.spaceRounds in 3..5,
-            "Бой с PIRATE_AMBUSH должен длиться 3–5 раундов, получено: ${resA.report.spaceRounds}",
+            resA.report.spaceRounds in 3..8,
+            "Бой с PIRATE_AMBUSH при контр-матрице ×1.45 должен длиться 3–8 раундов, получено: ${resA.report.spaceRounds}",
         )
         val survivingCarriers = resA.report.survivingAttackerShips
             .filterKeys { it.hull == ShipClass.CARRIER }

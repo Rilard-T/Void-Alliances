@@ -256,9 +256,17 @@ fun StarSystem3DView(
             glView?.wakeRender(BASE_TRANSITION_TAIL_MS)
         }
     }
-    // [V70d] Смена слота/шторки/сдвига/косметики на БАЗЕ мгновенно возвращает 60 FPS на время реакции.
+    // [V70d/V71a] Смена слота/шторки/сдвига/биома на БАЗЕ мгновенно возвращает 60 FPS на время реакции,
+    // но 1-секундный тик ресурсов `Planet.resources` НЕ сбрасывает `isStaticBaseIdle()` — в покое честные 30 FPS.
     val baseVisualInit = remember { booleanArrayOf(false) }
-    LaunchedEffect(basePinsVisible, baseScreenShiftNdc, basePlanetOverride) {
+    val basePlanetVisualKey = basePlanetOverride?.let { p ->
+        Triple(
+            p.id,
+            p.biome,
+            p.slots.map { s -> Triple(s.slotId, s.type, s.level) },
+        )
+    }
+    LaunchedEffect(basePinsVisible, baseScreenShiftNdc, basePlanetVisualKey) {
         if (!baseVisualInit[0]) {
             baseVisualInit[0] = true
             return@LaunchedEffect

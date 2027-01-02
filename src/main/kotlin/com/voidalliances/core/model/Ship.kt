@@ -23,11 +23,12 @@ enum class ShipClass(val displayName: String) {
 enum class ShipTier(
     val combatMultiplier: Double,
     val speedMultiplier: Double,
-    val costMultiplier: Double
+    val costMultiplier: Double,
+    val buildTimeMultiplier: Double = costMultiplier
 ) {
-    MK1(1.0, 1.0, 1.0),
-    MK2(1.9, 1.1, 2.4),
-    MK3(3.4, 1.2, 5.5)
+    MK1(1.0, 1.0, 1.0, 1.0),
+    MK2(1.9, 1.1, 3.0, 2.4),
+    MK3(3.4, 1.2, 7.8, 5.5)
 }
 
 /**
@@ -102,13 +103,13 @@ data class ShipType(
  */
 object ShipCatalog {
     private val baseStats: Map<ShipClass, ShipStats> = mapOf(
-        ShipClass.INTERCEPTOR to ShipStats(hp = 120.0, shield = 80.0, damage = 55.0, speed = 1150.0, cargoCapacity = 20.0, troopCapacity = 0.0),
-        ShipClass.FIGHTER to ShipStats(hp = 220.0, shield = 120.0, damage = 90.0, speed = 620.0, cargoCapacity = 50.0, troopCapacity = 0.0),
-        ShipClass.BOMBER to ShipStats(hp = 360.0, shield = 140.0, damage = 180.0, speed = 520.0, cargoCapacity = 40.0, troopCapacity = 0.0),
-        // [QA-12] Носитель — ангар эскорта и десантный отсек, БЕЗ ресурсного
-        // трюма: MTL/GAS/CRY возит только транспорт (`CARGO`).
+        // [QA-12 / V71a] Обычный грузовой трюм для логистики колоний есть ТОЛЬКО у CARGO;
+        // у носителя и всего боевого эскорта `cargoCapacity == 0.0` (трофеи везёт salvageHold).
+        ShipClass.INTERCEPTOR to ShipStats(hp = 120.0, shield = 80.0, damage = 55.0, speed = 1150.0, cargoCapacity = 0.0, troopCapacity = 0.0),
+        ShipClass.FIGHTER to ShipStats(hp = 220.0, shield = 120.0, damage = 90.0, speed = 620.0, cargoCapacity = 0.0, troopCapacity = 0.0),
+        ShipClass.BOMBER to ShipStats(hp = 360.0, shield = 140.0, damage = 180.0, speed = 520.0, cargoCapacity = 0.0, troopCapacity = 0.0),
         ShipClass.CARRIER to ShipStats(hp = 900.0, shield = 400.0, damage = 60.0, speed = 380.0, cargoCapacity = 0.0, troopCapacity = 100.0),
-        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 1_000.0, troopCapacity = 0.0)
+        ShipClass.CARGO to ShipStats(hp = 300.0, shield = 90.0, damage = 5.0, speed = 420.0, cargoCapacity = 3_000.0, troopCapacity = 0.0)
     )
 
     /** Стоимость одного корабля MK1; для MK2/MK3 умножается на tier.costMultiplier. */
@@ -131,12 +132,17 @@ object ShipCatalog {
 
     fun stats(hull: ShipClass, tier: ShipTier): ShipStats {
         val base = baseStats.getValue(hull)
+        val explicitCargo = if (hull == ShipClass.CARGO) {
+            com.voidalliances.core.balance.BalanceConfig.SalvageHoldRules().cargoHoldFor(tier)
+        } else {
+            0.0
+        }
         return ShipStats(
             hp = base.hp * tier.combatMultiplier,
             shield = base.shield * tier.combatMultiplier,
             damage = base.damage * tier.combatMultiplier,
             speed = base.speed * tier.speedMultiplier,
-            cargoCapacity = base.cargoCapacity * tier.combatMultiplier,
+            cargoCapacity = explicitCargo,
             troopCapacity = base.troopCapacity * tier.combatMultiplier
         )
     }
@@ -145,7 +151,7 @@ object ShipCatalog {
         baseCost.getValue(hull) * tier.costMultiplier
 
     fun buildSeconds(hull: ShipClass, tier: ShipTier): Long =
-        (baseBuildSeconds.getValue(hull) * tier.costMultiplier).toLong().coerceAtLeast(1L)
+        (baseBuildSeconds.getValue(hull) * tier.buildTimeMultiplier).toLong().coerceAtLeast(1L)
 }
 
 /**

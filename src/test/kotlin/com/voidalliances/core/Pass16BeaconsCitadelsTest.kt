@@ -305,12 +305,19 @@ class Pass16BeaconsCitadelsTest {
         )
         assertTrue(launched.fleets.any { it.targetCitadelId == citadel.id })
         // Честный таймер от дистанции и скорости: цитадель в межзвёздье,
-        // полёт занимает ~15 минут; тики по 10 минут: прибытие на орбиту, затем исход.
+        // полёт туда + орбита + возврат домой (трофеи выгружаются при посадке).
         clock = now + 10L * 60_000L
         server.getPlayerState()
         clock = now + 20L * 60_000L
         server.getPlayerState()
         clock = now + 30L * 60_000L
+        val mid = server.getPlayerState()
+        val returning = mid.fleets.firstOrNull { it.targetCitadelId == citadel.id }
+        if (returning != null) {
+            clock = maxOf(clock, returning.arrivalTime + 1_000L)
+        } else {
+            clock = now + 45L * 60_000L
+        }
         val resolved = server.getPlayerState()
 
         assertTrue(resolved.pirateCitadels.none { it.id == citadel.id })

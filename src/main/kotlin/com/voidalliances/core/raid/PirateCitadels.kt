@@ -66,7 +66,18 @@ object PirateCitadelOps {
                     (rng.nextDouble() * ttlSpan).roundToLong()
                 val expiresAt = k * window + ttl
                 if (expiresAt <= now) return@repeat
-                val scale = 0.7 + tier * 0.45
+                val tierFactor = when (tier) {
+                    1 -> 0.85
+                    2 -> 1.05
+                    else -> 1.30
+                }
+                val hourly = com.voidalliances.core.economy.Economy.referenceHourlyIncome(state)
+                val scaled = com.voidalliances.core.economy.Economy.scaledAnomalyReward(
+                    hours = state.balanceConfig.rewardScaling.pulsarCitadelHours * tierFactor,
+                    referenceHourly = hourly,
+                    config = state.balanceConfig,
+                    crystalWeight = 1.25
+                )
                 generated += (k * 100L + index) to PirateCitadel(
                     id = "cit_${k}_$index",
                     name = nameFor(tier),
@@ -76,9 +87,9 @@ object PirateCitadelOps {
                     discoveredByPlayer = false,
                     expiresAtMs = expiresAt,
                     cleared = false,
-                    rewardMetal = Math.floor(rules.rewardMetalBase * scale),
-                    rewardGas = Math.floor(rules.rewardGasBase * scale),
-                    rewardCrystal = Math.floor(rules.rewardCrystalBase * scale),
+                    rewardMetal = maxOf(Math.floor(rules.rewardMetalBase * tierFactor), scaled.metal),
+                    rewardGas = maxOf(Math.floor(rules.rewardGasBase * tierFactor), scaled.gas),
+                    rewardCrystal = maxOf(Math.floor(rules.rewardCrystalBase * tierFactor), scaled.crystals),
                     rewardVc = (rules.rewardVcBase + tier).coerceAtMost(rules.rewardVcCap.coerceAtLeast(0L)),
                     bonusFlagshipXp = rules.flagshipXpBonus.coerceAtLeast(0) + tier * 10
                 )

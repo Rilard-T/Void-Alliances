@@ -33,33 +33,31 @@ class FleetLoadoutTest {
     @Test
     fun `troop capacity sums carrier slots only while cargo carries resources`() {
         // По правилам GoFA десант перевозит только авианосец (CARRIER MK1 = 100 мест),
-        // транспорт (CARGO) отвечает только за грузы (troopCapacity = 0, cargoCapacity = 1000).
+        // транспорт (CARGO MK1) отвечает только за грузы (troopCapacity = 0, cargoCapacity = 3000).
         val ships = mapOf(carrier to 1, cargo to 1, fighter to 3)
         assertEquals(100.0, FleetLoadout.troopCapacity(ships))
         assertEquals(0.0, FleetLoadout.troopCapacity(mapOf(cargo to 2)))
-        assertEquals(1000.0, FleetLoadout.cargoCapacity(mapOf(cargo to 1)))
+        assertEquals(3000.0, FleetLoadout.cargoCapacity(mapOf(cargo to 1)))
         assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(cargo to 0, carrier to 0)))
     }
 
     @Test
     fun `QA-12 flagship has no resource hold while cargo keeps hauling resources`() {
-        // Носитель — ангар эскорта и десантный отсек, но не ресурсный трюм.
+        // Носитель и боевой эскорт — без ресурсного трюма для перевозок между колониями.
         assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1)))
         assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(carrierMk2 to 2)))
-        // Ресурсная логистика остаётся за транспортом.
-        assertEquals(2000.0, FleetLoadout.cargoCapacity(mapOf(cargo to 2)))
-        assertEquals(1000.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1, cargo to 1)))
+        assertEquals(0.0, FleetLoadout.cargoCapacity(mapOf(fighter to 5)))
+        // Ресурсная логистика остаётся за транспортом (MK1 = 3000).
+        assertEquals(6000.0, FleetLoadout.cargoCapacity(mapOf(cargo to 2)))
+        assertEquals(3000.0, FleetLoadout.cargoCapacity(mapOf(carrier to 1, cargo to 1)))
     }
 
     @Test
     fun `QA-12 battle trophies still return home on the carrier salvage hold`() {
-        // Трофейный отсек есть даже у чисто флагманского флота — иначе победа
-        // над планетой приносила бы пустой отчёт.
-        assertEquals(300.0, FleetLoadout.lootCapacity(mapOf(carrier to 1)))
-        // MK2: трофейный отсек 300 × 1.9 = 570.
-        assertEquals(570.0, FleetLoadout.lootCapacity(mapOf(carrierMk2 to 1)))
-        // Транспорт сохраняет свой трюм и в трофейной вместимости.
-        assertEquals(1300.0, FleetLoadout.lootCapacity(mapOf(carrier to 1, cargo to 1)))
+        // [V71a] Явная таблица трофейного отсека: CARRIER MK1 = 1200, MK2 = 3000, CARGO MK1 = 3000.
+        assertEquals(1200.0, FleetLoadout.lootCapacity(mapOf(carrier to 1)))
+        assertEquals(3000.0, FleetLoadout.lootCapacity(mapOf(carrierMk2 to 1)))
+        assertEquals(4200.0, FleetLoadout.lootCapacity(mapOf(carrier to 1, cargo to 1)))
         assertEquals(0.0, FleetLoadout.lootCapacity(emptyMap()))
     }
 
@@ -576,17 +574,17 @@ class FleetLoadoutTest {
         assertNull(draft.flagship)
         assertEquals(mapOf(interceptor to 1), draft.selectedShips)
 
-        // [DR-06] Без носителя на мирный сигнал допускаются строго перехватчики:
-        // колония с одним транспортом больше не подходит как источник сбора.
+        // [V71a] Без носителя на мирный сигнал допускаются перехватчики и транспорты (CARGO):
+        // если перехватчиков нет, колония с транспортом подходит для вывоза полного объёма трофеев.
         val pickedCargoOrigin = FleetLoadout.resolvePeacefulAnomalyOrigin(
             state = state,
             originOptions = listOf(emptyInKepler, farVegaWithCargo),
             fallbackOrigin = emptyInKepler,
             anomaly = anomaly,
         )
-        assertEquals("planet_kepler_empty", pickedCargoOrigin.id)
+        assertEquals("planet_vega_outpost", pickedCargoOrigin.id)
         val cargoDraft = FleetLoadout.draftForPeacefulAnomaly(pickedCargoOrigin)
-        assertEquals(emptyMap<ShipType, Int>(), cargoDraft.selectedShips)
+        assertEquals(mapOf(cargo to 1), cargoDraft.selectedShips)
     }
 
     @Test

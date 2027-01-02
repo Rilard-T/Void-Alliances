@@ -48,6 +48,18 @@ object WarpBeaconOps {
         rules: BalanceConfig.WarpBeaconRules
     ): Boolean = beaconOf(state, systemId)?.isOperational(rules.operationalIntegrityFloor) == true
 
+    /** Рабочий коридор двух варп-маяков между двумя разными системами. */
+    fun isDualCorridorActive(
+        state: GameState,
+        fromSystemId: String?,
+        toSystemId: String?,
+        rules: BalanceConfig.WarpBeaconRules = state.balanceConfig.warpBeacons
+    ): Boolean {
+        if (fromSystemId == null || toSystemId == null) return false
+        if (fromSystemId == toSystemId) return false
+        return isOperational(state, fromSystemId, rules) && isOperational(state, toSystemId, rules)
+    }
+
     /**
      * Коэффициент времени межсистемного перелёта.
      *
@@ -61,11 +73,7 @@ object WarpBeaconOps {
         toSystemId: String?,
         rules: BalanceConfig.WarpBeaconRules
     ): Double {
-        if (fromSystemId == null || toSystemId == null) return 1.0
-        if (fromSystemId == toSystemId) return 1.0
-        val bothOperational = isOperational(state, fromSystemId, rules) &&
-            isOperational(state, toSystemId, rules)
-        if (!bothOperational) return 1.0
+        if (!isDualCorridorActive(state, fromSystemId, toSystemId, rules)) return 1.0
         return rules.travelTimeFactor.takeIf { it.isFinite() && it > 0.0 && it < 1.0 } ?: 1.0
     }
 

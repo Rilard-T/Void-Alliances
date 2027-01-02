@@ -729,6 +729,12 @@ private fun HudParamId.rangeFor(block: HudBlock): HudParamRange {
     if (block == HudBlock.VISOR_FRAME && this == HudParamId.PADDING_H) {
         return HudParamRange(0f, 48f, 1f, 1f)
     }
+    // [V71a] Безопасный диапазон «Иконка Y» для крыльев дока: -16..+16 dp, чтобы иконка не уходила за clip.
+    if ((block == HudBlock.DOCK_LEFT_WING || block == HudBlock.DOCK_RIGHT_WING) &&
+        this == HudParamId.ICON_OFFSET_Y
+    ) {
+        return HudParamRange(-16f, 16f, 1f, 1f)
+    }
     return range
 }
 

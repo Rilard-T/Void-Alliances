@@ -16,6 +16,8 @@ import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.tech.TechEffect
 import com.voidalliances.core.tech.TechTree
+import com.voidalliances.core.tech.TechTreeState
+import kotlin.math.floor
 
 /**
  * Правила загрузки десанта на корабли — единый источник истины для экрана
@@ -47,26 +49,111 @@ object FleetLoadout {
     fun troopCapacity(ships: Map<ShipType, Int>): Double =
         ships.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count.coerceAtLeast(0) }
 
-    /** Вместимость грузового трюма для набора кораблей. */
-    fun cargoCapacity(ships: Map<ShipType, Int>): Double =
-        ships.entries.sumOf { (ship, count) -> ship.stats.cargoCapacity * count.coerceAtLeast(0) }
+    /**
+     * [V71a] Результат погрузки физических трофеев в трофейный отсек флота.
+     *
+     * @property loaded фактически погружённый объём `MTL / GAS / CRY`.
+     * @property truncated `true`, если часть добычи не влезла в отсек.
+     * @property capacity доступная ёмкость отсека на момент погрузки.
+     */
+    data class SalvageTrimResult(
+        val loaded: Resources,
+        val truncated: Boolean,
+        val capacity: Double,
+    )
 
     /**
-     * Трофейная вместимость: ресурсный трюм боевых кораблей плюс трофейный
-     * отсек носителя ([com.voidalliances.core.combat.CombatRules.CARRIER_SALVAGE_HOLD]).
+     * [QA-12 / V71a] Вместимость грузового трюма для обычных перевозок между колониями.
      *
-     * [cargoCapacity] у флагмана равно `0` — ресурсы на нём не перевозятся, —
-     * но трофеи боёв и находки аномалий должны возвращаться на базу.
+     * Трюм есть ТОЛЬКО у `CARGO` (`3000 / 7500 / 15000` по тирам `MK1 / MK2 / MK3`),
+     * усиленный технологией «Логистика» (`+15%` за уровень). `CARRIER` и весь
+     * боевой эскорт всегда дают `0.0`.
      */
-    fun lootCapacity(ships: Map<ShipType, Int>): Double =
-        ships.entries.sumOf { (ship, count) ->
-            val salvage = if (ship.hull == ShipClass.CARRIER) {
-                com.voidalliances.core.combat.CombatRules.CARRIER_SALVAGE_HOLD * ship.tier.combatMultiplier
-            } else {
-                0.0
-            }
-            (ship.stats.cargoCapacity + salvage) * count.coerceAtLeast(0)
+    fun cargoCapacity(
+        ships: Map<ShipType, Int>,
+        techTree: TechTreeState = TechTreeState(),
+        config: BalanceConfig = BalanceConfig.default(),
+    ): Double {
+        val base = ships.entries.sumOf { (ship, count) ->
+            if (count <= 0 || ship.hull != ShipClass.CARGO) 0.0
+            else config.salvageHold.cargoHoldFor(ship.tier) * count
         }
+        return base * TechTree.logisticsHoldMultiplier(techTree, config)
+    }
+
+    /**
+     * [V71a] Трофейный отсек флота (`MTL + GAS + CRY`) по явной таблице [BalanceConfig.SalvageHoldRules]
+     * с бонусом технологии «Логистика» (`+15%` за уровень).
+     */
+    fun salvageCapacity(
+        ships: Map<ShipType, Int>,
+        techTree: TechTreeState = TechTreeState(),
+        config: BalanceConfig = BalanceConfig.default(),
+    ): Double {
+        val base = ships.entries.sumOf { (ship, count) ->
+            if (count <= 0) 0.0
+            else config.salvageHold.salvageHoldFor(ship.hull, ship.tier) * count
+        }
+        return base * TechTree.logisticsHoldMultiplier(techTree, config)
+    }
+
+    /** Алиас [salvageCapacity] для совместимости со старыми вызовами. */
+    fun lootCapacity(
+        ships: Map<ShipType, Int>,
+        techTree: TechTreeState = TechTreeState(),
+        config: BalanceConfig = BalanceConfig.default(),
+    ): Double = salvageCapacity(ships, techTree, config)
+
+    /**
+     * [V71a] Пропорциональная обрезка физических трофеев `MTL + GAS + CRY` под
+     * доступную вместимость трофейного отсека с детерминированным округлением.
+     */
+    fun trimToSalvageHold(desired: Resources, capacity: Double): SalvageTrimResult {
+        val clean = desired.nonNegative()
+        val cap = capacity.coerceAtLeast(0.0)
+        if (clean.totalUnits <= EPSILON) {
+            return SalvageTrimResult(Resources.ZERO, truncated = false, capacity = cap)
+        }
+        if (clean.totalUnits <= cap + EPSILON) {
+            return SalvageTrimResult(clean, truncated = false, capacity = cap)
+        }
+        if (cap <= EPSILON) {
+            return SalvageTrimResult(Resources.ZERO, truncated = true, capacity = 0.0)
+        }
+        val ratio = cap / clean.totalUnits
+        val exactM = clean.metal * ratio
+        val exactG = clean.gas * ratio
+        val exactC = clean.crystals * ratio
+        var m = floor(exactM)
+        var g = floor(exactG)
+        var c = floor(exactC)
+        val capInt = floor(cap)
+        var remainder = (capInt - (m + g + c)).toInt().coerceAtLeast(0)
+        if (remainder > 0) {
+            // Детерминированное распределение остатка по наибольшей дробной части (тай-брейк: MTL -> GAS -> CRY).
+            val order = listOf(
+                Triple(0, exactM - m, clean.metal - m),
+                Triple(1, exactG - g, clean.gas - g),
+                Triple(2, exactC - c, clean.crystals - c),
+            ).sortedWith(compareByDescending<Triple<Int, Double, Double>> { it.second }.thenBy { it.first })
+            for ((idx, _, headroom) in order) {
+                if (remainder <= 0) break
+                if (headroom >= 1.0 - EPSILON) {
+                    when (idx) {
+                        0 -> m += 1.0
+                        1 -> g += 1.0
+                        else -> c += 1.0
+                    }
+                    remainder--
+                }
+            }
+        }
+        return SalvageTrimResult(
+            loaded = Resources(metal = m, gas = g, crystals = c).nonNegative(),
+            truncated = true,
+            capacity = cap
+        )
+    }
 
     /** Входит ли класс корабля в боевой строй (транспорт остаётся в блоке снабжения). */
     fun isCombatShip(hull: ShipClass): Boolean = hull != ShipClass.CARGO
@@ -477,14 +564,17 @@ object FleetLoadout {
             return null
         }
 
-        return candidates.filter { it.hull == ShipClass.INTERCEPTOR }.minWithOrNull(order)
+        val interceptor = candidates.filter { it.hull == ShipClass.INTERCEPTOR }.minWithOrNull(order)
+        if (interceptor != null) return interceptor
+        return candidates.filter { it.hull == ShipClass.CARGO }.minWithOrNull(order)
     }
 
     /**
      * Допустим ли корпус в безфлагманском отряде на мирный сигнал.
-     * Единственный разрешённый корпус — перехватчик.
+     * [V71a] Разрешены быстрые перехватчики и транспорты (`CARGO`) для вывоза полного объёма добычи.
      */
-    fun isPeacefulSignalHull(hull: ShipClass): Boolean = hull == ShipClass.INTERCEPTOR
+    fun isPeacefulSignalHull(hull: ShipClass): Boolean =
+        hull == ShipClass.INTERCEPTOR || hull == ShipClass.CARGO
 
     /**
      * Автоматически выбирает ближайшую собственную планету (включая другие системы)

@@ -172,6 +172,9 @@ internal fun RemoteStrikeSection(
     isInterSystem: Boolean,
     combatSelectedFleet: Map<ShipType, Int>,
     selectedTroops: Map<TroopType, Int>,
+    interSystemFuelGas: Double = 0.0,
+    fuelInsufficient: Boolean = false,
+    dualBeaconActive: Boolean = false,
     tacticalIntelCard: @Composable () -> Unit,
     deadEndActions: @Composable () -> Unit,
     flagshipSection: @Composable () -> Unit,
@@ -286,6 +289,15 @@ internal fun RemoteStrikeSection(
     if (!isColonizeTarget) {
         VisorText("ВРЕМЯ ПОЛЁТА: ${formatDuration(eta)}", style = VisorType.micro, color = VisorColors.TextDim)
     }
+    if (interSystemFuelGas > 0.5) {
+        val beaconTag = if (dualBeaconActive) " (−25% маяки)" else ""
+        VisorText(
+            "Топливо: ${formatAmount(interSystemFuelGas)} GAS$beaconTag",
+            style = VisorType.micro,
+            color = if (fuelInsufficient) VisorColors.Danger else VisorColors.Gas,
+            maxLines = 2,
+        )
+    }
     if (!isGasGiantTarget && !isOwnTarget && targetPlanet.ownerId != null && combatSelectedFleet.isNotEmpty() && selectedTroops.isEmpty()) {
         VisorText(
             "Без десанта орбита будет зачищена, но планета не захвачена.",
@@ -318,6 +330,9 @@ internal fun RemoteSpySection(
     hangarScoutCandidate: Pair<ShipType, ShipType>?,
     onUnloadOneFromFlagship: ((planetId: String, flagship: ShipType, ship: ShipType) -> Unit)?,
     spyEta: Long,
+    interSystemFuelGas: Double = 0.0,
+    fuelInsufficient: Boolean = false,
+    dualBeaconActive: Boolean = false,
     intelView: PlanetIntelView?,
     state: GameState,
     targetPlanet: Planet,
@@ -366,6 +381,15 @@ internal fun RemoteSpySection(
         }
     }
     VisorText("ВРЕМЯ РАЗВЕДКИ: ${formatDuration(spyEta)}", style = VisorType.micro, color = VisorColors.TextDim)
+    if (interSystemFuelGas > 0.5) {
+        val beaconTag = if (dualBeaconActive) " (−25% маяки)" else ""
+        VisorText(
+            "Топливо: ${formatAmount(interSystemFuelGas)} GAS$beaconTag",
+            style = VisorType.micro,
+            color = if (fuelInsufficient) VisorColors.Danger else VisorColors.Gas,
+            maxLines = 2,
+        )
+    }
     val intelReport = intelView?.report
     if (intelView != null && intelReport != null) {
         VisorText(
@@ -420,9 +444,12 @@ internal fun remotePlanetBlockReason(
     underProtectorate: Boolean,
     minCaptureHq: Int,
     combatSelectedFleetEmpty: Boolean,
+    fuelInsufficient: Boolean = false,
+    interSystemFuelGas: Double = 0.0,
 ): String? = when {
     samePlanetBlocked -> "ЗАБЛОКИРОВАНО: НУЖНА ДРУГАЯ КОЛОНИЯ-ИСТОЧНИК"
     availableShipsEmpty -> "ЗАБЛОКИРОВАНО: НЕТ КОРАБЛЕЙ НА ${selectedOrigin.name.uppercase(Locale.US)}"
+    fuelInsufficient -> "Недостаточно газа для межзвёздного прыжка: нужно ${interSystemFuelGas.toLong()} GAS"
     isOwnTarget -> when (tabIndex) {
         0 -> if (selectedFleetEmpty) "ВЫБЕРИТЕ КОРАБЛИ ДЛЯ ПЕРЕБРОСКИ" else null
         else -> when {

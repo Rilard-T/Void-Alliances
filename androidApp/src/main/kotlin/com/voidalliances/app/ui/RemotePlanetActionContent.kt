@@ -356,7 +356,7 @@ fun RemotePlanetActionContent(
     val hasColonizeHull = selectedFleet.keys.any { it.hull == ShipClass.CARRIER || it.hull == ShipClass.CARGO }
 
     val fleetPower = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.damage * count }
-    val cargoCapacity = FleetLoadout.cargoCapacity(selectedFleet)
+    val cargoCapacity = FleetLoadout.cargoCapacity(selectedFleet, state.techTree, state.balanceConfig)
     val troopCapacity = selectedFleet.entries.sumOf { (ship, count) -> ship.stats.troopCapacity * count }
     LaunchedEffect(selectedOrigin.id, cargoCapacity, selectedOrigin.resources) {
         val clamped = FleetLoadout.clampCargo(
@@ -372,6 +372,12 @@ fun RemotePlanetActionContent(
     val spyEta = if (selectedFleet.isNotEmpty()) Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L else 0L
     val cargoSelected = cargoMetal + cargoGas + cargoCrystal
     val cargoFree = (cargoCapacity - cargoSelected).coerceAtLeast(0.0)
+    val dualBeaconActive = isInterSystem && com.voidalliances.core.fleet.WarpBeaconOps.isDualCorridorActive(
+        state = state,
+        fromSystemId = selectedOrigin.systemId,
+        toSystemId = targetPlanet.systemId,
+        rules = state.balanceConfig.warpBeacons,
+    )
 
     // Вкладки однозначные: для своей колонии строго ПЕРЕБРОСКА ФЛОТА и ТРАНСПОРТ.
     var tabIndex by remember(liveTargetPlanet.id, initialTabIndex) {
@@ -380,6 +386,29 @@ fun RemotePlanetActionContent(
     LaunchedEffect(isOwnTarget) {
         if (isOwnTarget && tabIndex > 1) tabIndex = 0
     }
+    val activeLaunchFleet = when {
+        !isOwnTarget && tabIndex == 1 -> spyFleet
+        !isOwnTarget && tabIndex == 0 && !isColonizeTarget -> combatSelectedFleet
+        else -> selectedFleet
+    }
+    val interSystemFuelGas = if (isInterSystem && activeLaunchFleet.isNotEmpty()) {
+        Economy.interSystemFuelCost(
+            ships = activeLaunchFleet,
+            distanceUnits = distance,
+            dualBeaconActive = dualBeaconActive,
+            balanceConfig = state.balanceConfig,
+        )
+    } else {
+        0.0
+    }
+    val isTransportTab = (isOwnTarget && tabIndex == 1) || (!isOwnTarget && tabIndex == 2)
+    val availableGasForFuel = if (isTransportTab) {
+        (selectedOrigin.resources.gas - cargoGas).coerceAtLeast(0.0)
+    } else {
+        selectedOrigin.resources.gas
+    }
+    val fuelInsufficient = interSystemFuelGas > Resources.EPSILON &&
+        availableGasForFuel < interSystemFuelGas - Resources.EPSILON
     val bodyScroll = rememberScrollState()
     LaunchedEffect(tabIndex, liveTargetPlanet.id) {
         bodyScroll.scrollTo(0)
@@ -478,7 +507,9 @@ fun RemotePlanetActionContent(
                     selectedShips = selectedShips, onSelectedShipsChange = { selectedShips = it },
                     transportAvailable = transportAvailable, fleetPower = fleetPower, troopCapacity = troopCapacity,
                     isInterSystem = isInterSystem, combatSelectedFleet = combatSelectedFleet,
-                    selectedTroops = selectedTroops, tacticalIntelCard = tacticalIntelCard,
+                    selectedTroops = selectedTroops, interSystemFuelGas = interSystemFuelGas,
+                    fuelInsufficient = fuelInsufficient, dualBeaconActive = dualBeaconActive,
+                    tacticalIntelCard = tacticalIntelCard,
                     deadEndActions = deadEndActions, flagshipSection = flagshipSection, troopsSection = troopsSection,
                 )
             }
@@ -487,8 +518,9 @@ fun RemotePlanetActionContent(
                     accent = accent, selectedOrigin = selectedOrigin, freeScoutAvailable = freeScoutAvailable,
                     selectedSpyShips = selectedSpyShips, onSelectedSpyShipsChange = { selectedSpyShips = it },
                     hangarScoutCandidate = hangarScoutCandidate, onUnloadOneFromFlagship = onUnloadOneFromFlagship,
-                    spyEta = spyEta, intelView = intelView, state = state, targetPlanet = targetPlanet, now = now,
-                    deadEndActions = deadEndActions,
+                    spyEta = spyEta, interSystemFuelGas = interSystemFuelGas, fuelInsufficient = fuelInsufficient,
+                    dualBeaconActive = dualBeaconActive, intelView = intelView, state = state,
+                    targetPlanet = targetPlanet, now = now, deadEndActions = deadEndActions,
                 )
             }
             val transportSection: @Composable () -> Unit = {
@@ -500,14 +532,17 @@ fun RemotePlanetActionContent(
                     cargoCrystal = cargoCrystal, onCargoMetalChange = { cargoMetal = it },
                     onCargoGasChange = { cargoGas = it }, onCargoCrystalChange = { cargoCrystal = it },
                     cargoSelected = cargoSelected, cargoCapacity = cargoCapacity, cargoFree = cargoFree,
-                    deadEndActions = deadEndActions,
+                    interSystemFuelGas = interSystemFuelGas, fuelInsufficient = fuelInsufficient,
+                    dualBeaconActive = dualBeaconActive, deadEndActions = deadEndActions,
                 )
             }
             val deploySection: @Composable () -> Unit = {
                 RemoteDeploySection(
                     accent = accent, flagship = flagship, escortAvailable = escortAvailable,
                     selectedShips = selectedShips, onSelectedShipsChange = { selectedShips = it }, eta = eta,
-                    flagshipSection = flagshipSection, deadEndActions = deadEndActions, troopsSection = troopsSection,
+                    interSystemFuelGas = interSystemFuelGas, fuelInsufficient = fuelInsufficient,
+                    dualBeaconActive = dualBeaconActive, flagshipSection = flagshipSection,
+                    deadEndActions = deadEndActions, troopsSection = troopsSection,
                 )
             }
             when {
@@ -531,8 +566,10 @@ fun RemotePlanetActionContent(
                 colonyLimitReached = colonyLimitReached, ownedColoniesCount = ownedColoniesCount, colonyLimit = colonyLimit,
                 hasColonizeHull = hasColonizeHull, needsCarrierForColonize = needsCarrierForColonize, hasFlagship = hasFlagship,
                 underProtectorate = underProtectorate, minCaptureHq = minCaptureHq, combatSelectedFleetEmpty = combatSelectedFleet.isEmpty(),
+                fuelInsufficient = fuelInsufficient, interSystemFuelGas = interSystemFuelGas,
             ),
-            samePlanetBlocked = samePlanetBlocked, canLaunch = canLaunch, onLaunchMission = onLaunchMission,
+            samePlanetBlocked = samePlanetBlocked, canLaunch = canLaunch,
+            fuelInsufficient = fuelInsufficient, onLaunchMission = onLaunchMission,
         )
     }
 }

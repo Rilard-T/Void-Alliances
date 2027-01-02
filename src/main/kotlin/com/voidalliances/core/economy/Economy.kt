@@ -5,19 +5,23 @@ import com.voidalliances.core.model.BiomeYield
 import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.Faction
 import com.voidalliances.core.model.FactionBonus
+import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.OrbitalMotion
 import com.voidalliances.core.model.Planet
 import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.ShipCatalog
+import com.voidalliances.core.model.ShipClass
 import com.voidalliances.core.model.ShipTier
 import com.voidalliances.core.model.ShipType
 import com.voidalliances.core.balance.BalanceConfig
 import com.voidalliances.core.balance.SpeedupKind
 import com.voidalliances.core.model.StarSystem
+import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.tech.TechTree
 import com.voidalliances.core.tech.TechTreeState
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.pow
 
@@ -135,8 +139,11 @@ object Economy {
     /** Минимальная цена ускорения, даже если осталось меньше минуты. */
     const val MIN_SPEEDUP_CORES = 1L
 
-    /** Стоимость следующего уровня = baseCost * 1.55^currentLevel. */
+    /** Стоимость уровней 1–3 = baseCost * 1.55^currentLevel; с 4+ ступени рост 1.72×. */
     const val UPGRADE_COST_GROWTH = 1.55
+
+    /** Крутой множитель роста стоимости для зданий уровня 4+ (HQ 4+ / мид- и лейт-гейм). */
+    const val UPGRADE_COST_GROWTH_MID_LATE = 1.72
 
     /** Время следующего уровня = baseSeconds * 1.45^currentLevel. */
     const val UPGRADE_TIME_GROWTH = 1.45
@@ -263,16 +270,147 @@ object Economy {
 
     /**
      * Стоимость следующего уровня здания.
-     * currentLevel = 0 для пустого слота, поэтому первый уровень стоит baseCost.
-     * Результат округляется вверх до целых единиц — игрок не платит дробные ресурсы.
+     *
+     * Старт (`HQ 1–3`, `currentLevel = 0..2`) сохраняет доступный рост `1.55×`,
+     * а начиная с 4-го целевого уровня (`currentLevel >= 3`) включается крутая
+     * кривая `1.72×` за ступень из [BalanceConfig.CostCurveRules].
      */
-    fun upgradeCost(type: BuildingType, currentLevel: Int): Resources {
+    fun upgradeCost(
+        type: BuildingType,
+        currentLevel: Int,
+        config: BalanceConfig = BalanceConfig.default(),
+    ): Resources {
         val base = upgradeBaseCost.getValue(type)
-        val factor = UPGRADE_COST_GROWTH.pow(currentLevel.coerceAtLeast(0).toDouble())
+        val lvl = currentLevel.coerceAtLeast(0)
+        val curve = config.costCurve
+        val early = curve.earlyUpgradeGrowth.coerceAtLeast(1.1)
+        val late = curve.midLateUpgradeGrowth.coerceAtLeast(1.1)
+        val steepAt = curve.steepStartCurrentLevel.coerceAtLeast(1)
+        val factor = if (lvl < steepAt) {
+            early.pow(lvl.toDouble())
+        } else {
+            // Переход на крутой шаг: уровень steepAt-1 (например 2 -> целевой ур.3)
+            // ещё по ранней кривой, а каждый следующий шаг (целевой 4+) умножается на late.
+            early.pow((steepAt - 1).toDouble()) * late.pow((lvl - (steepAt - 1)).toDouble())
+        }
         return Resources(
             metal = ceil(base.metal * factor),
             gas = ceil(base.gas * factor),
             crystals = ceil(base.crystals * factor)
+        )
+    }
+
+    /**
+     * [V71a] Удельный топливный вес одного корабля для межзвёздных перелётов.
+     */
+    fun shipFuelWeight(ship: ShipType): Double {
+        val hullWeight = when (ship.hull) {
+            ShipClass.INTERCEPTOR -> 1.0
+            ShipClass.FIGHTER -> 1.8
+            ShipClass.BOMBER -> 2.5
+            ShipClass.CARGO -> 3.0
+            ShipClass.CARRIER -> 6.0
+        }
+        val tierMult = when (ship.tier) {
+            ShipTier.MK1 -> 1.0
+            ShipTier.MK2 -> 1.6
+            ShipTier.MK3 -> 2.4
+        }
+        return hullWeight * tierMult
+    }
+
+    /**
+     * [V71a] Расход газа `GAS` на межзвёздный вылет.
+     *
+     * Внутрисистемные полёты, возврат и аварийный варп всегда стоят `0 GAS`
+     * (вызывающий проверяет `originSystemId != targetSystemId`).
+     * При активном коридоре двух варп-маяков действует скидка `25%`.
+     */
+    fun interSystemFuelCost(
+        ships: Map<ShipType, Int>,
+        distanceUnits: Double,
+        dualBeaconActive: Boolean = false,
+        balanceConfig: BalanceConfig = BalanceConfig.default(),
+    ): Double {
+        val totalWeight = ships.entries.sumOf { (ship, count) ->
+            if (count <= 0) 0.0 else shipFuelWeight(ship) * count
+        }
+        if (totalWeight <= 0.0 || !distanceUnits.isFinite() || distanceUnits <= 0.0) return 0.0
+        val rules = balanceConfig.fuel
+        val baseGas = (totalWeight * (distanceUnits / 10.0) * rules.gasPerWeightPer10Units)
+            .coerceAtLeast(rules.minInterSystemGas)
+        val discounted = if (dualBeaconActive) {
+            baseGas * (1.0 - rules.dualBeaconDiscount.coerceIn(0.0, 0.9))
+        } else {
+            baseGas
+        }
+        return ceil(discounted).coerceAtLeast(0.0)
+    }
+
+    /**
+     * [V71a] Возврат `50%` потраченного `GAS` при отмене межзвёздной миссии
+     * до входа в варп-прыжок (в первой фазе полёта, до `WarpJumpWindow.LEG_FRACTION`).
+     */
+    fun cancelFuelRefund(
+        fuelGasSpent: Double,
+        departureTime: Long,
+        arrivalTime: Long,
+        now: Long,
+        balanceConfig: BalanceConfig = BalanceConfig.default(),
+    ): Double {
+        if (fuelGasSpent <= Resources.EPSILON) return 0.0
+        val duration = (arrivalTime - departureTime).coerceAtLeast(1L)
+        val progress = ((now - departureTime).toDouble() / duration.toDouble()).coerceIn(0.0, 1.0)
+        if (progress >= WarpJumpWindow.LEG_FRACTION) return 0.0
+        val share = balanceConfig.fuel.preJumpCancelRefundShare.coerceIn(0.0, 1.0)
+        return floor(fuelGasSpent * share).coerceAtLeast(0.0)
+    }
+
+    /**
+     * [V71a] Опорная часовая добыча империи с безопасным полом на `HQ 1`.
+     * Используется анти-инфляционными генераторами аномалий, цитаделей и контрактов.
+     */
+    fun referenceHourlyIncome(
+        state: GameState,
+        config: BalanceConfig = state.balanceConfig,
+    ): Resources {
+        var metal = 0.0
+        var gas = 0.0
+        var crystals = 0.0
+        state.ownedPlanets().forEach { planet ->
+            val rate = productionPerSecond(planet, state.player.faction, config, state.techTree)
+            metal += rate.metal * SECONDS_PER_HOUR
+            gas += rate.gas * SECONDS_PER_HOUR
+            crystals += rate.crystals * SECONDS_PER_HOUR
+        }
+        val floorRules = config.rewardScaling
+        return Resources(
+            metal = maxOf(metal, floorRules.hq1FloorMetal),
+            gas = maxOf(gas, floorRules.hq1FloorGas),
+            crystals = maxOf(crystals, floorRules.hq1FloorCrystals)
+        )
+    }
+
+    /**
+     * [V71a] Анти-инфляционная награда аномалии/цитадели в долях часовой выработки империи.
+     */
+    fun scaledAnomalyReward(
+        hours: Double,
+        referenceHourly: Resources,
+        config: BalanceConfig = BalanceConfig.default(),
+        metalWeight: Double = 1.0,
+        gasWeight: Double = 1.0,
+        crystalWeight: Double = 1.0,
+    ): Resources {
+        val safeHours = hours.coerceAtLeast(0.0)
+        val caps = config.rewardScaling
+        return Resources(
+            metal = floor(referenceHourly.metal * safeHours * metalWeight.coerceAtLeast(0.0))
+                .coerceIn(0.0, caps.maxAnomalyMetal),
+            gas = floor(referenceHourly.gas * safeHours * gasWeight.coerceAtLeast(0.0))
+                .coerceIn(0.0, caps.maxAnomalyGas),
+            crystals = floor(referenceHourly.crystals * safeHours * crystalWeight.coerceAtLeast(0.0))
+                .coerceIn(0.0, caps.maxAnomalyCrystals)
         )
     }
 

@@ -64,8 +64,9 @@ private enum class TechCategoryFilter(val label: String) {
         ALL -> true
         ECONOMY -> effect == TechEffect.PRODUCTION_MTL ||
             effect == TechEffect.PRODUCTION_GAS ||
-            effect == TechEffect.PRODUCTION_CRY
-        FLEET -> effect == TechEffect.FLIGHT_SPEED || effect == TechEffect.DEFENSE
+            effect == TechEffect.PRODUCTION_CRY ||
+            effect == TechEffect.LOGISTICS
+        FLEET -> effect == TechEffect.FLIGHT_SPEED || effect == TechEffect.DEFENSE || effect == TechEffect.LOGISTICS
         BASE -> effect == TechEffect.BUILD_SPEED || effect == TechEffect.SCANNER_RANGE || effect == TechEffect.NONE
     }
 }
@@ -79,6 +80,7 @@ private fun activeTechBonusesLine(tree: TechTreeState): String {
         val flight = (TechTree.flightSpeedBonus(tree) * 100.0).roundToInt()
         val def = (TechTree.defenseBonus(tree) * 100.0).roundToInt()
         val scan = (TechTree.scannerRangeBonus(tree) * 100.0).roundToInt()
+        val logistics = (TechTree.logisticsHoldBonus(tree) * 100.0).roundToInt()
         if (mtl > 0) add("MTL +$mtl%")
         if (gas > 0) add("GAS +$gas%")
         if (cry > 0) add("CRY +$cry%")
@@ -86,6 +88,7 @@ private fun activeTechBonusesLine(tree: TechTreeState): String {
         if (flight > 0) add("флот +$flight%")
         if (def > 0) add("оборона +$def%")
         if (scan > 0) add("сканер +$scan%")
+        if (logistics > 0) add("трюм/трофеи +$logistics%")
     }
     return if (parts.isEmpty()) "Активные бонусы: нет" else "Бонусы: " + parts.joinToString(" · ")
 }
@@ -110,6 +113,15 @@ private fun techBonusProgressionText(effect: TechEffect, tree: TechTreeState, co
         )
         TechEffect.DEFENSE -> line("прочность и оборона", (TechTree.defenseBonus(tree) * 100.0).roundToInt())
         TechEffect.SCANNER_RANGE -> line("дальность сканера", (TechTree.scannerRangeBonus(tree) * 100.0).roundToInt())
+        TechEffect.LOGISTICS -> {
+            val logStep = 15
+            val curPct = (TechTree.logisticsHoldBonus(tree) * 100.0).roundToInt()
+            if (completed) {
+                "Активный бонус: трюм и трофейный отсек +$curPct%"
+            } else {
+                "Бонус: трюм и трофейный отсек +$curPct% → +${curPct + logStep}%"
+            }
+        }
     }
 }
 

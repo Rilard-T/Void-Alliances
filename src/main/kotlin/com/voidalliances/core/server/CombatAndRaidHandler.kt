@@ -194,6 +194,18 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
         val originSystem = current.system(origin.systemId)
             ?: throw GameException(GameErrorCode.NOT_FOUND, "Система колонии не найдена")
         val distance = PirateCitadelOps.distanceFrom(originSystem, citadel)
+        val fuelGas = Economy.interSystemFuelCost(
+            ships = ships,
+            distanceUnits = distance,
+            dualBeaconActive = false,
+            balanceConfig = balanceConfig
+        )
+        if (fuelGas > Resources.EPSILON && origin.resources.gas < fuelGas - Resources.EPSILON) {
+            throw GameException(
+                GameErrorCode.INSUFFICIENT_RESOURCES,
+                "Недостаточно газа для межзвёздного прыжка: нужно ${fuelGas.toLong()} GAS"
+            )
+        }
         val baseSeconds = Economy.anomalyTravelSeconds(
             distance, ships, current.player.faction, balanceConfig, current.techTree
         )
@@ -221,11 +233,13 @@ internal class CombatAndRaidHandler(private val ctx: ServerContext) {
             arrivalTime = now + travelSeconds * 1000L,
             status = MissionStatus.IN_TRANSIT,
             targetName = citadel.name,
-            targetCitadelId = citadel.id
+            targetCitadelId = citadel.id,
+            fuelGasSpent = fuelGas
         )
         return current
             .replacePlanet(
                 origin.copy(
+                    resources = (origin.resources - Resources(gas = fuelGas)).nonNegative(),
                     stationedFleet = remainingFleet,
                     garrison = remainingGarrison
                 )

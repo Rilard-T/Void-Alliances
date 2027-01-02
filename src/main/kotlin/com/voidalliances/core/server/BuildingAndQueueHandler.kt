@@ -123,7 +123,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
             )
         }
 
-        val cost = Economy.upgradeCost(buildingType, slot.level)
+        val cost = Economy.upgradeCost(buildingType, slot.level, ctx.balance())
         // Стоимость проверяется и списывается по казне всей империи, а не по
         // этой планете: склад колонии локальный, общий котёл империи больше не
         // оплачивает стройку — ресурсы нужно завезти на планету заранее.
@@ -165,7 +165,7 @@ internal class BuildingAndQueueHandler(private val ctx: ServerContext) {
         if (slot.isUpgrading) {
             throw GameException(GameErrorCode.BUILD_IN_PROGRESS, "Нельзя снести здание во время стройки")
         }
-        val refundCost = Economy.upgradeCost(type, (slot.level - 1).coerceAtLeast(0))
+        val refundCost = Economy.upgradeCost(type, (slot.level - 1).coerceAtLeast(0), ctx.balance())
         val refund = refundCost * 0.5
         val updated = planet.copy(
             resources = planet.resources + refund,

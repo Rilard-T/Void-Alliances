@@ -292,13 +292,15 @@ fun AnomalyActionContent(
     } else {
         selectedShips.filterValues { it > 0 }
     }
-    val combatOdds = remember(peaceful, anomaly, selectedFleet, state.player.faction, state.techTree) {
+    val scannerLevel = selectedOrigin.scannerLevel
+    val combatOdds = remember(peaceful, anomaly, selectedFleet, state.player.faction, state.techTree, scannerLevel) {
         if (!peaceful && selectedFleet.isNotEmpty()) {
             CombatOddsRules.estimateAnomalyBattle(
                 anomaly = anomaly,
                 attackerShips = selectedFleet,
                 attackerFaction = state.player.faction,
                 attackerTech = state.techTree,
+                revealComposition = Economy.revealsFleetComposition(scannerLevel),
             )
         } else {
             null
@@ -322,6 +324,28 @@ fun AnomalyActionContent(
             targetCoords = state.anomalyLocalCoords(anomaly),
         )
     } else Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+    val isInterSystem = selectedOrigin.systemId != anomaly.systemId
+    val dualBeaconActive = isInterSystem && WarpBeaconOps.isDualCorridorActive(
+        state = state,
+        fromSystemId = selectedOrigin.systemId,
+        toSystemId = anomaly.systemId,
+        rules = state.balanceConfig.warpBeacons,
+    )
+    val interSystemFuelGas = if (isInterSystem && selectedFleet.isNotEmpty()) {
+        Economy.interSystemFuelCost(
+            ships = selectedFleet,
+            distanceUnits = distance,
+            dualBeaconActive = dualBeaconActive,
+            balanceConfig = state.balanceConfig,
+        )
+    } else {
+        0.0
+    }
+    val fuelInsufficient = interSystemFuelGas > Resources.EPSILON &&
+        selectedOrigin.resources.gas < interSystemFuelGas - Resources.EPSILON
+    val salvageHoldCapacity = remember(selectedFleet, state.techTree, state.balanceConfig) {
+        FleetLoadout.salvageCapacity(selectedFleet, state.techTree, state.balanceConfig)
+    }
 
     val assignedMission = state.fleets.firstOrNull {
         it.ownerId == state.player.id &&
@@ -555,11 +579,27 @@ fun AnomalyActionContent(
                 style = VisorType.micro,
                 color = VisorColors.TextDim,
             )
+            if (isInterSystem && interSystemFuelGas > 0.5) {
+                val beaconTag = if (dualBeaconActive) " (−25% маяки)" else ""
+                VisorText(
+                    "Топливо: ${formatAmount(interSystemFuelGas)} GAS$beaconTag",
+                    style = VisorType.micro,
+                    color = if (fuelInsufficient) VisorColors.Danger else VisorColors.Gas,
+                    maxLines = 2,
+                )
+            }
+            if (selectedFleet.isNotEmpty()) {
+                VisorText(
+                    "Трофейный отсек: до ${formatAmount(salvageHoldCapacity)}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary.copy(alpha = 0.88f),
+                    maxLines = 1,
+                )
+            }
             VisorText("СТАТУС МИССИИ: НЕ НАЗНАЧЕНА", style = VisorType.micro, color = VisorColors.TextDim)
             if (anomaly.requiredShipClasses.isNotEmpty()) {
                 VisorText("ТРЕБУЮТСЯ КОРАБЛИ: ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
             }
-            val scannerLevel = selectedOrigin.scannerLevel
             if (peaceful) {
                 VisorText("МИРНЫЙ СИГНАЛ: ОХРАНЫ НЕТ", style = VisorType.micro, color = peacefulTextColor)
             } else {
@@ -595,7 +635,7 @@ fun AnomalyActionContent(
             }
             if (peaceful) {
                 VisorText(
-                    "БЕЗ НОСИТЕЛЯ ЛЕТЯТ ТОЛЬКО ПЕРЕХВАТЧИКИ — ЭТОГО ДЛЯ СБОРА ДОСТАТОЧНО",
+                    "БЕЗ НОСИТЕЛЯ ДОСТУПНЫ ПЕРЕХВАТЧИКИ И ТРАНСПОРТЫ — ТРАНСПОРТ ВМЕЩАЕТ БОЛЬШЕ ТРОФЕЕВ",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
                     maxLines = 2,
@@ -611,12 +651,12 @@ fun AnomalyActionContent(
             }
             if (displayShips.isNotEmpty()) {
                 if (peaceful) {
-                    // [DR-06] Режим отряда: перехватчики без носителя либо боевой флот с ним.
+                    // [DR-06/V71a] Режим отряда: перехватчики/транспорты без носителя либо боевой флот с ним.
                     val peacefulFlagShips = FleetLoadout.combatShips(availableShips)
                     val canUseCombatFleet = FleetLoadout.flagshipCandidates(peacefulFlagShips).isNotEmpty()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         VisorChip(
-                            label = "ПЕРЕХВАТЧИКИ",
+                            label = "ЛЁГКИЕ / ТРАНСПОРТ",
                             selected = !peacefulCombatFleet,
                             accent = VisorColors.AccentPrimary,
                             onClick = { peacefulCombatFleet = false },
@@ -635,16 +675,16 @@ fun AnomalyActionContent(
                         if (peacefulCombatFleet) {
                             "БОЕВОЙ ФЛОТ С НОСИТЕЛЕМ · БЕЗ НЕГО ВЫЛЕТ ЗАБЛОКИРОВАН"
                         } else {
-                            "ОТРЯД ПЕРЕХВАТЧИКОВ · НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ"
+                            "ПЕРЕХВАТЧИКИ И ТРАНСПОРТ · НОСИТЕЛЬ НЕ ТРЕБУЕТСЯ"
                         },
                         style = VisorType.micro,
                         color = if (peacefulCombatFleet) VisorColors.Warning else peacefulTextColor,
                         maxLines = 2,
                     )
                     if (peaceful) {
-                        // [QA-10] Страховка мирного сигнала.
+                        // [QA-10/V71a] Страховка мирного сигнала.
                         VisorText(
-                            "Без флагмана подходят только Перехватчики — флот вернётся с добычей",
+                            "Без флагмана подходят Перехватчики и Транспорты — флот вернётся с добычей",
                             style = VisorType.micro,
                             color = VisorColors.TextSecondary,
                             maxLines = 2,
@@ -954,6 +994,7 @@ fun AnomalyActionContent(
                 missingRequired -> "ЗАБЛОКИРОВАНО: НУЖНЫ ${anomaly.requiredShipClasses.joinToString(", ") { it.displayName }}"
                 !peaceful && !hasFlagship -> "ЗАБЛОКИРОВАНО: НУЖЕН НОСИТЕЛЬ-ФЛАГМАН В СОСТАВЕ"
                 !peaceful && !hasCombatShip -> "ЗАБЛОКИРОВАНО: НУЖЕН БОЕВОЙ КОРАБЛЬ"
+                fuelInsufficient -> "Недостаточно газа для межзвёздного прыжка: нужно ${interSystemFuelGas.toLong()} GAS"
                 else -> null
             }
             combatOdds?.let { odds ->
@@ -980,12 +1021,25 @@ fun AnomalyActionContent(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    odds.tacticalHint?.let { hint ->
+                        VisorText(
+                            hint,
+                            style = VisorType.micro,
+                            color = VisorColors.AccentHighlight,
+                            maxLines = 2,
+                        )
+                    }
                 }
             }
             if (anomalyHint != null) {
-                VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
+                VisorText(
+                    anomalyHint,
+                    style = VisorType.micro,
+                    color = if (fuelInsufficient) VisorColors.Danger else VisorColors.VesperaSecondary,
+                    maxLines = 2,
+                )
             }
-            val launchEnabled = !launching && canLaunch && !missingRequired &&
+            val launchEnabled = !launching && canLaunch && !missingRequired && !fuelInsufficient &&
                 (peacefulWithoutFlagship || (hasFlagship && hasCombatShip))
             if (peaceful) {
                 // [V47] Тактическая палитра Visor HUD v2.2: глубокий сине-стальной
@@ -1085,6 +1139,32 @@ fun CitadelActionContent(
     val selectedFleet = selectedShips.filterValues { it > 0 }
     val hasFlagship = MissionRules.hasFlagship(selectedFleet)
     val guardFleet = PirateCitadelOps.guardFleet(citadel)
+    val citadelDistance = selectedOrigin?.let { origin ->
+        state.system(origin.systemId)?.let { sys -> PirateCitadelOps.distanceFrom(sys, citadel) }
+    } ?: Economy.UNKNOWN_SYSTEM_DISTANCE_UNITS
+    val citadelFuelGas = if (selectedOrigin != null && selectedFleet.isNotEmpty()) {
+        Economy.interSystemFuelCost(
+            ships = selectedFleet,
+            distanceUnits = citadelDistance,
+            dualBeaconActive = false,
+            balanceConfig = state.balanceConfig,
+        )
+    } else {
+        0.0
+    }
+    val citadelFuelInsufficient = selectedOrigin != null &&
+        citadelFuelGas > Resources.EPSILON &&
+        selectedOrigin.resources.gas < citadelFuelGas - Resources.EPSILON
+    val citadelSalvageCap = remember(selectedFleet, state.techTree, state.balanceConfig) {
+        FleetLoadout.salvageCapacity(selectedFleet, state.techTree, state.balanceConfig)
+    }
+    val citadelTacticalHint = remember(guardFleet) {
+        CombatOddsRules.tacticalCounterHint(
+            defenderShips = guardFleet,
+            intelFreshness = com.voidalliances.core.model.ScoutFreshness.FRESH,
+            revealAllowed = true,
+        )
+    }
 
     fun fleetPower(ships: Map<ShipType, Int>): Double =
         ships.entries.sumOf { (ship, count) ->
@@ -1291,6 +1371,30 @@ fun CitadelActionContent(
                             color = VisorColors.TextDim,
                             maxLines = 2,
                         )
+                        if (selectedFleet.isNotEmpty()) {
+                            VisorText(
+                                "Трофейный отсек: до ${formatAmount(citadelSalvageCap)}",
+                                style = VisorType.micro,
+                                color = VisorColors.TextPrimary.copy(alpha = 0.90f),
+                                maxLines = 1,
+                            )
+                            if (citadelFuelGas > 0.5) {
+                                VisorText(
+                                    "Топливо: ${formatAmount(citadelFuelGas)} GAS",
+                                    style = VisorType.micro,
+                                    color = if (citadelFuelInsufficient) VisorColors.Danger else VisorColors.Gas,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        citadelTacticalHint?.let { hint ->
+                            VisorText(
+                                hint,
+                                style = VisorType.micro,
+                                color = VisorColors.AccentHighlight,
+                                maxLines = 2,
+                            )
+                        }
                     }
                 }
             }
@@ -1299,6 +1403,7 @@ fun CitadelActionContent(
             selectedFleet.isNotEmpty() &&
             hasFlagship &&
             flagshipReady &&
+            !citadelFuelInsufficient &&
             selectedFleet.keys.none { it.hull == ShipClass.CARGO }
         Column(
             Modifier.fillMaxWidth().padding(bottom = 2.dp),
@@ -1310,9 +1415,15 @@ fun CitadelActionContent(
                     !flagshipReady -> "НЕДОСТУПНО ВО ВРЕМЯ РЕМОНТА: ФЛАГМАН НЕ ГОТОВ"
                     !hasFlagship -> "ВЫБЕРИТЕ ФЛАГМАН В СОСТАВЕ ФЛОТА"
                     selectedFleet.isEmpty() -> "ВЫБЕРИТЕ ХОТЯ БЫ ОДИН КОРАБЛЬ"
+                    citadelFuelInsufficient -> "Недостаточно газа для межзвёздного прыжка: нужно ${citadelFuelGas.toLong()} GAS"
                     else -> "ПРОВЕРЬТЕ СОСТАВ ФЛОТА"
                 }
-                VisorText(hint, style = VisorType.micro, color = VisorColors.Warning, maxLines = 2)
+                VisorText(
+                    hint,
+                    style = VisorType.micro,
+                    color = if (citadelFuelInsufficient) VisorColors.Danger else VisorColors.Warning,
+                    maxLines = 2,
+                )
             }
             VisorPrimaryButton(
                 label = if (selectedFleet.isEmpty()) {

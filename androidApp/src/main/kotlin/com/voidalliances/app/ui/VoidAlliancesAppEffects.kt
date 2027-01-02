@@ -284,10 +284,13 @@ internal fun VoidAlliancesAppEffects(
         }
     }
 
-    // Короткое служебное сообщение живёт 2 с и не требует закрытия.
+    // [V71a] Уведомление о выгрузке трофеев живёт 4.5 с, чтобы не теряться при боевом баннере;
+    // короткие служебные сообщения живут 2.5 с и не требуют закрытия.
     LaunchedEffect(appState.notice) {
-        if (appState.notice != null) {
-            delay(2_000L)
+        val currentNotice = appState.notice ?: return@LaunchedEffect
+        val durationMs = if (currentNotice.startsWith("Трофеи выгружены")) 4_500L else 2_500L
+        delay(durationMs)
+        if (appState.notice == currentNotice) {
             appState.notice = null
         }
     }

@@ -219,23 +219,21 @@ class GoFaFleetAndTimersTest {
         assertTrue(completed.anomalies.none { it.id == keplerPeaceful.id })
         assertTrue(completed.player.voidCores >= coresBefore + 4)
 
-        // [DR-06] Без носителя на мирный сигнал допускаются строго перехватчики:
-        // транспорту, истребителю и бомбардировщику там делать нечего.
+        // [V71a] Без носителя на мирный сигнал допускаются перехватчики и транспорты (`CARGO`),
+        // но боевым истребителям и бомбардировщикам без флагмана туда вход закрыт.
         val peaceful2 = keplerPeaceful.copy(id = "anom_kepler_strict", orbit = 4)
         val game2 = LocalAuthoritativeServer(
             clock = { now },
             seed = base.copy(anomalies = base.anomalies + peaceful2)
         )
-        val cargoErr = assertFailsWithGameException {
-            game2.raidAnomaly(
-                RaidAnomalyRequest(
-                    originPlanetId = "planet_helios",
-                    anomalyId = peaceful2.id,
-                    ships = mapOf(cargo to 1),
-                )
+        val cargoMission = game2.raidAnomaly(
+            RaidAnomalyRequest(
+                originPlanetId = "planet_helios",
+                anomalyId = peaceful2.id,
+                ships = mapOf(cargo to 1),
             )
-        }
-        assertEquals(GameErrorCode.INVALID_REQUEST, cargoErr.code)
+        )
+        assertEquals(mapOf(cargo to 1), cargoMission.fleets.single().ships)
         val fighterErr = assertFailsWithGameException {
             game2.raidAnomaly(
                 RaidAnomalyRequest(

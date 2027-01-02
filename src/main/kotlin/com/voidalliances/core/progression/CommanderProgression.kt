@@ -146,16 +146,16 @@ object CommanderProgression {
             in intermediateRewardLevels -> CommanderMilestone(
                 level = level,
                 title = titleForLevel(level),
-                rewardMetal = 250.0 * scale,
-                rewardGas = 150.0 * scale,
-                rewardCrystals = 80.0 * scale
+                rewardMetal = 180.0 * scale,
+                rewardGas = 110.0 * scale,
+                rewardCrystals = 60.0 * scale
             )
             in milestoneRewardLevels -> CommanderMilestone(
                 level = level,
                 title = titleForLevel(level),
-                rewardMetal = 150.0 * scale,
-                rewardGas = 90.0 * scale,
-                rewardCrystals = 50.0 * scale
+                rewardMetal = 110.0 * scale,
+                rewardGas = 65.0 * scale,
+                rewardCrystals = 35.0 * scale
             )
             else -> CommanderMilestone(
                 level = level,

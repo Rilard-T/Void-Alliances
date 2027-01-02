@@ -89,26 +89,44 @@ internal fun buildAnomaly(
     balanceConfig: BalanceConfig,
     idPrefix: String,
     entityId: (String) -> String,
+    referenceHourly: Resources = Resources(
+        metal = balanceConfig.rewardScaling.hq1FloorMetal,
+        gas = balanceConfig.rewardScaling.hq1FloorGas,
+        crystals = balanceConfig.rewardScaling.hq1FloorCrystals,
+    ),
 ): SpaceAnomaly {
+    val scaling = balanceConfig.rewardScaling
     val (guard, reward, cores) = when (type) {
         AnomalyType.PIRATE_AMBUSH -> Triple(
             SpaceAnomaly.PvEPresets.PIRATE_AMBUSH_GUARD,
-            Resources(metal = 1_800.0, gas = 800.0, crystals = 180.0),
+            com.voidalliances.core.economy.Economy.scaledAnomalyReward(
+                hours = scaling.combatAnomalyHours * 1.15,
+                referenceHourly = referenceHourly,
+                config = balanceConfig
+            ),
             15L
         )
         AnomalyType.DERELICT_CRUISER -> Triple(
             SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD,
-            Resources(metal = 900.0, gas = 450.0, crystals = 120.0),
+            com.voidalliances.core.economy.Economy.scaledAnomalyReward(
+                hours = scaling.combatAnomalyHours * 0.85,
+                referenceHourly = referenceHourly,
+                config = balanceConfig
+            ),
             10L
         )
         AnomalyType.ASTEROID_CACHE -> Triple(
             emptyMap(),
-            Resources(metal = 1_200.0, gas = 600.0, crystals = 200.0),
+            com.voidalliances.core.economy.Economy.scaledAnomalyReward(
+                hours = scaling.peacefulAnomalyHours,
+                referenceHourly = referenceHourly,
+                config = balanceConfig
+            ),
             8L
         )
         AnomalyType.GAS_ANOMALY -> Triple(
             emptyMap(),
-            com.voidalliances.core.economy.EventSpawnRules.gasAnomalyReward(),
+            com.voidalliances.core.economy.EventSpawnRules.gasAnomalyReward(referenceHourly, balanceConfig),
             6L
         )
     }
@@ -147,8 +165,8 @@ internal const val PULSAR_RESPAWN_WINDOW_MS: Long = 6L * 3_600_000L
 internal const val PULSAR_ANOMALY_TTL_MS: Long = 12L * 3_600_000L
 
 /**
- * [V68] Единая детерминированная фабрика рейдовых аномалий пульсаров
- * (`Vela X-1` — цитадель 5 200/2 600/1 300, `Cygni-PSR` — 3 800/1 800/1 000).
+ * [V68/V71a] Единая детерминированная фабрика рейдовых аномалий пульсаров:
+ * награда масштабируется от часовой выработки империи (~2.0 ч с безопасным полом HQ 1).
  */
 internal fun buildPulsarRaidAnomaly(
     system: StarSystem,
@@ -157,6 +175,12 @@ internal fun buildPulsarRaidAnomaly(
     now: Long,
     seed: Long,
     id: String,
+    balanceConfig: BalanceConfig = BalanceConfig.default(),
+    referenceHourly: Resources = Resources(
+        metal = balanceConfig.rewardScaling.hq1FloorMetal,
+        gas = balanceConfig.rewardScaling.hq1FloorGas,
+        crystals = balanceConfig.rewardScaling.hq1FloorCrystals,
+    ),
 ): SpaceAnomaly {
     val spot = com.voidalliances.core.economy.EventSpawnRules.pickSpot(
         systemId = system.id,
@@ -167,6 +191,13 @@ internal fun buildPulsarRaidAnomaly(
     )
     val isCitadel = system.checkpoint == com.voidalliances.core.model.HyperCheckpoint.PIRATE_CITADEL
     val type = if (isCitadel) AnomalyType.PIRATE_AMBUSH else AnomalyType.DERELICT_CRUISER
+    val pulsarHours = balanceConfig.rewardScaling.pulsarCitadelHours * if (isCitadel) 1.15 else 0.90
+    val reward = com.voidalliances.core.economy.Economy.scaledAnomalyReward(
+        hours = pulsarHours,
+        referenceHourly = referenceHourly,
+        config = balanceConfig,
+        crystalWeight = 1.25
+    )
     return SpaceAnomaly(
         id = id,
         systemId = system.id,
@@ -178,11 +209,7 @@ internal fun buildPulsarRaidAnomaly(
             SpaceAnomaly.PvEPresets.DERELICT_CRUISER_GUARD
         },
         guardFaction = Faction.XYLAR,
-        rewardResources = Resources(
-            metal = if (isCitadel) 5_200.0 else 3_800.0,
-            gas = if (isCitadel) 2_600.0 else 1_800.0,
-            crystals = if (isCitadel) 1_300.0 else 1_000.0
-        ),
+        rewardResources = reward,
         guaranteedVoidCores = if (isCitadel) 22L else 16L,
         cosmeticDropChance = 0.45,
         cosmeticDropPool = listOf("skin_concordat_pearl", "trail_void_ribbon"),

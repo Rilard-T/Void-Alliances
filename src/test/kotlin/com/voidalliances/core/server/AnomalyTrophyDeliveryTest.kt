@@ -32,6 +32,7 @@ class AnomalyTrophyDeliveryTest {
     private val carrier = ShipType(ShipClass.CARRIER, ShipTier.MK1)
     private val interceptor = ShipType(ShipClass.INTERCEPTOR, ShipTier.MK1)
     private val fighter = ShipType(ShipClass.FIGHTER, ShipTier.MK1)
+    private val cargo = ShipType(ShipClass.CARGO, ShipTier.MK1)
 
     private suspend fun advanceTo(game: LocalAuthoritativeServer, targetTime: Long) {
         now = targetTime
@@ -180,22 +181,28 @@ class AnomalyTrophyDeliveryTest {
         assertEquals(MissionStatus.RETURNING, returning.status)
         assertTrue(returning.ships.keys.none { it.hull == ShipClass.CARGO })
         assertTrue(returning.cargo.totalUnits > FleetLoadout.cargoCapacity(returning.ships))
-        assertEquals(1_500.0, returning.cargo.metal, 1e-3)
-        assertEquals(750.0, returning.cargo.gas, 1e-3)
-        assertEquals(210.0, returning.cargo.crystals, 1e-3)
+        // [V71a] Одиночный перехватчик MK1 ограничен трофейным отсеком 250 ед. с пропорциональной обрезкой,
+        // а VC зачисляются на 100%.
+        assertEquals(250.0, returning.cargo.totalUnits, 1e-3)
+        assertTrue(returning.cargo.metal > returning.cargo.gas && returning.cargo.gas > returning.cargo.crystals)
 
         val scoutEvent = afterOrbit.empireEvents.last { it.kind == EmpireEventKind.ANOMALY_SCOUTED }
         assertTrue(scoutEvent.detail.contains("НА БОРТУ"), scoutEvent.detail)
+        assertTrue(scoutEvent.detail.contains("ОТСЕК ЗАПОЛНЕН"), scoutEvent.detail)
         assertTrue(scoutEvent.detail.contains("+7 VC"), scoutEvent.detail)
+
+        val expectedMetal = returning.cargo.metal
+        val expectedGas = returning.cargo.gas
+        val expectedCrystals = returning.cargo.crystals
 
         advanceTo(game, returning.arrivalTime)
         val afterLanding = game.getPlayerState()
         assertTrue(afterLanding.fleets.isEmpty())
         val landedHome = afterLanding.planet(home.id)!!
         val secToLanding = ((landedHome.resources.serverTimestamp - beforeHome.resources.serverTimestamp) / 1000.0).coerceAtLeast(0.0)
-        assertEquals(1_500.0, (landedHome.resources.metal - beforeHome.resources.metal) - prodPerSec.metal * secToLanding, 1.0)
-        assertEquals(750.0, (landedHome.resources.gas - beforeHome.resources.gas) - prodPerSec.gas * secToLanding, 1.0)
-        assertEquals(210.0, (landedHome.resources.crystals - beforeHome.resources.crystals) - prodPerSec.crystals * secToLanding, 1.0)
+        assertEquals(expectedMetal, (landedHome.resources.metal - beforeHome.resources.metal) - prodPerSec.metal * secToLanding, 1.0)
+        assertEquals(expectedGas, (landedHome.resources.gas - beforeHome.resources.gas) - prodPerSec.gas * secToLanding, 1.0)
+        assertEquals(expectedCrystals, (landedHome.resources.crystals - beforeHome.resources.crystals) - prodPerSec.crystals * secToLanding, 1.0)
         assertEquals(7L, afterLanding.player.voidCores - beforeVc)
     }
 
@@ -225,7 +232,7 @@ class AnomalyTrophyDeliveryTest {
             anomalies = listOf(peaceful),
             planets = base.planets.map { planet ->
                 when (planet.id) {
-                    home.id -> planet.copy(stationedFleet = mapOf(interceptor to 2))
+                    home.id -> planet.copy(stationedFleet = mapOf(cargo to 1))
                     fallbackPlanet.id -> fallbackPlanet
                     else -> planet
                 }
@@ -236,7 +243,7 @@ class AnomalyTrophyDeliveryTest {
             RaidAnomalyRequest(
                 originPlanetId = home.id,
                 anomalyId = peaceful.id,
-                ships = mapOf(interceptor to 2)
+                ships = mapOf(cargo to 1)
             )
         )
         val outbound = launched.fleets.single()
@@ -280,7 +287,7 @@ class AnomalyTrophyDeliveryTest {
         assertTrue(finalState.fleets.isEmpty())
         val landedFallback = finalState.planet(fallbackPlanet.id)!!
         val secElapsed = ((landedFallback.resources.serverTimestamp - fallbackBefore.resources.serverTimestamp) / 1000.0).coerceAtLeast(0.0)
-        assertEquals(2, landedFallback.stationedFleet[interceptor])
+        assertEquals(1, landedFallback.stationedFleet[cargo])
         assertEquals(400.0, (landedFallback.resources.metal - fallbackBefore.resources.metal) - prodFallback.metal * secElapsed, 1.0)
         assertEquals(900.0, (landedFallback.resources.gas - fallbackBefore.resources.gas) - prodFallback.gas * secElapsed, 1.0)
         assertEquals(150.0, (landedFallback.resources.crystals - fallbackBefore.resources.crystals) - prodFallback.crystals * secElapsed, 1.0)
@@ -309,7 +316,7 @@ class AnomalyTrophyDeliveryTest {
         val seed = base.copy(
             anomalies = listOf(peaceful),
             planets = base.planets.map { planet ->
-                if (planet.id == home.id) planet.copy(stationedFleet = mapOf(interceptor to 1)) else planet
+                if (planet.id == home.id) planet.copy(stationedFleet = mapOf(cargo to 1)) else planet
             }
         )
         val game = LocalAuthoritativeServer(clock = { now }, seed = seed)
@@ -317,7 +324,7 @@ class AnomalyTrophyDeliveryTest {
             RaidAnomalyRequest(
                 originPlanetId = home.id,
                 anomalyId = peaceful.id,
-                ships = mapOf(interceptor to 1)
+                ships = mapOf(cargo to 1)
             )
         )
         val outbound = launched.fleets.single()
