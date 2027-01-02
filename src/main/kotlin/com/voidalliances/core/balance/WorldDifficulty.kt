@@ -104,16 +104,16 @@ object WorldDifficulty {
             }
         )
         val tierBase = when (tierOrdinal) {
-            0 -> 1_100.0
-            1 -> 2_600.0
-            else -> 5_600.0
+            0 -> 720.0
+            1 -> 1_450.0
+            else -> 2_200.0
         }
-        val hqStep = (hq - 1) * when (tierOrdinal) {
-            0 -> 180.0
-            1 -> 320.0
-            else -> 520.0
+        val hqStep = (hq - 1).coerceAtMost(5) * when (tierOrdinal) {
+            0 -> 45.0
+            1 -> 65.0
+            else -> 80.0
         }
-        val techMultiplier = 1.0 + completedTechs.coerceAtLeast(0) * 0.04
+        val techMultiplier = 1.0 + completedTechs.coerceIn(0, 12) * 0.015
         return (tierBase + hqStep) * techMultiplier
     }
 

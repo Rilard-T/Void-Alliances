@@ -325,9 +325,9 @@ class V71aEconomyAndSalvageTest {
     fun `anti-inflation rewards, steep cost curve HQ 4+ and MK2-MK3, 1_45 counters and no-spoiler tactical hint`() {
         val cfg = BalanceConfig.default()
 
-        // 1. Анти-инфляция наград: мирная ~0.4ч, боевая ~1.0ч, пульсар/цитадель ~2.0ч
+        // 1. Анти-инфляция наград [V71a/V71c]: мирная ~0.4ч, боевая ~0.80ч, пульсар/цитадель ~2.0ч
         assertEquals(0.4, cfg.rewardScaling.peacefulAnomalyHours, 1e-9)
-        assertEquals(1.0, cfg.rewardScaling.combatAnomalyHours, 1e-9)
+        assertEquals(0.80, cfg.rewardScaling.combatAnomalyHours, 1e-9)
         assertEquals(2.0, cfg.rewardScaling.pulsarCitadelHours, 1e-9)
         assertEquals(540.0, EventSpawnRules.gasAnomalyReward().gas, 1e-9)
 
@@ -416,6 +416,6 @@ class V71aEconomyAndSalvageTest {
         assertEquals(3_000.0, decoded.balanceConfig.salvageHold.cargoMk1, 1e-9)
         assertEquals(1_200.0, decoded.balanceConfig.salvageHold.carrierMk1, 1e-9)
         assertEquals(0.25, decoded.balanceConfig.fuel.dualBeaconDiscount, 1e-9)
-        assertEquals(1.72, decoded.balanceConfig.costCurve.midLateUpgradeGrowth, 1e-9)
+        assertEquals(1.95, decoded.balanceConfig.costCurve.midLateUpgradeGrowth, 1e-9)
     }
 }

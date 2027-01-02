@@ -107,15 +107,26 @@ internal fun buildAnomaly(
         rules = balanceConfig.worldDifficulty
     )
     val ringRewardMult = when (profile.ring) {
-        com.voidalliances.core.balance.DifficultyRing.RING_1 -> 1.0
-        com.voidalliances.core.balance.DifficultyRing.RING_2 -> 1.25
-        com.voidalliances.core.balance.DifficultyRing.RING_3 -> 1.65
+        com.voidalliances.core.balance.DifficultyRing.RING_1 -> 0.70
+        com.voidalliances.core.balance.DifficultyRing.RING_2 -> 1.20
+        com.voidalliances.core.balance.DifficultyRing.RING_3 -> 1.80
+    }
+    // В Кольце 1 охрана мягко ограничена потолком `ring1AbsolutePowerCap` (уровень MK1),
+    // поэтому награда Кольца 1 не раздувается от поздней экономики MK2/MK3.
+    val combatHourly = if (profile.ring == com.voidalliances.core.balance.DifficultyRing.RING_1) {
+        Resources(
+            metal = minOf(referenceHourly.metal, scaling.hq1FloorMetal * 2.0),
+            gas = minOf(referenceHourly.gas, scaling.hq1FloorGas * 2.0),
+            crystals = minOf(referenceHourly.crystals, scaling.hq1FloorCrystals * 2.0)
+        )
+    } else {
+        referenceHourly
     }
     val (reward, cores) = when (type) {
         AnomalyType.PIRATE_AMBUSH -> Pair(
             com.voidalliances.core.economy.Economy.scaledAnomalyReward(
                 hours = scaling.combatAnomalyHours * 1.15 * ringRewardMult,
-                referenceHourly = referenceHourly,
+                referenceHourly = combatHourly,
                 config = balanceConfig
             ),
             15L
@@ -123,7 +134,7 @@ internal fun buildAnomaly(
         AnomalyType.DERELICT_CRUISER -> Pair(
             com.voidalliances.core.economy.Economy.scaledAnomalyReward(
                 hours = scaling.combatAnomalyHours * 0.85 * ringRewardMult,
-                referenceHourly = referenceHourly,
+                referenceHourly = combatHourly,
                 config = balanceConfig
             ),
             10L

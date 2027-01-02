@@ -660,39 +660,39 @@ data class BalanceConfig(
      */
     @Serializable
     data class InterSystemFuelRules(
-        val gasPerWeightPer10Units: Double = 4.0,
-        val minInterSystemGas: Double = 15.0,
+        val gasPerWeightPer10Units: Double = 9.5,
+        val minInterSystemGas: Double = 25.0,
         val dualBeaconDiscount: Double = 0.25,
         val preJumpCancelRefundShare: Double = 0.50
     )
 
     /**
-     * [V71a] Анти-инфляционная привязка наград аномалий, цитаделей и ежедневных контрактов
+     * [V71a/V71c] Анти-инфляционная привязка наград аномалий, цитаделей и ежедневных контрактов
      * к базовой часовой добыче империи с безопасным полом на `HQ 1`.
      */
     @Serializable
     data class RewardScalingRules(
         val peacefulAnomalyHours: Double = 0.4,
-        val combatAnomalyHours: Double = 1.0,
+        val combatAnomalyHours: Double = 0.80,
         val pulsarCitadelHours: Double = 2.0,
-        val dailyTaskHours: Double = 0.9,
-        val dailySeriesHours: Double = 1.6,
+        val dailyTaskHours: Double = 0.65,
+        val dailySeriesHours: Double = 1.20,
         val hq1FloorMetal: Double = 1_200.0,
         val hq1FloorGas: Double = 900.0,
         val hq1FloorCrystals: Double = 450.0,
-        val maxAnomalyMetal: Double = 45_000.0,
-        val maxAnomalyGas: Double = 32_000.0,
-        val maxAnomalyCrystals: Double = 16_000.0
+        val maxAnomalyMetal: Double = 15_000.0,
+        val maxAnomalyGas: Double = 11_000.0,
+        val maxAnomalyCrystals: Double = 5_500.0
     )
 
     /**
-     * [V71a] Двухступенчатая кривая цен построек:
-     * быстрый старт `HQ 1–3` (`1.55×`), затем крутой рост `1.72×` за ступень для уровней `4+`.
+     * [V71a/V71c] Двухступенчатая кривая цен построек:
+     * быстрый старт `HQ 1–3` (`1.55×`), затем крутой рост `1.95×` за ступень для уровней `4+`.
      */
     @Serializable
     data class CostCurveRules(
         val earlyUpgradeGrowth: Double = 1.55,
-        val midLateUpgradeGrowth: Double = 1.72,
+        val midLateUpgradeGrowth: Double = 1.95,
         val steepStartCurrentLevel: Int = 3
     )
 
