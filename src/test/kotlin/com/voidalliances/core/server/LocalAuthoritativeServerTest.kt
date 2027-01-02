@@ -1272,26 +1272,42 @@ class LocalAuthoritativeServerTest {
         assertEquals(15L, report.rewardVoidCores)
 
         val afterHome = afterBattle.planet(home.id)!!
-        val elapsedSec = ((afterHome.resources.serverTimestamp - beforeHome.resources.serverTimestamp) / 1000.0).coerceAtLeast(0.0)
+        val elapsedToBattleSec = ((afterHome.resources.serverTimestamp - beforeHome.resources.serverTimestamp) / 1000.0).coerceAtLeast(0.0)
         val prodPerSec = Economy.productionPerSecond(beforeHome, afterBattle.player.faction, afterBattle.balanceConfig, afterBattle.techTree)
-        assertEquals(expectedLoot.metal, (afterHome.resources.metal - beforeHome.resources.metal) - prodPerSec.metal * elapsedSec, 1.0)
-        assertEquals(expectedLoot.gas, (afterHome.resources.gas - beforeHome.resources.gas) - prodPerSec.gas * elapsedSec, 1.0)
-        assertEquals(expectedLoot.crystals, (afterHome.resources.crystals - beforeHome.resources.crystals) - prodPerSec.crystals * elapsedSec, 1.0)
+        // [V70c] Сразу после боя MTL/GAS/CRY ещё НЕ на складе, а летят домой в трюме; VC начислены сразу.
+        assertEquals(0.0, (afterHome.resources.metal - beforeHome.resources.metal) - prodPerSec.metal * elapsedToBattleSec, 1.0)
+        assertEquals(0.0, (afterHome.resources.gas - beforeHome.resources.gas) - prodPerSec.gas * elapsedToBattleSec, 1.0)
+        assertEquals(0.0, (afterHome.resources.crystals - beforeHome.resources.crystals) - prodPerSec.crystals * elapsedToBattleSec, 1.0)
         assertEquals(15L, afterBattle.player.voidCores - beforeVc)
 
+        val returning = afterBattle.fleets.single()
+        assertEquals(MissionStatus.RETURNING, returning.status)
+        assertEquals(expectedLoot.metal, returning.cargo.metal, 1e-3)
+        assertEquals(expectedLoot.gas, returning.cargo.gas, 1e-3)
+        assertEquals(expectedLoot.crystals, returning.cargo.crystals, 1e-3)
+
         val raidEvent = afterBattle.empireEvents.last { it.kind == EmpireEventKind.ANOMALY_RAIDED }
+        assertTrue(raidEvent.detail.contains("НА БОРТУ"), raidEvent.detail)
         assertTrue(raidEvent.detail.contains("+${expectedLoot.metal.toLong()} MTL"), raidEvent.detail)
         assertTrue(raidEvent.detail.contains("+${expectedLoot.gas.toLong()} GAS"), raidEvent.detail)
         assertTrue(raidEvent.detail.contains("+${expectedLoot.crystals.toLong()} CRY"), raidEvent.detail)
         assertTrue(raidEvent.detail.contains("+15 VC"), raidEvent.detail)
 
-        val returning = afterBattle.fleets.single()
         advanceTo(game, returning.arrivalTime)
         val afterReturn = game.getPlayerState()
+        val landedHome = afterReturn.planet(home.id)!!
+        val elapsedToReturnSec = ((landedHome.resources.serverTimestamp - beforeHome.resources.serverTimestamp) / 1000.0).coerceAtLeast(0.0)
+        assertEquals(expectedLoot.metal, (landedHome.resources.metal - beforeHome.resources.metal) - prodPerSec.metal * elapsedToReturnSec, 1.0)
+        assertEquals(expectedLoot.gas, (landedHome.resources.gas - beforeHome.resources.gas) - prodPerSec.gas * elapsedToReturnSec, 1.0)
+        assertEquals(expectedLoot.crystals, (landedHome.resources.crystals - beforeHome.resources.crystals) - prodPerSec.crystals * elapsedToReturnSec, 1.0)
+        assertEquals(15L, afterReturn.player.voidCores - beforeVc)
+
         val returnEvent = afterReturn.empireEvents.last { it.kind == EmpireEventKind.FLEET_RETURNED }
         assertEquals("ФЛОТ ВЕРНУЛСЯ · HELIOS PRIME", returnEvent.title)
         assertFalse(returnEvent.detail.contains("HELIOS PRIME", ignoreCase = true), returnEvent.detail)
         assertTrue(returnEvent.detail.contains("×"), returnEvent.detail)
+        assertTrue(returnEvent.detail.contains("ТРОФЕИ ВЫГРУЖЕНЫ"), returnEvent.detail)
+        assertTrue(returnEvent.detail.contains("+${expectedLoot.metal.toLong()} MTL"), returnEvent.detail)
     }
 
     @Test

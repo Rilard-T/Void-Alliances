@@ -444,12 +444,25 @@ class GalaxyAndBattleTest {
         assertEquals(MissionStatus.ARRIVED, arrived.mission(mission.missionId)?.status)
         assertEquals(coresBefore, arrived.player.voidCores)
 
-        // После завершения процедуры — награда начислена, аномалия закрыта.
+        // После завершения процедуры — VC зачислены сразу, аномалия закрыта,
+        // а физические ресурсы MTL/GAS/CRY загружены на борт возвращающегося флота.
         now = arrived.mission(mission.missionId)!!.orbitEndsAt
         val completed = game.getPlayerState()
         assertTrue(completed.player.voidCores > coresBefore)
-        assertTrue(completed.planet("planet_helios")!!.resources.metal > metalBefore)
         assertTrue(completed.empireEvents.any { it.kind == com.voidalliances.core.model.EmpireEventKind.ANOMALY_SCOUTED })
+        val returning = completed.fleets.single { it.missionId == mission.missionId }
+        assertEquals(MissionStatus.RETURNING, returning.status)
+        assertTrue(returning.cargo.metal > 0.0)
+        val metalBeforeLanding = completed.planet("planet_helios")!!.resources.metal
+        assertTrue(metalBeforeLanding < metalBefore + returning.cargo.metal)
+
+        // Строго при посадке дома ресурсы выгружаются на склад, VC не дублируются.
+        val coresAfterOrbit = completed.player.voidCores
+        now = returning.arrivalTime
+        val landed = game.getPlayerState()
+        assertTrue(landed.fleets.none { it.missionId == mission.missionId })
+        assertEquals(coresAfterOrbit, landed.player.voidCores)
+        assertTrue(landed.planet("planet_helios")!!.resources.metal >= metalBeforeLanding + returning.cargo.metal)
     }
 
     /**

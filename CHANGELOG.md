@@ -2,6 +2,11 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[V70a-1]` — 3D-атмосфера/облака на `MEDIUM`+, локальный `warp-out` флотов и автовыход chase-камеры (`9d8f3d8`, `androidApp/`, `UNLOCK=StarSystemRenderer.kt UNLOCK=Shaders.kt`):**
+  - **P1 Облака/Fresnel (`Shaders.kt`, `StarSystemRenderer.kt`):** снято двойное умножение alpha, смягчён Fresnel, слои включены на `MEDIUM`/`HIGH` (0 `GL_ERROR`).
+  - **P1 `warp-out` и chase-камера (`StarSystemRenderer.kt`, `StarSystem3DView.kt`):** zero-alloc пул `WarpOutSlot` и автовыход chase-камеры в `Overview`. **563 PASSED, 0 FAILED**; `compileDebugKotlin` BUILD SUCCESSFUL.
+- **`[Распил FleetTroopScreen.kt + QA 0.1.447-8734031]` (`8734031`, `androidApp/`, без `UNLOCK=`):**
+  - `FleetTroopScreen.kt` декомпозирован на модули; живой тест на S23 подтвердил **GO** (0 крашей, 0 `GL_ERROR`).
 - **`[V69e]` — локальные связные территории альянсов и clip-safe крылья дока (`faa7646`, `androidApp/`, без `UNLOCK=`):**
   - **P1 Зоны альянсов (`GalaxyMapShared.kt`, `GalaxyMapDerivedData.kt`, `GalaxyMapCanvasBackdrop.kt`, `MapLayers.kt`):** разбиение владений в `remember` на локальные связные компоненты (`HALO`/`CAPSULE`/`CONTOUR`/`CORRIDORS`) без глобальных пузырей; метки `◆ AEGS / VESP / XYLR` с `safeRect` и фолбэком `drawBackdropLabel`. 0 новых аллокаций в `Canvas`.
   - **P1 Крылья дока (`HudChrome.kt`, вне `@LOCKED`):** clip-safe вёрстка внутри трапециевидного `.clip(DOCK_*_WING_SHAPE)` с запасом снизу `>= 5 dp`.

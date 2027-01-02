@@ -342,9 +342,26 @@ fun VoidAlliancesApp(
         visibleEvents.forEach { evt ->
             if (loggedEventIds.add(evt.id)) {
                 DevLog.info("Empire", "${evt.kind.name}: ${evt.title}${if (evt.detail.isNotBlank()) " — ${evt.detail}" else ""}")
-                // [V67b] Точный фактический тост награды мирной/газовой аномалии без битых дельт.
-                if (evt.kind == EmpireEventKind.ANOMALY_SCOUTED && evt.detail.isNotBlank()) {
-                    notice = "${evt.title} · ${evt.detail}"
+                // [V70c] Спокойный тост мирной разведки (добыча на борту, VC получены)
+                // и выгрузки трофеев при посадке возвращающегося флота на базу.
+                when {
+                    evt.kind == EmpireEventKind.ANOMALY_SCOUTED && evt.detail.isNotBlank() -> {
+                        notice = if (evt.detail.contains("НА БОРТУ:")) {
+                            val onboardPart = evt.detail.substringAfter("НА БОРТУ:").trim()
+                            "${evt.title} · Добыча на борту (возврат): $onboardPart"
+                        } else {
+                            "${evt.title} · ${evt.detail}"
+                        }
+                    }
+                    evt.kind == EmpireEventKind.FLEET_RETURNED && evt.detail.contains("ТРОФЕИ ВЫГРУЖЕНЫ:") -> {
+                        val trophyPart = evt.detail.substringAfter("ТРОФЕИ ВЫГРУЖЕНЫ:").trim()
+                        val baseName = evt.title.substringAfter("·", "").trim()
+                        notice = if (baseName.isNotBlank()) {
+                            "Трофеи выгружены · $baseName: $trophyPart"
+                        } else {
+                            "Трофеи выгружены на базу: $trophyPart"
+                        }
+                    }
                 }
             }
         }

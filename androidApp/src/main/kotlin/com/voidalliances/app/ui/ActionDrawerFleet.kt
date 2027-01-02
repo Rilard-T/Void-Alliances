@@ -198,17 +198,14 @@ fun MissionFocusContent(
         else -> ceilDurationMs(mission.arrivalTime - liveNow)
     }
     val enterSystemRemainingMs = enterSystemAtMs?.let { ceilDurationMs(it - liveNow) }
-    // [V62e-7a] Возврат с аномалии: награда уже на складе, поэтому показываем
-    // реальные трофеи операции вместо ложного «ТРЮМ ПУСТ».
+    // [V70c] Возврат с аномалии: физические ресурсы MTL/GAS/CRY летят в `mission.cargo`
+    // и выгружаются на склад строго при посадке; VC уже зачислены на аккаунт.
     val anomalyReport = if (mission.targetAnomalyId != null) {
         state.battleReports.lastOrNull { it.planetId == mission.targetAnomalyId }
     } else {
         null
     }
-    val anomalyLoot = anomalyReport?.lootedResources
     val anomalyVc = anomalyReport?.rewardVoidCores ?: 0L
-    val anomalyHasTrophies = anomalyLoot != null &&
-        (anomalyLoot.totalUnits > Resources.EPSILON || anomalyVc > 0L)
     val anomalyEvent = if (mission.targetAnomalyId != null) {
         state.empireEvents.lastOrNull {
             it.anomalyId == mission.targetAnomalyId && it.kind in setOf(
@@ -220,26 +217,25 @@ fun MissionFocusContent(
     } else {
         null
     }
+    val hasCargoOnBoard = mission.cargo.metal > Resources.EPSILON ||
+        mission.cargo.gas > Resources.EPSILON ||
+        mission.cargo.crystals > Resources.EPSILON
+    val isTrophyMission = mission.targetAnomalyId != null ||
+        mission.targetCitadelId != null ||
+        mission.missionType == MissionType.ATTACK ||
+        mission.missionType == MissionType.SPY
+    val showReturningCargoBlock = effectiveReturning && hasCargoOnBoard
     val hasCargoShips = mission.ships.any { (ship, count) -> count > 0 && ship.hull == ShipClass.CARGO }
     val cargoSummary: String? = when {
-        mission.cargo.totalUnits > 0.0 ->
+        showReturningCargoBlock -> null
+        hasCargoOnBoard ->
             "ГРУЗ: ${formatAmount(mission.cargo.metal)} MTL · ${formatAmount(mission.cargo.gas)} GAS · " +
                 "${formatAmount(mission.cargo.crystals)} CRY"
-        effectiveReturning && mission.targetAnomalyId != null && anomalyHasTrophies && anomalyLoot != null ->
-            "ТРОФЕИ ЗАЧИСЛЕНЫ: " + buildList {
-                if (anomalyLoot.metal > 0.5) add("+${formatAmount(anomalyLoot.metal)} MTL")
-                if (anomalyLoot.gas > 0.5) add("+${formatAmount(anomalyLoot.gas)} GAS")
-                if (anomalyLoot.crystals > 0.5) add("+${formatAmount(anomalyLoot.crystals)} CRY")
-                if (anomalyVc > 0L) add("+$anomalyVc VC")
-            }.joinToString(" · ")
-        effectiveReturning && mission.targetAnomalyId != null &&
-            anomalyEvent?.kind == EmpireEventKind.ANOMALY_SCOUTED &&
-            anomalyEvent.detail.isNotBlank() ->
-            "ТРОФЕИ ЗАЧИСЛЕНЫ: ${anomalyEvent.detail}"
+        effectiveReturning && mission.targetAnomalyId != null && anomalyVc > 0L ->
+            "VC ПОЛУЧЕНО: +$anomalyVc VC"
         effectiveReturning && mission.targetAnomalyId != null &&
             (anomalyReport != null || anomalyEvent?.kind == EmpireEventKind.ANOMALY_FAILED) ->
-            "ТРОФЕИ ЗАЧИСЛЕНЫ: НЕТ"
-        effectiveReturning && mission.targetAnomalyId != null -> "ТРОФЕИ ЗАЧИСЛЕНЫ НА СКЛАД"
+            "ТРОФЕИ НА БОРТУ: НЕТ"
         hasCargoShips -> "ГРУЗ: ТРЮМ ПУСТ"
         else -> null
     }
@@ -332,8 +328,88 @@ fun MissionFocusContent(
             VisorText(
                 cargoSummary,
                 style = VisorType.micro,
-                color = if (cargoSummary.startsWith("ТРОФЕИ")) VisorColors.Gas else VisorColors.TextDim,
+                color = if (cargoSummary.startsWith("ТРОФЕИ") || cargoSummary.startsWith("VC")) {
+                    VisorColors.Gas
+                } else {
+                    VisorColors.TextDim
+                },
                 maxLines = 2,
+            )
+        }
+    }
+
+    if (showReturningCargoBlock) {
+        val cargoAccent = if (isTrophyMission) VisorColors.Gas else VisorColors.AccentPrimary
+        val cargoBorder = if (isTrophyMission) {
+            VisorColors.Gas.copy(alpha = 0.45f)
+        } else {
+            VisorColors.BorderSubtle
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(VisorColors.BgDeep, RoundedCornerShape(4.dp))
+                .border(1.dp, cargoBorder, RoundedCornerShape(4.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            VisorText(
+                if (isTrophyMission) "ТРОФЕИ НА БОРТУ" else "ГРУЗ НА БОРТУ",
+                style = VisorType.micro,
+                color = cargoAccent,
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (mission.cargo.metal > Resources.EPSILON) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ResourceMetal, VisorColors.Metal, size = 11.dp)
+                        VisorText(
+                            "${formatAmount(mission.cargo.metal)} MTL",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
+                }
+                if (mission.cargo.gas > Resources.EPSILON) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ResourceGas, VisorColors.Gas, size = 11.dp)
+                        VisorText(
+                            "${formatAmount(mission.cargo.gas)} GAS",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
+                }
+                if (mission.cargo.crystals > Resources.EPSILON) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        VisorIcon(VisorIcons.ResourceCrystal, VisorColors.Crystals, size = 11.dp)
+                        VisorText(
+                            "${formatAmount(mission.cargo.crystals)} CRY",
+                            style = VisorType.micro,
+                            color = VisorColors.TextPrimary,
+                        )
+                    }
+                }
+            }
+            VisorText(
+                "ДОСТАВКА: $originName",
+                style = VisorType.micro,
+                color = VisorColors.TextSecondary,
+                maxLines = 1,
             )
         }
     }

@@ -61,6 +61,7 @@ import com.voidalliances.core.model.BuildingType
 import com.voidalliances.core.model.GameState
 import com.voidalliances.core.model.MissionStatus
 import com.voidalliances.core.model.MissionType
+import com.voidalliances.core.model.Resources
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.summarizeBarracksQueue
 import com.voidalliances.core.raid.RaidAttackerKind
@@ -80,6 +81,9 @@ private data class ActiveOperationEntry(
     val etaClock: String? = null,
     /** [V27-06] Состав операции: флагман/корабли/груз или оценка угрозы. */
     val detail: String? = null,
+    /** [V70c] Компактная 1-строчная подстрока трофеев/груза на борту возвращающегося флота. */
+    val cargoSubline: String? = null,
+    val cargoSublineColor: Color = VisorColors.Gas,
     val progress: Float? = null,
     val actionLabel: String? = null,
     val actionShowVcIcon: Boolean = false,
@@ -504,10 +508,25 @@ fun ActiveOperationsHud(
             val cargoUnits = (
                 mission.cargo.metal + mission.cargo.gas + mission.cargo.crystals
                 ).toLong()
+            val isTrophyReturn = mission.targetAnomalyId != null ||
+                mission.targetCitadelId != null ||
+                mission.missionType == MissionType.ATTACK ||
+                mission.missionType == MissionType.SPY
+            val cargoParts = buildList {
+                if (mission.cargo.metal > Resources.EPSILON) add("${formatAmount(mission.cargo.metal)} MTL")
+                if (mission.cargo.gas > Resources.EPSILON) add("${formatAmount(mission.cargo.gas)} GAS")
+                if (mission.cargo.crystals > Resources.EPSILON) add("${formatAmount(mission.cargo.crystals)} CRY")
+            }
+            val cargoSubline = if (effectiveReturning && cargoParts.isNotEmpty()) {
+                val label = if (isTrophyReturn) "Трофеи на борту" else "Груз на борту"
+                "$label: ${cargoParts.joinToString(" · ")}"
+            } else {
+                null
+            }
             val composition = buildList {
                 if (shipTotal > 0) add("Корабли: $shipTotal")
                 if (troopTotal > 0) add("десант: $troopTotal")
-                if (cargoUnits > 0L) add("груз: $cargoUnits")
+                if (cargoSubline == null && cargoUnits > 0L) add("груз: $cargoUnits")
             }.joinToString(" · ")
             val etaRemMs = when {
                 showArrived -> orbitRemaining
@@ -538,6 +557,8 @@ fun ActiveOperationsHud(
                     },
                     etaClock = formatCompletionClock(etaRemMs, wallNowMs).ifEmpty { null },
                     detail = composition.ifEmpty { null },
+                    cargoSubline = cargoSubline,
+                    cargoSublineColor = if (isTrophyReturn) VisorColors.Gas else VisorColors.AccentHighlight,
                     progress = flightProgress,
                     actionLabel = if (isArrived) {
                         // [V62e-4c] Обработчик `collectMission` досрочно завершает
@@ -725,6 +746,8 @@ fun ActiveOperationsHud(
                                         status = op.status,
                                         etaClock = op.etaClock,
                                         detail = op.detail,
+                                        cargoSubline = op.cargoSubline,
+                                        cargoSublineColor = op.cargoSublineColor,
                                         progress = op.progress,
                                         actionLabel = op.actionLabel,
                                         actionShowVcIcon = op.actionShowVcIcon,
@@ -764,6 +787,9 @@ private fun OperationRow(
     etaClock: String? = null,
     /** [V27-06] Краткий состав операции или оценка угрозы. */
     detail: String? = null,
+    /** [V70c] Компактная 1-строчная подстрока трофеев/груза на борту возвращающегося флота. */
+    cargoSubline: String? = null,
+    cargoSublineColor: Color = VisorColors.Gas,
     actionLabel: String?,
     actionEnabled: Boolean,
     accent: Color,
@@ -837,6 +863,15 @@ private fun OperationRow(
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (cargoSubline != null) {
+            VisorText(
+                cargoSubline,
+                style = VisorType.micro,
+                color = cargoSublineColor,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1153,6 +1188,14 @@ private fun OperationHudRow(op: ActiveOperationEntry) {
                 text = op.detail,
                 style = TextStyle(fontSize = 10.5.sp, color = HudTokens.TextSecondary),
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (op.cargoSubline != null) {
+            BasicText(
+                text = op.cargoSubline,
+                style = TextStyle(fontSize = 10.sp, color = op.cargoSublineColor),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

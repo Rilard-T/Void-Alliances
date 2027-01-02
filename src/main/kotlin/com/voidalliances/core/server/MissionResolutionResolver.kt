@@ -257,12 +257,13 @@ internal class MissionResolutionResolver(
         }
         val home = planets[mission.originPlanetId]
         val homeIsOurs = home != null && home.ownerId == state.player.id
-        val berth = if (homeIsOurs) home else state.ownedBerth(mission.originPlanetId)
+        val liveState = if (homeIsOurs) state else state.copy(planets = planets.values.toList())
+        val berth = if (homeIsOurs) home else liveState.ownedBerth(mission.originPlanetId)
         if (home != null && !homeIsOurs && berth != null) {
             // База потеряна, пока флот был в рейде: корабли, десант и груз
             // не отдаются врагу и не телепортируются — флот идёт на
             // ближайшую свою планету своим обычным ходом.
-            val seconds = state.travelSecondsBetween(
+            val seconds = liveState.travelSecondsBetween(
                 balanceConfig = balanceConfig,
                 originPlanetId = berth.id,
                 targetSystemId = home.systemId,
@@ -300,7 +301,7 @@ internal class MissionResolutionResolver(
                 )
             }
         }
-        val landing = if (homeIsOurs) home else berth
+        val landing = if (homeIsOurs) home else berth?.let { planets[it.id] ?: it }
         if (landing != null) {
             val returningCarrier = FlagshipOps.carrierOf(mission.ships)
             val orbitalShips: Map<ShipType, Int>
@@ -377,6 +378,10 @@ internal class MissionResolutionResolver(
             "ФЛОТ ВЕРНУЛСЯ"
         }
         val shipsSummary = sortedReturning.joinToString(" · ") { "${it.key.hull.displayName} ×${it.value}" }
+        val isTrophyCargo = mission.targetAnomalyId != null ||
+            mission.targetCitadelId != null ||
+            mission.missionType == MissionType.ATTACK ||
+            mission.missionType == MissionType.SPY
         val cargoParts = buildList {
             if (mission.cargo.metal > 0.5) add("+${mission.cargo.metal.toLong()} MTL")
             if (mission.cargo.gas > 0.5) add("+${mission.cargo.gas.toLong()} GAS")
@@ -384,7 +389,10 @@ internal class MissionResolutionResolver(
         }
         val returnDetail = buildList {
             if (shipsSummary.isNotBlank()) add(shipsSummary)
-            if (cargoParts.isNotEmpty()) add("ГРУЗ: ${cargoParts.joinToString(" ")}")
+            if (landing != null && cargoParts.isNotEmpty()) {
+                val cargoLabel = if (isTrophyCargo) "ТРОФЕИ ВЫГРУЖЕНЫ" else "ГРУЗ"
+                add("$cargoLabel: ${cargoParts.joinToString(" · ")}")
+            }
         }.joinToString(" · ")
         scratch.empireEventsToAdd += EmpireEvent(
             id = eventId(),
@@ -538,7 +546,8 @@ internal class MissionResolutionResolver(
             return
         }
 
-        // Мирный сигнал (без охраны): без боя, сразу награда/сбор.
+        // Мирный сигнал (без охраны): без боя, VC и опыт начисляются сразу,
+        // а физические ресурсы MTL / GAS / CRY едут домой в трофейном трюме.
         if (targetAnomaly.isPeaceful) {
             val peacefulLoot = FlagshipVeterancy.lootResources(
                 targetAnomaly.rewardResources,
@@ -549,11 +558,6 @@ internal class MissionResolutionResolver(
                     balanceConfig.flagshipVeteran
                 )
             )
-            planets[orbitMission.originPlanetId]?.let { origin ->
-                planets[origin.id] = origin.copy(
-                    resources = origin.resources + peacefulLoot
-                )
-            }
             scratch.player = scratch.player.copy(
                 voidCores = scratch.player.voidCores + targetAnomaly.guaranteedVoidCores
             )
@@ -564,11 +568,18 @@ internal class MissionResolutionResolver(
                 if (targetAnomaly.type == AnomalyType.GAS_ANOMALY) CommanderXpSource.GAS_ANOMALY else CommanderXpSource.BATTLE_VICTORY,
                 now
             )
-            val peacefulDetail = buildList {
+            val peacefulLootParts = buildList {
                 if (peacefulLoot.metal > 0.5) add("+${peacefulLoot.metal.toLong()} MTL")
                 if (peacefulLoot.gas > 0.5) add("+${peacefulLoot.gas.toLong()} GAS")
                 if (peacefulLoot.crystals > 0.5) add("+${peacefulLoot.crystals.toLong()} CRY")
-                if (targetAnomaly.guaranteedVoidCores > 0L) add("+${targetAnomaly.guaranteedVoidCores} VC")
+            }
+            val peacefulDetail = buildList {
+                if (peacefulLootParts.isNotEmpty()) {
+                    add("НА БОРТУ: ${peacefulLootParts.joinToString(" · ")}")
+                }
+                if (targetAnomaly.guaranteedVoidCores > 0L) {
+                    add("+${targetAnomaly.guaranteedVoidCores} VC ПОЛУЧЕНО")
+                }
             }.joinToString(" · ")
             scratch.empireEventsToAdd += EmpireEvent(
                 id = eventId(),
@@ -585,7 +596,8 @@ internal class MissionResolutionResolver(
                 orbitMission.ships,
                 orbitMission.troops,
                 targetAnomaly.systemId,
-                targetOrbit = 0
+                targetOrbit = 0,
+                cargoReturn = orbitMission.cargo + peacefulLoot
             )
             return
         }
@@ -670,14 +682,10 @@ internal class MissionResolutionResolver(
         scratch.reports += report
 
         if (wonAnomaly) {
-            // Награда начисляется сразу на планету-источник, чтобы её
-            // нельзя было потерять вместе с флотом на обратном пути.
+            // [V70c] Физические трофеи MTL / GAS / CRY загружаются в трофейный
+            // трюм возвращающегося флота (без лимита CARGO-вместимости) и
+            // зачисляются на склад колонии строго при посадке дома.
             // Ветеранский ранг флагмана уже применён к `combatLoot`.
-            planets[orbitMission.originPlanetId]?.let { origin ->
-                planets[origin.id] = origin.copy(
-                    resources = origin.resources + combatLoot
-                )
-            }
             scratch.player = scratch.player.copy(
                 voidCores = scratch.player.voidCores + targetAnomaly.guaranteedVoidCores
             )
@@ -695,11 +703,16 @@ internal class MissionResolutionResolver(
             awardCommanderXp(scratch, CommanderXpSource.BATTLE_PARTICIPATION, now)
             awardCommanderXp(scratch, CommanderXpSource.BATTLE_VICTORY, now)
             rollCosmeticDrop(targetAnomaly, seed)?.let { scratch.ownedCosmetics += it }
-            val lootDetailParts = buildList {
-                add("ПОБЕДА")
+            val lootResourceParts = buildList {
                 if (combatLoot.metal > 0.5) add("+${combatLoot.metal.toLong()} MTL")
                 if (combatLoot.gas > 0.5) add("+${combatLoot.gas.toLong()} GAS")
                 if (combatLoot.crystals > 0.5) add("+${combatLoot.crystals.toLong()} CRY")
+            }
+            val lootDetailParts = buildList {
+                add("ПОБЕДА")
+                if (lootResourceParts.isNotEmpty()) {
+                    add("НА БОРТУ: ${lootResourceParts.joinToString(" · ")}")
+                }
                 if (targetAnomaly.guaranteedVoidCores > 0L) add("+${targetAnomaly.guaranteedVoidCores} VC")
             }
             scratch.empireEventsToAdd += EmpireEvent(
@@ -732,7 +745,8 @@ internal class MissionResolutionResolver(
             report.survivingAttackerShips,
             report.survivingAttackerTroops,
             targetAnomaly.systemId,
-            targetOrbit = 0
+            targetOrbit = 0,
+            cargoReturn = if (wonAnomaly) orbitMission.cargo + combatLoot else orbitMission.cargo
         )
     }
 
