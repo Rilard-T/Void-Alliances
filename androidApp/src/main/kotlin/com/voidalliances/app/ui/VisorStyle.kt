@@ -251,11 +251,16 @@ fun visorCompactModalWidthFraction(): Float = 0.74f
 
 fun formatAmount(value: Double): String {
     val rounded = value.roundToLong()
+    val abs = kotlin.math.abs(rounded)
     return when {
-        rounded >= 10_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
-        rounded >= 1_000_000 -> String.format(Locale.US, "%.2fM", value / 1_000_000.0)
-        rounded >= 100_000 -> String.format(Locale.US, "%.0fK", value / 1000.0)
-        rounded >= 10_000 -> String.format(Locale.US, "%.1fK", value / 1000.0)
+        abs >= 10_000_000L -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
+        abs >= 1_000_000L -> String.format(Locale.US, "%.2fM", value / 1_000_000.0)
+        abs >= 100_000L -> String.format(Locale.US, "%.0fK", value / 1000.0)
+        abs >= 10_000L -> String.format(Locale.US, "%.1fK", value / 1000.0)
+        abs >= 1_000L -> {
+            val sign = if (rounded < 0L) "-" else ""
+            String.format(Locale.US, "%s%d\u00A0%03d", sign, abs / 1_000L, abs % 1_000L)
+        }
         else -> rounded.toString()
     }
 }

@@ -1522,6 +1522,8 @@ private fun HomeDirectionPointer(
 }
 private const val DOCK_ORB_GLOW_FACTOR = 1.04f
 private const val DOCK_LABEL_BOTTOM_DP = 5f
+/** [V70b] Базовая линия подписей крыльев (`ГАЛАКТИКА` / `ИМПЕРИЯ`) на 4 dp выше кромки — в линию с `СИСТЕМА`. */
+private const val DOCK_WING_LABEL_BOTTOM_DP = DOCK_LABEL_BOTTOM_DP + 4f
 private const val DOCK_ORB_LABEL_CLEARANCE_DP = 2f
 
 /** Внешний радиус свечения шара дока в dp HUD-масштаба. */
@@ -1712,7 +1714,10 @@ fun UnifiedBottomDock(
     // [V62a] Сверху оставлен запас под ореол шара: дуга и свечение не обрезаются.
     val dockHeightDp = orbCenterFromBottom + orbOuterRadiusDp + orbSizeDp * 0.55f + 46f
     val footHalfDp = minOf(44f * labelScale, innerArcRadiusDp * 0.86f)
-    val wingIconSizeDp = (tuner.dockWingIconSizeDp * tuner.dockWingScale)
+    // [V70b] Базовый размер иконки крыла откалиброван так, чтобы при `iconScale = 1.0`
+    // иконка сидела в оптическом масштабе ~25..28 dp, а ползунок `0.5x..2.0x` честно
+    // масштабировал её вплоть до безопасного потолка крыла (`<= 44 dp`).
+    val wingIconSizeDp = (tuner.dockWingIconSizeDp * 0.72f * tuner.dockWingScale)
         .coerceAtLeast(12f)
     // [V62e-4a] Три независимые PNG-части: у каждого крыла и круга свой блок инспектора.
     val leftFullBasePngW = if (leftWingTune.width > 0f) leftWingTune.width else unifiedDockHalfWidthDp(tuner) * 2f
@@ -1846,10 +1851,8 @@ fun UnifiedBottomDock(
             } else {
                 0f
             }
-            val leftSafeIconDp = minOf(
-                leftWingIconDp.value * 1.15f,
-                (leftVisibleH - 30f).coerceIn(18f, 30f),
-            ).coerceIn(18f, 30f).dp
+            val leftMaxIconDp = (leftVisibleH - 16f).coerceIn(20f, 44f)
+            val leftSafeIconDp = (leftWingIconDp.value * 1.15f).coerceIn(14f, leftMaxIconDp).dp
             DockWingPart(
                 image = leftWingImage,
                 srcOffset = IntOffset(0, DOCK_WING_SRC_TOP_PX),
@@ -1867,18 +1870,18 @@ fun UnifiedBottomDock(
                         .tunerTarget(TunerTarget.DOCK_LEFT_WING),
                     onClick = { onSelect(HudTab.GALAXY) },
                 ) {
-                    // [V70a-2] Индикатор вынесен из Column в overlay у нижней кромки:
-                    // активная/неактивная высота контента идентична (0 px скачка), а подпись
-                    // прижата к общей базовой линии `DOCK_LABEL_BOTTOM_DP` (как у орба).
-                    // Иконка увеличена до ~30 dp на `global = 1.0` и безопасно сжимается на малых крыльях;
-                    // оптический сдвиг 5 dp влево уводит контент от выреза орба.
+                    // [V70a-2/V70b] Индикатор вынесен из Column в overlay у нижней кромки (0 px скачка),
+                    // базовая линия подписи поднята на `DOCK_WING_LABEL_BOTTOM_DP` вровень с `СИСТЕМА`,
+                    // а все слайдеры Инспектора (`iconOffsetX/Y`, `textOffsetX/Y`, `iconScale`)
+                    // применяются вживую внутри `.clip(DOCK_LEFT_WING_SHAPE)`.
                     Box(Modifier.matchParentSize()) {
                         Box(
                             Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 3.dp)
+                                .padding(bottom = 5.dp)
                                 .offset(
                                     x = (-5f + leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
+                                    y = (leftWingTune.textOffsetY + leftWingTune.contentOffsetY).dp,
                                 )
                                 .width(26.dp)
                                 .height(1.5.dp)
@@ -1894,7 +1897,7 @@ fun UnifiedBottomDock(
                                 .padding(
                                     start = leftWingTune.paddingH.coerceAtLeast(0f).dp,
                                     end = leftWingTune.paddingH.coerceAtLeast(0f).dp,
-                                    bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                                    bottom = DOCK_WING_LABEL_BOTTOM_DP.dp,
                                 ),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1905,6 +1908,7 @@ fun UnifiedBottomDock(
                                 alpha = if (galaxyActive) 1f else 0.78f,
                                 modifier = Modifier.offset(
                                     x = (leftWingTune.iconOffsetX + leftWingTune.contentOffsetX).dp,
+                                    y = (leftWingTune.iconOffsetY + leftWingTune.contentOffsetY).dp,
                                 ),
                             )
                             ChromeLabel(
@@ -1914,6 +1918,7 @@ fun UnifiedBottomDock(
                                 scale = leftWingLabelScale,
                                 modifier = Modifier.offset(
                                     x = (leftWingTune.textOffsetX + leftWingTune.contentOffsetX).dp,
+                                    y = (leftWingTune.textOffsetY + leftWingTune.contentOffsetY).dp,
                                 ),
                             )
                         }
@@ -1931,10 +1936,8 @@ fun UnifiedBottomDock(
                     } else {
                         0f
                     }
-                    val rightSafeIconDp = minOf(
-                        rightWingIconDp.value,
-                        (rightVisibleH - 34f).coerceIn(16f, 26f),
-                    ).coerceIn(16f, 26f).dp
+                    val rightMaxIconDp = (rightVisibleH - 16f).coerceIn(20f, 44f)
+                    val rightSafeIconDp = rightWingIconDp.value.coerceIn(14f, rightMaxIconDp).dp
                     DockWingPart(
                         image = rightWingImage,
                         srcOffset = IntOffset(623 - 221, DOCK_WING_SRC_TOP_PX),
@@ -1952,15 +1955,16 @@ fun UnifiedBottomDock(
                             .tunerTarget(TunerTarget.DOCK_RIGHT_WING),
                         onClick = { (onEmpireClick ?: { onSelect(HudTab.BASE) }).invoke() },
                     ) {
-                        // [V70a-2] Симметрично левому крылу: overlay-индикатор у нижней кромки,
-                        // общая базовая линия подписи, иконка до 30 dp и оптический сдвиг 5 dp вправо.
+                        // [V70a-2/V70b] Симметрично левому крылу: overlay-индикатор у нижней кромки,
+                        // базовая линия подписи вровень с `СИСТЕМА` и живые сдвиги/масштаб Инспектора.
                         Box(Modifier.matchParentSize()) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 3.dp)
+                                    .padding(bottom = 5.dp)
                                     .offset(
                                         x = (5f + rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
+                                        y = (rightWingTune.textOffsetY + rightWingTune.contentOffsetY).dp,
                                     )
                                     .width(26.dp)
                                     .height(1.5.dp)
@@ -1976,7 +1980,7 @@ fun UnifiedBottomDock(
                                     .padding(
                                         start = rightWingTune.paddingH.coerceAtLeast(0f).dp,
                                         end = rightWingTune.paddingH.coerceAtLeast(0f).dp,
-                                        bottom = DOCK_LABEL_BOTTOM_DP.dp,
+                                        bottom = DOCK_WING_LABEL_BOTTOM_DP.dp,
                                     ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1984,6 +1988,7 @@ fun UnifiedBottomDock(
                                 Box(
                                     modifier = Modifier.offset(
                                         x = (rightWingTune.iconOffsetX + rightWingTune.contentOffsetX).dp,
+                                        y = (rightWingTune.iconOffsetY + rightWingTune.contentOffsetY).dp,
                                     ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -2017,6 +2022,7 @@ fun UnifiedBottomDock(
                                     scale = rightWingLabelScale,
                                     modifier = Modifier.offset(
                                         x = (rightWingTune.textOffsetX + rightWingTune.contentOffsetX).dp,
+                                        y = (rightWingTune.textOffsetY + rightWingTune.contentOffsetY).dp,
                                     ),
                                 )
                             }

@@ -34,6 +34,7 @@ import com.voidalliances.core.model.SpaceAnomaly
 import com.voidalliances.core.model.TroopType
 import com.voidalliances.core.model.TroopCatalog
 import com.voidalliances.core.model.WarpBeaconState
+import com.voidalliances.core.model.WarpJumpWindow
 import com.voidalliances.core.raid.ActiveRaid
 import com.voidalliances.core.raid.RaidIntel
 import com.voidalliances.core.tech.TechTreeState
@@ -97,10 +98,30 @@ fun MissionFocusContent(
     onRecall: () -> Unit,
     onBoost: () -> Unit,
     onReturnToSystem: () -> Unit,
+    activeSystemId: String? = null,
 ) {
-    val originName = state.planet(mission.originPlanetId)?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
+    // [V70b] Локальный тик 250 мс: обратный отсчёт гиперперехода и пути обновляется плавно.
+    var liveNow by remember(mission.missionId) { mutableStateOf(now) }
+    LaunchedEffect(mission.missionId, now, state.timeScale) {
+        val baseNow = now
+        val startWall = android.os.SystemClock.elapsedRealtime()
+        val scale = state.timeScale.coerceAtLeast(0.1)
+        liveNow = baseNow
+        while (true) {
+            val elapsed = (android.os.SystemClock.elapsedRealtime() - startWall).coerceAtLeast(0L)
+            liveNow = baseNow + (elapsed * scale).toLong()
+            kotlinx.coroutines.delay(250L)
+        }
+    }
+    val originPlanet = state.planet(mission.originPlanetId)
+    val originName = originPlanet?.name?.uppercase(Locale.US) ?: "ПЛАНЕТА"
     val targetName = localizedMissionTargetName(state, mission)?.uppercase(Locale.US)
         ?: mission.missionType.displayName.uppercase(Locale.US)
+    val originSystemId = originPlanet?.systemId
+    val targetSystemId = mission.targetPlanetId?.let { state.planet(it)?.systemId }
+        ?: mission.targetAnomalyId?.let { state.anomaly(it)?.systemId }
+    val isInterstellar = (originSystemId != null && targetSystemId != null && originSystemId != targetSystemId) ||
+        mission.targetCitadelId != null
     val isArrived = mission.status == MissionStatus.ARRIVED
     val isReturning = mission.status == MissionStatus.RETURNING
     val targetAnomaly = mission.targetAnomalyId?.let { state.anomaly(it) }
@@ -113,7 +134,7 @@ fun MissionFocusContent(
     // фазу без залипания на `00:00` или `ГОТОВО`.
     val effectiveArrived = isArrived || (
         mission.status == MissionStatus.IN_TRANSIT &&
-            now >= mission.arrivalTime &&
+            liveNow >= mission.arrivalTime &&
             !isFlagshipRelocation &&
             orbitProcedureMs > 0L
         )
@@ -122,10 +143,32 @@ fun MissionFocusContent(
     } else {
         mission.arrivalTime + orbitProcedureMs
     }
-    val effectiveReturning = isReturning || (effectiveArrived && orbitEndsAt > 0L && now >= orbitEndsAt)
+    val effectiveReturning = isReturning || (effectiveArrived && orbitEndsAt > 0L && liveNow >= orbitEndsAt)
     val showArrived = effectiveArrived && !effectiveReturning
+    // [V70b] Межзвёздный гиперпереход (`LEG_FRACTION .. 1 - LEG_FRACTION`) или ожидание
+    // входа кораблей в целевую 3D-систему до момента `ВАРП ВХОД` (`1 - LEG_FRACTION`).
+    val legDurationMs = (mission.arrivalTime - mission.departureTime).coerceAtLeast(0L)
+    val departWarpAtMs = if (isInterstellar && !showArrived && legDurationMs > 0L) {
+        WarpJumpWindow.jumpTimeMs(mission, departing = true)
+    } else {
+        null
+    }
+    val enterSystemAtMs = if (isInterstellar && !showArrived && legDurationMs > 0L) {
+        WarpJumpWindow.jumpTimeMs(mission, departing = false)
+    } else {
+        null
+    }
+    val destSystemId = if (effectiveReturning) originSystemId else targetSystemId
+    val inDeepHypertransit = departWarpAtMs != null && enterSystemAtMs != null &&
+        liveNow >= departWarpAtMs && liveNow < enterSystemAtMs
+    val awaitingEntryInViewedSystem = enterSystemAtMs != null &&
+        liveNow < enterSystemAtMs &&
+        (activeSystemId == null || activeSystemId == destSystemId)
+    val showHypertransitBanner = isInterstellar && !showArrived &&
+        (inDeepHypertransit || awaitingEntryInViewedSystem)
     val statusBadge = when {
         showArrived -> "НА ОРБИТЕ"
+        inDeepHypertransit -> "ГИПЕРПЕРЕХОД"
         effectiveReturning -> "ВОЗВРАТ"
         mission.targetAnomalyId != null && isPeacefulAnomaly -> "РАЗВЕДКА"
         mission.targetAnomalyId != null -> "РЕЙД"
@@ -142,6 +185,7 @@ fun MissionFocusContent(
     val statusColor = when {
         hostileMission -> VisorColors.ProgressAttack
         showArrived -> VisorColors.AegisAccent
+        inDeepHypertransit -> VisorColors.AccentHighlight
         effectiveReturning -> accent
         mission.targetAnomalyId != null && isPeacefulAnomaly -> VisorColors.XylarAccent
         mission.targetAnomalyId != null -> VisorColors.VesperaAccent
@@ -149,10 +193,11 @@ fun MissionFocusContent(
     }
     fun ceilDurationMs(rawMs: Long): Long = ((rawMs.coerceAtLeast(1L) + 999L) / 1000L) * 1000L
     val remainingMs = when {
-        showArrived -> ceilDurationMs(orbitEndsAt - now)
+        showArrived -> ceilDurationMs(orbitEndsAt - liveNow)
         effectiveReturning && !isReturning -> ceilDurationMs((mission.arrivalTime - mission.departureTime).coerceAtLeast(1_000L))
-        else -> ceilDurationMs(mission.arrivalTime - now)
+        else -> ceilDurationMs(mission.arrivalTime - liveNow)
     }
+    val enterSystemRemainingMs = enterSystemAtMs?.let { ceilDurationMs(it - liveNow) }
     // [V62e-7a] Возврат с аномалии: награда уже на складе, поэтому показываем
     // реальные трофеи операции вместо ложного «ТРЮМ ПУСТ».
     val anomalyReport = if (mission.targetAnomalyId != null) {
@@ -218,6 +263,23 @@ fun MissionFocusContent(
         style = VisorType.micro,
         color = statusColor,
     )
+    if (showHypertransitBanner && enterSystemRemainingMs != null) {
+        val hyperColor = if (hostileMission) VisorColors.ProgressAttack else VisorColors.AccentHighlight
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(hyperColor.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                .border(0.8.dp, hyperColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 7.dp, vertical = 4.dp),
+        ) {
+            VisorText(
+                "В ГИПЕРПЕРЕХОДЕ · Вход в систему через ${formatDuration(enterSystemRemainingMs)}",
+                style = VisorType.micro,
+                color = hyperColor,
+                maxLines = 2,
+            )
+        }
+    }
 
     Column(
         Modifier
@@ -278,7 +340,7 @@ fun MissionFocusContent(
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (showArrived) {
-            val orbitRemainingMs = (orbitEndsAt - now).coerceAtLeast(0L)
+            val orbitRemainingMs = (orbitEndsAt - liveNow).coerceAtLeast(0L)
             // [V65h-2] Полная длительность орбитальной процедуры для правила `> 2 мин`.
             val orbitTotalMs = (orbitEndsAt - mission.arrivalTime).coerceAtLeast(1L)
             val boostCost = state.balanceConfig.speedup.costForMs(

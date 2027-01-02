@@ -571,7 +571,7 @@ private fun ColonyResourceFillCell(
         ) {
             HudGlyph(icon = icon, size = 11.dp, tint = statusColor)
             VisorText(
-                "$code ${formatEmpireAmount(amount)}",
+                "$code ${formatAmount(amount)}",
                 style = VisorType.micro,
                 color = VisorColors.TextPrimary,
                 maxLines = 1,
@@ -590,23 +590,11 @@ private fun ColonyResourceFillCell(
             height = 3.dp,
         )
         VisorText(
-            "+${formatEmpireAmount(ratePerHour)}/ч · кап ${formatEmpireAmount(safeCap)}",
+            "+${formatAmount(ratePerHour)}/ч · кап ${formatAmount(safeCap)}",
             style = VisorType.micro.copy(fontSize = 7.5.sp, lineHeight = 9.sp),
             color = VisorColors.TextSecondary,
             maxLines = 1,
         )
-    }
-}
-
-/** [V70a-2] Единый формат чисел в карточке колонии: `1 000..9 999` с пробелом тысяч, `>= 10 000` через `K`/`M`. */
-private fun formatEmpireAmount(value: Double): String {
-    val rounded = kotlin.math.round(value).toLong()
-    return if (rounded in 1_000L..9_999L) {
-        val thousands = rounded / 1_000L
-        val rem = rounded % 1_000L
-        String.format(java.util.Locale.US, "%d %03d", thousands, rem)
-    } else {
-        formatAmount(value)
     }
 }
 

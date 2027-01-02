@@ -166,9 +166,16 @@ internal fun ReportTab(
                 )
             }
             val survivingAttackers = report.survivingAttackerShips.values.sum()
-            val survivingDefenders = report.survivingDefenderShips.values.sum() + report.survivingDefenderTurrets
+            val survivingDefenderShips = report.survivingDefenderShips.values.sum()
+            val survivingDefenderTurrets = report.survivingDefenderTurrets
+            val hasOrbitalTurrets = survivingDefenderTurrets > 0 || report.defenderLosses.orbitalDefenseUnits > 0
+            val defenderSummaryText = if (hasOrbitalTurrets && survivingDefenderTurrets > 0) {
+                "$survivingDefenderShips КОР. + $survivingDefenderTurrets ПВО"
+            } else {
+                "$survivingDefenderShips КОР."
+            }
             VisorText(
-                "ВЫЖИЛО: АТАКУЮЩИЙ $survivingAttackers КОР. · ЗАЩИТНИК $survivingDefenders ЕД.",
+                "ВЫЖИЛО: АТАКУЮЩИЙ $survivingAttackers КОР. · ЗАЩИТНИК $defenderSummaryText",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )

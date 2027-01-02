@@ -44,6 +44,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 
 @Composable
@@ -70,6 +73,8 @@ fun StarSystem3DView(
     // [V65h-1] Скрытие аппаратного слоя SurfaceView на ГАЛАКТИКЕ (View.INVISIBLE):
     // полностью исключает однокадровый пробой 3D-сцены сквозь 2D-карту Галактики.
     surfaceHidden: Boolean = false,
+    // [V70b] Сигнал первого фактически отрисованного GL-кадра после выхода из паузы/скрытия.
+    onFirstFrameRendered: (() -> Unit)? = null,
     // [V20-07] Ненулевое значение запускает плавный отлёт камеры в обзор
     // системы (возврат с планеты / Split-экрана колонии).
     pullBackToken: Int = 0,
@@ -275,6 +280,7 @@ fun StarSystem3DView(
     val currentOnAnomalyTap by rememberUpdatedState(onAnomalyTap)
     val currentSuppressBackgroundTap by rememberUpdatedState(suppressBackgroundTap)
     val currentOnReleaseChase by rememberUpdatedState(onReleaseChase)
+    val currentOnFirstFrameRendered by rememberUpdatedState(onFirstFrameRendered)
     SideEffect {
         renderer.onChaseReleased = {
             glView?.post {
@@ -316,18 +322,28 @@ fun StarSystem3DView(
                     it.onBackgroundTap = { if (!currentSuppressBackgroundTap) currentOnBackgroundTap() }
                     it.onPlanetTap = { planet -> currentOnPlanetTap(planet) }
                     it.onAnomalyTap = { anomaly -> currentOnAnomalyTap(anomaly) }
+                    it.onFirstFrameRendered = { currentOnFirstFrameRendered?.invoke() }
                     it.visibility = if (surfaceHidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
+                    if (!surfaceHidden && !renderPaused) {
+                        it.armFirstFrameCallback()
+                    }
                     it.renderPaused = renderPaused || surfaceHidden
                 }
             },
             update = {
                 val targetVisibility = if (surfaceHidden) android.view.View.INVISIBLE else android.view.View.VISIBLE
                 val wasHidden = it.visibility != android.view.View.VISIBLE
+                val targetPaused = renderPaused || surfaceHidden
+                val wasPaused = it.renderPaused
+                val resumingLive = (wasHidden || wasPaused) && !surfaceHidden && !renderPaused
+                if (resumingLive) {
+                    it.armFirstFrameCallback()
+                }
                 if (it.visibility != targetVisibility) {
                     it.visibility = targetVisibility
                 }
-                it.renderPaused = renderPaused || surfaceHidden
-                if (wasHidden && !surfaceHidden && !renderPaused) {
+                it.renderPaused = targetPaused
+                if (resumingLive) {
                     it.wakeRender()
                 }
             },
@@ -345,6 +361,31 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
     var onBackgroundTap: () -> Unit = {}
     var onPlanetTap: (Planet) -> Unit = {}
     var onAnomalyTap: (SpaceAnomaly) -> Unit = {}
+    var onFirstFrameRendered: () -> Unit = {}
+
+    private val awaitingFirstFrame = AtomicBoolean(false)
+
+    /** [V70b] Запрашивает одноразовый колбэк после ближайшего живого `onDrawFrame` без правок `StarSystemRenderer`. */
+    fun armFirstFrameCallback() {
+        awaitingFirstFrame.set(true)
+    }
+
+    private val frameTrackingRenderer = object : Renderer {
+        override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+            renderer.onSurfaceCreated(gl, config)
+        }
+
+        override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+            renderer.onSurfaceChanged(gl, width, height)
+        }
+
+        override fun onDrawFrame(gl: GL10?) {
+            renderer.onDrawFrame(gl)
+            if (awaitingFirstFrame.compareAndSet(true, false)) {
+                postOnAnimation { onFirstFrameRendered() }
+            }
+        }
+    }
 
     /** [V24-07] Комфортный запас тапа вокруг диска планеты, px. */
     private val comfortTapPx = 14f * resources.displayMetrics.density
@@ -385,7 +426,7 @@ class StarSystemGlSurfaceView(context: Context, private val renderer: StarSystem
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         holder.setFormat(PixelFormat.TRANSLUCENT)
         setZOrderOnTop(false)
-        setRenderer(renderer)
+        setRenderer(frameTrackingRenderer)
         // [T1] Кадры рисует только управляемый цикл (жест/переход/спокойный обзор).
         renderMode = RENDERMODE_WHEN_DIRTY
     }

@@ -423,9 +423,9 @@ fun SlotActionContent(
             maxLines = 8,
             overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         )
-        VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent, maxLines = 2)
+        VisorText("Сейчас: ${effect.current}", style = VisorType.micro, color = accent, maxLines = 4, overflow = TextOverflow.Clip)
         if (!blockedByCap) {
-            VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 2)
+            VisorText("След. ур.: ${effect.next}", style = VisorType.micro, color = VisorColors.VesperaAccent, maxLines = 4, overflow = TextOverflow.Clip)
             // Стоимость платится со склада этой планеты, а не из общего котла.
             val hasRes = localResources.covers(cost)
             VisorText(
@@ -583,8 +583,8 @@ fun SlotActionContent(
                                         shortName(type),
                                         style = VisorType.micro,
                                         color = if (selected) VisorColors.TextPrimary else VisorColors.TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Clip,
                                     )
                                     VisorText(
                                         "${formatAmount(cardCost.metal)}/${formatAmount(cardCost.gas)}/${formatAmount(cardCost.crystals)}",
@@ -630,28 +630,31 @@ fun SlotActionContent(
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     VisorText(
                         previewType.displayName.uppercase(Locale.US),
                         style = VisorType.label,
                         color = VisorColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
                         modifier = Modifier.weight(1f),
                     )
                     VisorText(
                         formatDuration(buildSeconds * 1000L),
                         style = VisorType.micro,
                         color = VisorColors.TextDim,
+                        maxLines = 1,
                     )
                 }
-                // [V62e-3] Описание эффекта выводится полностью, без обрезки
-                // «усиливает ...» у Орбитальной обороны и других построек.
+                // [V62e-3/V70b] Описание эффекта выводится полностью, без обрезки
+                // многоточием на 800×360 и `fontScale = 1.3f` (включая КРИСТАЛЛЫ и ПВО).
                 VisorText(
                     "${buildEffect.current} · ${sentenceCase(buildEffect.description)}",
                     style = VisorType.micro,
                     color = VisorColors.TextDim,
-                    maxLines = 4,
+                    maxLines = 6,
                     overflow = TextOverflow.Clip,
                 )
                 VisorText(
@@ -1276,8 +1279,8 @@ private fun TradeHubExchangeContent(
             sentenceCase(effect.description),
             style = VisorType.micro,
             color = VisorColors.TextDim,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 4,
+            overflow = TextOverflow.Clip,
         )
     }
 }

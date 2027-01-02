@@ -2,6 +2,12 @@
 
 Полная хронология проходов и изменений, перенесённая из `PROJECT_STATUS.md`.
 
+- **`[V69e]` — локальные связные территории альянсов и clip-safe крылья дока (`faa7646`, `androidApp/`, без `UNLOCK=`):**
+  - **P1 Зоны альянсов (`GalaxyMapShared.kt`, `GalaxyMapDerivedData.kt`, `GalaxyMapCanvasBackdrop.kt`, `MapLayers.kt`):** разбиение владений в `remember` на локальные связные компоненты (`HALO`/`CAPSULE`/`CONTOUR`/`CORRIDORS`) без глобальных пузырей; метки `◆ AEGS / VESP / XYLR` с `safeRect` и фолбэком `drawBackdropLabel`. 0 новых аллокаций в `Canvas`.
+  - **P1 Крылья дока (`HudChrome.kt`, вне `@LOCKED`):** clip-safe вёрстка внутри трапециевидного `.clip(DOCK_*_WING_SHAPE)` с запасом снизу `>= 5 dp`.
+  - **Проверки:** **563 PASSED, 0 FAILED**; `compileDebugKotlin` BUILD SUCCESSFUL; `git diff --check` и `check_locks.py` OK.
+- **`[V69d]` — гарантированная видимость `◆ AEGS` и аудит `СТЫЧКИ` (`4769f62`, `androidApp/`, без `UNLOCK=`):**
+  - **P1 `◆ AEGS`:** якоря меток альянсов зажаты в `safeRect` с фолбэком на центроид видимых систем; проверена логика `СТЫЧКИ · N`. **563 PASSED, 0 FAILED**; `compileDebugKotlin` BUILD SUCCESSFUL.
 - **`[Распил MapLayers.kt]` — декомпозиция карты Галактики (`0d61460`, `androidApp/`, без `UNLOCK=`):**
   - Выделены `GalaxyMap*.kt`, `PlanetBaseScreen.kt`, `SystemMap*.kt`, `SystemOverlays.kt`; обновлены `repo-map.md` и отчёт декомпозиции.
 - **`[V69c]` — срочный хотфикс P0 3D-рендера и P1 крыльев дока (`e4c8330`, `androidApp/`, `UNLOCK=StarSystemRenderer.kt`):**

@@ -992,6 +992,25 @@ fun VoidAlliancesApp(
             val labelProjection = remember { ScreenProjection(96) }
             val baseProjection = remember { ScreenProjection(32) }
             val density = LocalDensity.current.density
+            // [V70b] Бесшовный выход из `GALAXY` в `SYSTEM`: держим `StarfieldBackdrop`
+            // поверх `GLSurfaceView` (но ниже 2D-HUD) и не показываем 2D-подписи системы
+            // до первого живого GL-кадра (с таймаутом-страховкой 220 мс).
+            val glSurfaceHidden = scale == MapScale.GALAXY
+            val glRenderPaused = modalOpen || splashVisible || glSurfaceHidden
+            var prevGlSurfaceHidden by remember { mutableStateOf(glSurfaceHidden) }
+            var systemGlFrameReady by remember { mutableStateOf(!glSurfaceHidden) }
+            if (prevGlSurfaceHidden != glSurfaceHidden) {
+                prevGlSurfaceHidden = glSurfaceHidden
+                if (!glSurfaceHidden) {
+                    systemGlFrameReady = false
+                }
+            }
+            LaunchedEffect(systemGlFrameReady, glSurfaceHidden, glRenderPaused) {
+                if (!systemGlFrameReady && !glSurfaceHidden && !glRenderPaused) {
+                    delay(220L)
+                    systemGlFrameReady = true
+                }
+            }
             Box(Modifier.fillMaxSize()) {
                 StarfieldBackdrop(Modifier.fillMaxSize().zIndex(-1f))
                 StarSystem3DView(
@@ -1023,8 +1042,9 @@ fun VoidAlliancesApp(
                         }
                     },
                     suppressBackgroundTap = focusedPlanetId != null || pendingRemoteExitId != null,
-                    renderPaused = modalOpen || splashVisible || scale == MapScale.GALAXY,
-                    surfaceHidden = scale == MapScale.GALAXY,
+                    renderPaused = glRenderPaused,
+                    surfaceHidden = glSurfaceHidden,
+                    onFirstFrameRendered = { systemGlFrameReady = true },
                     pullBackToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemPullBackToken,
                     systemResetToken = if (scale == MapScale.BASE || focusedPlanetId != null) 0 else systemResetToken,
                     pullBackPlanetId = focusedPlanetId ?: lastPullBackPlanetId ?: ownPlanet?.id,
@@ -1042,6 +1062,10 @@ fun VoidAlliancesApp(
                     tuner = hudTunerConfig,
                     modifier = Modifier.fillMaxSize().zIndex(0f),
                 )
+                if (!glSurfaceHidden && !systemGlFrameReady) {
+                    Box(Modifier.fillMaxSize().background(VisorColors.Void).zIndex(1.5f))
+                    StarfieldBackdrop(Modifier.fillMaxSize().zIndex(1.6f))
+                }
                 when (scale) {
                     MapScale.GALAXY -> {
                         // [QA-07] Непрозрачная подложка кадра перекрывает паузированную
@@ -1086,7 +1110,7 @@ fun VoidAlliancesApp(
                         )
                     }
                     MapScale.SYSTEM -> {
-                        val showMapLabels = visorVisible && !overlayOpen &&
+                        val showMapLabels = systemGlFrameReady && visorVisible && !overlayOpen &&
                             focusedPlanetId == null && pendingRemoteExitId == null &&
                             !planetDepartureActive && systemCameraFocus == null &&
                             selectedSlotId == null && selectedAnomalyId == null
@@ -1130,7 +1154,7 @@ fun VoidAlliancesApp(
                                 .graphicsLayer { alpha = effectiveLabelsAlpha }
                                 .zIndex(2.1f),
                         )
-                        if (visorVisible && approachPlanetId == null && !planetDepartureActive &&
+                        if (systemGlFrameReady && visorVisible && approachPlanetId == null && !planetDepartureActive &&
                             pendingRemoteExitId == null && (!overlayOpen || selectedAnomalyId != null)
                         ) {
                             SystemAnomalyHoloLayer(
@@ -1626,8 +1650,10 @@ fun VoidAlliancesApp(
             // панели: не дублируем её плашкой поверх 3D-планеты.
             val hideBaseResourceToast = scale == MapScale.BASE &&
                 error.orEmpty().contains("Не хватает ресурс", ignoreCase = true)
+            val activeError = error?.takeUnless { hideBaseResourceToast }
+            val activeNotice = notice
             AnimatedVisibility(
-                visible = (error != null && !hideBaseResourceToast) || notice != null,
+                visible = activeError != null || activeNotice != null,
                 enter = fadeIn(tween(140)),
                 exit = fadeOut(tween(200)),
                 modifier = Modifier
@@ -1638,11 +1664,25 @@ fun VoidAlliancesApp(
                     // модалку и выглядел как молчаливое нажатие.
                     .zIndex(42f),
             ) {
-                error?.takeUnless { hideBaseResourceToast }?.let { message ->
-                    VisorToast(message = message, tone = VisorColors.Danger)
-                }
-                notice?.let { message ->
-                    VisorToast(message = message, tone = VisorColors.AccentHighlight)
+                if (activeError != null) {
+                    VisorToast(
+                        message = activeError,
+                        tone = VisorColors.Danger,
+                        prefix = "ОШИБКА",
+                    )
+                } else if (activeNotice != null) {
+                    // [V70b] Информационные уведомления (включая награды мирной разведки)
+                    // идут спокойным акцентом без красного префикса «ОШИБКА · ».
+                    val noticeTone = if (activeNotice.contains("+")) {
+                        VisorColors.Gas
+                    } else {
+                        VisorColors.AccentPrimary
+                    }
+                    VisorToast(
+                        message = activeNotice,
+                        tone = noticeTone,
+                        prefix = "",
+                    )
                 }
             }
 
@@ -1680,6 +1720,7 @@ fun VoidAlliancesApp(
                         empireFlagshipCount = empireFlagshipCount,
                         flagshipLimit = flagshipLimit,
                         balanceConfig = balanceConfig,
+                        activeSystemId = activeSystemId,
                     ),
                     callbacks = AppActionDrawerCallbacks(
                         runAction = { sound, block -> run(sound, block) },

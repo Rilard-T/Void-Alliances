@@ -2,6 +2,7 @@ package com.voidalliances.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -138,7 +139,9 @@ fun BattleReplayHud(
                     report = report,
                     playbackMs = effectivePlaybackMs,
                     visualPlaybackMs = playbackMs,
+                    durationMs = duration,
                     visualOrbitalDurationMs = visualOrbitalDurationMs,
+                    outcome = outcome,
                     accent = accent,
                     attackerFaction = attackerFaction,
                     balance = balance,
@@ -354,7 +357,9 @@ private fun RecordTab(
     report: BattleReport,
     playbackMs: Long,
     visualPlaybackMs: Long,
+    durationMs: Long,
     visualOrbitalDurationMs: Long,
+    outcome: String,
     accent: Color,
     attackerFaction: Faction,
     balance: ForceBalance,
@@ -367,6 +372,7 @@ private fun RecordTab(
     val inGround = groundStartMs != null && playbackMs >= groundStartMs
     val transitionFlash = groundStartMs != null && inGround &&
         playbackMs - groundStartMs in 0L..1_800L
+    val isFinished = visualPlaybackMs >= durationMs
     Box(
         Modifier
             .fillMaxSize()
@@ -388,6 +394,7 @@ private fun RecordTab(
             modifier = Modifier.fillMaxSize(),
         )
         val isSpaceAnomaly = report.isSpaceAnomalyBattle() || report.isCitadelRaid()
+        val unitLabel = if (inGround) "ЕД." else "КОР."
         // Верхняя строка: стороны боя и текущая фаза.
         Row(
             Modifier
@@ -417,7 +424,44 @@ private fun RecordTab(
                 color = HoloDefender,
             )
         }
-        // Нижняя строка: потери и состояние сторон по таймлайну.
+        // [V70b] Финальный штамп исхода поверх голограммы при `t >= duration` (0 аллокаций в DrawScope).
+        if (isFinished) {
+            val stampLabel = when (outcome) {
+                "ПОБЕДА" -> "ПОБЕДА"
+                "ПОРАЖЕНИЕ" -> "ПОРАЖЕНИЕ"
+                "НИЧЬЯ" -> "НИЧЬЯ"
+                else -> outcome
+            }
+            val stampColor = when (outcome) {
+                "ПОБЕДА" -> VisorColors.Gas
+                "ПОРАЖЕНИЕ" -> VisorColors.Danger
+                else -> VisorColors.Warning
+            }
+            val stampShape = remember { RoundedCornerShape(6.dp) }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(VisorColors.BgDeep.copy(alpha = 0.86f), stampShape)
+                    .border(1.4.dp, stampColor.copy(alpha = 0.90f), stampShape)
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                VisorText(
+                    stampLabel,
+                    style = VisorType.title,
+                    color = stampColor,
+                    maxLines = 1,
+                )
+                VisorText(
+                    "АТАКА ${balance.attackerLeft} $unitLabel · ПОТЕРИ ПРОТИВНИКА ${balance.defenderLost}",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 1,
+                )
+            }
+        }
+        // Нижняя строка: потери и состояние сторон по таймлайну (в финале правая сводка всегда сохраняется).
         Row(
             Modifier
                 .fillMaxWidth()
@@ -427,14 +471,13 @@ private fun RecordTab(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             VisorText(
-                "АТАКА ${balance.attackerLeft} ЕД. · ПОТЕРИ ${balance.attackerLost}",
+                "АТАКА ${balance.attackerLeft} $unitLabel · ПОТЕРИ ${balance.attackerLost}",
                 style = VisorType.micro,
                 color = VisorColors.TextSecondary,
             )
             val defenderSummary = when {
-                isSpaceAnomaly && balance.defenderLeft <= 0 -> "ПОТЕРИ ${balance.defenderLost}"
-                isSpaceAnomaly -> "ПОТЕРИ ${balance.defenderLost} · ЦЕЛИ ${balance.defenderLeft} ЕД."
-                else -> "ПОТЕРИ ${balance.defenderLost} · ОБОРОНА ${balance.defenderLeft} ЕД."
+                isSpaceAnomaly -> "ЦЕЛИ ${balance.defenderLeft} КОР. · ПОТЕРИ ${balance.defenderLost}"
+                else -> "ОБОРОНА ${balance.defenderLeft} $unitLabel · ПОТЕРИ ${balance.defenderLost}"
             }
             VisorText(
                 defenderSummary,

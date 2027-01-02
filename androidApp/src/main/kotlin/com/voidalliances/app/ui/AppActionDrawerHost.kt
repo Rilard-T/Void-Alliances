@@ -1,6 +1,6 @@
 package com.voidalliances.app.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -79,6 +79,7 @@ internal data class AppActionDrawerState(
     val empireFlagshipCount: Int,
     val flagshipLimit: Int,
     val balanceConfig: BalanceConfig,
+    val activeSystemId: String? = null,
 )
 
 internal class AppActionDrawerCallbacks(
@@ -293,25 +294,24 @@ internal fun AppActionDrawerHost(
             remotePlanet == null &&
             selectedAnomaly == null
         val ownPlanetDamagedCount = ownPlanet.slots.count { CaptureDamage.needsRepair(it) }
-        // [V57] Синхронизируем появление шторки чужой планеты со стартом
-        // зума: мягкий fade-in ~220 мс во время подлёта вместо мгновенного рывка.
-        var remoteDrawerAlphaTarget by remember(remotePlanet?.id) {
-            mutableStateOf(if (remotePlanet != null) 0f else 1f)
+        // [V57/V70b] Синхронизируем появление шторки чужой планеты со стартом
+        // зума: при смене `RIGEL 2 -> RIGEL 3` мгновенный snapTo(0f) без
+        // просвечивания старой/новой шторки поверх недолетевшей 3D-планеты,
+        // короткая пауза 160 мс и плавный fade-in; при быстром закрытии эффект
+        // отменяется автоматически.
+        val remoteDrawerAlphaAnim = remember(remotePlanet?.id) {
+            Animatable(if (remotePlanet != null) 0f else 1f)
         }
         LaunchedEffect(remotePlanet?.id) {
             if (remotePlanet != null) {
-                remoteDrawerAlphaTarget = 0f
-                delay(80L)
-                remoteDrawerAlphaTarget = 1f
+                remoteDrawerAlphaAnim.snapTo(0f)
+                delay(160L)
+                remoteDrawerAlphaAnim.animateTo(1f, tween(durationMillis = 160))
             } else {
-                remoteDrawerAlphaTarget = 1f
+                remoteDrawerAlphaAnim.snapTo(1f)
             }
         }
-        val remoteDrawerAlpha by animateFloatAsState(
-            targetValue = remoteDrawerAlphaTarget,
-            animationSpec = tween(durationMillis = 220),
-            label = "remoteDrawerFadeIn",
-        )
+        val remoteDrawerAlpha = remoteDrawerAlphaAnim.value
         ActionDrawer(
             visible = drawerState.drawerOpen,
             accent = accent,
@@ -474,6 +474,7 @@ internal fun AppActionDrawerHost(
                             callbacks.onCollectMission(selectedMission.missionId)
                         },
                         onReturnToSystem = callbacks.onClearSelection,
+                        activeSystemId = drawerState.activeSystemId,
                     )
                 }
                 selectedStationedPlanet != null -> {

@@ -219,6 +219,7 @@ internal fun replayClock(ms: Long): String {
 internal fun outcomeLabel(report: BattleReport, localPlayerId: String): String {
     val playerId = localPlayerId.ifBlank { report.attackerPlayerId }
     return when {
+        report.winnerId.isBlank() -> "НИЧЬЯ"
         report.isPlanetCaptured && report.winnerId == playerId -> "ПОБЕДА"
         report.homeSystemProtected && report.winnerId == playerId -> "ПОБЕДА"
         report.isPlanetCaptured -> "ПОРАЖЕНИЕ"

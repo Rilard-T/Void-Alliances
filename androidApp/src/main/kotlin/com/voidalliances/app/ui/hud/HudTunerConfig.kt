@@ -311,14 +311,14 @@ data class HudTunerConfig(
     val dockLeftWing: HudElementTune = HudElementTune(
         offsetX = 22f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
         alpha = 1f, bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
-        iconScale = 1.60f, textScale = 1f,
-        iconOffsetY = 7f, textOffsetY = 16f, useAsset = true,
+        iconScale = 1f, textScale = 1f,
+        iconOffsetX = 0f, iconOffsetY = 0f, textOffsetX = 0f, textOffsetY = 0f, useAsset = true,
     ),
     val dockRightWing: HudElementTune = HudElementTune(
         offsetX = -22f, offsetY = 15f, width = 0f, height = 87f, scale = 1f,
         alpha = 1f, bgAlpha = 1f, borderAlpha = 0f, glowAlpha = 0f,
-        iconScale = 1.60f, textScale = 1f,
-        iconOffsetY = 7f, textOffsetY = 16f, useAsset = true,
+        iconScale = 1f, textScale = 1f,
+        iconOffsetX = 0f, iconOffsetY = 0f, textOffsetX = 0f, textOffsetY = 0f, useAsset = true,
     ),
     val bottomLeftControls: HudElementTune = HudElementTune(
         offsetX = -3.5f, offsetY = -23.8f, scale = 1f, alpha = 1f,
@@ -812,11 +812,11 @@ object HudTunerPrefs {
     private const val KEY_DEFAULTS_VERSION = "hud_tuner_defaults_version"
 
     /**
-     * [V64g-fix] Версия дефолтов тюнера. Старые сохранённые значения сбрасываются,
-     * чтобы скошенные параллелограммы и посадка правого верхнего блока Visor HUD
-     * применились без ручной чистки настроек.
+     * [V70b] Версия дефолтов тюнера. Сбрасывает легаси-перекос крыльев дока
+     * (`iconOffsetX/Y`, `textOffsetY`, `iconScale`), чтобы слайдеры Инспектора
+     * и выравнивание крыльев работали с чистого дефолта без ручной чистки.
      */
-    const val DEFAULTS_VERSION = 15
+    const val DEFAULTS_VERSION = 16
 
     fun load(context: Context): HudTunerConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

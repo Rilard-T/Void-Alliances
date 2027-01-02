@@ -278,7 +278,20 @@ fun AnomalyActionContent(
         if (clamped != selectedShips) selectedShips = clamped
     }
 
-    val selectedFleet = remember(selectedShips) { selectedShips.filterValues { it > 0 } }
+    // [V70b] Вариант B: при боевом вылете с флагманом состав эскорта берётся напрямую
+    // из актуального `state.flagshipLoads` без промежуточного кэша `selectedShips` —
+    // исключает рассинхрон между «Ангар X/Y», блоком «ЭСКОРТ ФЛАГМАНА» и нижней сводкой
+    // после возврата из экрана «ФЛОТ».
+    val selectedFleet: Map<ShipType, Int> = if (!peacefulWithoutFlagship && flagship != null) {
+        buildMap {
+            put(flagship, 1)
+            loadedEscorts.forEach { (ship, count) ->
+                if (count > 0) put(ship, count)
+            }
+        }
+    } else {
+        selectedShips.filterValues { it > 0 }
+    }
     val combatOdds = remember(peaceful, anomaly, selectedFleet, state.player.faction, state.techTree) {
         if (!peaceful && selectedFleet.isNotEmpty()) {
             CombatOddsRules.estimateAnomalyBattle(
@@ -316,6 +329,17 @@ fun AnomalyActionContent(
             (it.status == MissionStatus.IN_TRANSIT || it.status == MissionStatus.ARRIVED)
     }
     val activeMission = assignedMission?.takeIf { it.status == MissionStatus.IN_TRANSIT }
+    // [V70b] Мгновенная блокировка повторного клика и защита от 1-секундного «призрака»
+    // `Ангар 0 / 8 · Ангар пуст`, пока `unloadFlagship` + `raidAnomaly` выполняются.
+    var launching by remember(anomaly.id) { mutableStateOf(false) }
+    LaunchedEffect(launching, assignedMission) {
+        if (launching && assignedMission != null) {
+            launching = false
+        } else if (launching) {
+            kotlinx.coroutines.delay(2_000L)
+            launching = false
+        }
+    }
     val bodyScroll = rememberScrollState()
     val orbitMs = state.balanceConfig.missions.anomalyOrbitMs
     val travelMs = if (selectedFleet.isEmpty()) 0L else Economy.anomalyTravelSeconds(distance, selectedFleet, state.player.faction, state.balanceConfig, state.techTree) * 1000L
@@ -428,6 +452,34 @@ fun AnomalyActionContent(
                     modifier = Modifier.weight(1f).heightIn(min = 28.dp),
                 )
             }
+        }
+        return
+    }
+
+    if (launching) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            VisorText(
+                "ОПЕРАЦИЯ УЖЕ АКТИВНА · ОТПРАВКА ФЛОТА",
+                style = VisorType.label,
+                color = VisorColors.VesperaAccent,
+                maxLines = 2,
+            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VisorColors.Hairline))
+            VisorPanelShell(Modifier.fillMaxWidth()) {
+                VisorText(
+                    "Флот выводится на курс операции…",
+                    style = VisorType.micro,
+                    color = VisorColors.TextPrimary,
+                    maxLines = 2,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            VisorSecondaryButton(
+                label = "ЗАКРЫТЬ",
+                accent = accent,
+                onClick = onClose,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            )
         }
         return
     }
@@ -946,7 +998,7 @@ fun AnomalyActionContent(
             if (anomalyHint != null) {
                 VisorText(anomalyHint, style = VisorType.micro, color = VisorColors.VesperaSecondary, maxLines = 2)
             }
-            val launchEnabled = canLaunch && !missingRequired &&
+            val launchEnabled = !launching && canLaunch && !missingRequired &&
                 (peacefulWithoutFlagship || (hasFlagship && hasCombatShip))
             if (peaceful) {
                 // [V47] Тактическая палитра Visor HUD v2.2: глубокий сине-стальной
@@ -955,7 +1007,12 @@ fun AnomalyActionContent(
                     label = "СБОР / ИССЛЕДОВАНИЕ",
                     accent = VisorColors.AccentPrimary,
                     enabled = launchEnabled,
-                    onClick = { onRaid(selectedOrigin, selectedFleet) },
+                    onClick = {
+                        if (!launching) {
+                            launching = true
+                            onRaid(selectedOrigin, selectedFleet)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
                 )
             } else {
@@ -963,7 +1020,12 @@ fun AnomalyActionContent(
                     label = "БОЕВОЙ ВЫЛЕТ (PvE)",
                     accent = accent,
                     enabled = launchEnabled,
-                    onClick = { onRaid(selectedOrigin, selectedFleet) },
+                    onClick = {
+                        if (!launching) {
+                            launching = true
+                            onRaid(selectedOrigin, selectedFleet)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
                 )
             }

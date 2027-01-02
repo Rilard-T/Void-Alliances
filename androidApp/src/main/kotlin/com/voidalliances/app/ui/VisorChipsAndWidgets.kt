@@ -336,11 +336,14 @@ fun VisorToast(
     prefix: String = "ОШИБКА",
 ) {
     val shape = remember { RoundedCornerShape(4.dp) }
+    val isError = tone == VisorColors.Danger
+    val textColor = if (isError) tone else VisorColors.TextPrimary
+    val displayText = if (prefix.isNotBlank()) "$prefix · $message" else message
     Row(
         modifier = modifier
             .clip(shape)
             .background(VisorColors.BgDeep.copy(alpha = 0.96f), shape)
-            .border(1.dp, tone.copy(alpha = 0.90f), shape)
+            .border(1.dp, tone.copy(alpha = if (isError) 0.90f else 0.78f), shape)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -352,9 +355,9 @@ fun VisorToast(
                 .background(tone, RoundedCornerShape(1.dp)),
         )
         VisorText(
-            "$prefix · $message",
+            displayText,
             style = VisorType.micro,
-            color = tone,
+            color = textColor,
             maxLines = 3,
             modifier = Modifier.widthIn(max = 460.dp),
         )
